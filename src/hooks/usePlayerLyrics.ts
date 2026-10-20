@@ -2,6 +2,7 @@ import { LyricsRepository } from '@/src/services';
 import type { AppleWordLyricsCandidate } from '@/src/services/lyricsRepository';
 import { FileSystemStorage } from '@/src/services/storage';
 import { useLibraryStore, usePlayerStore } from '@/src/stores';
+import { useLyricsChoiceStore } from '@/src/stores/lyricsChoiceStore';
 import { useSettingsStore } from '@/src/stores/settingsStore';
 import type { Track } from '@/src/types/audio';
 import type { KaraokeLyricsJSON } from '@/src/types/karaokeTypes';
@@ -372,162 +373,94 @@ export function usePlayerLyrics({ visible, currentTrack, refreshNonce = 0, nativ
     setHasResolvedLyricsAttempt(false);
 
     (async () => {
-      let cachedLrcFound = false;
-
       try {
         if (forceRefresh) {
           // Wipe this track's cache so the lookup below is a genuine fresh search.
           await LyricsRepository.clearTrackLyricsCache(songTitle, artist, trackId);
           if (lyricsRequestIdRef.current !== requestId) return;
           hasManualLyricsSelectionRef.current = false;
+          manualLyricsOptionIdRef.current = null;
+          if (trackId) useLyricsChoiceStore.getState().clear(trackId);
           setTrackLyricsOptions([]);
           setSuggestedLyricsOptions([]);
           setLrcLyrics(null);
           setIsLyricsLoading(true);
         }
 
-        const [cached, cachedAppleOptions] = await Promise.all([
-          lyricsSources.includes('lrclib') ? LyricsRepository.getCachedLrcLibLyrics(songTitle, artist, trackId) : Promise.resolve(null),
+        // Nothing here asks the listener to choose. The best lyric is shown on its own
+        // (word timing first, then line by line) and the rest stay in the settings picker.
+        const meta = { title: songTitle, artist, album, durationSec };
+        const lrcAllowed = lyricsSources.includes('lrclib');
+        const apply = (choices: AppleWordLyricsCandidate[]) => {
+          const remembered = trackId ? useLyricsChoiceStore.getState().byTrack[trackId] : undefined;
+          const wanted = manualLyricsOptionIdRef.current ?? remembered ?? null;
+          const picked = wanted ? choices.findIndex(option => option.id === wanted) : -1;
+          if (picked >= 0) {
+            hasManualLyricsSelectionRef.current = true;
+            manualLyricsOptionIdRef.current = wanted;
+          }
+          setTrackLyricsOptions(choices);
+          setSelectedTrackLyricsOptionIndex(picked >= 0 ? picked : 0);
+          setSuggestedLyricsOptions([]);
+          setIsLyricsSuggestionModalVisible(false);
+          setLyricsMode('synced');
+          setLrcError(null);
+        };
+
+        const [cachedLrc, cachedApple] = await Promise.all([
+          lrcAllowed ? LyricsRepository.getCachedLrcLibLyrics(songTitle, artist, trackId) : Promise.resolve(null),
           LyricsRepository.getCachedAppleWordLyricsOptions(songTitle, artist, trackId, lyricsSources),
         ]);
         if (lyricsRequestIdRef.current !== requestId) return;
 
-        if (cached?.lyrics?.length) {
-          cachedLrcFound = true;
-          setLrcLyrics(cached as KaraokeLyricsJSON);
-          setLyricsMode(prev => prev === 'synced' ? 'lrc' : prev);
-        }
-
-        let appleOptions = cachedAppleOptions;
-        let exactAppleOptions = appleOptions.filter(option => option.isExactMatch);
-
-        const cachedManualOptionIndex = manualLyricsOptionIdRef.current
-          ? appleOptions.findIndex(option => option.id === manualLyricsOptionIdRef.current)
-          : -1;
-
-        // Metadata can hydrate after the player is already open (duration, album, ISRC),
-        // which re-runs this lookup. Keep the option the listener explicitly chose instead
-        // of falling back to result 0 just because the same candidates came from cache.
-        if (hasManualLyricsSelectionRef.current && cachedManualOptionIndex >= 0) {
-          setTrackLyricsOptions(appleOptions);
-          setSuggestedLyricsOptions([]);
-          setIsLyricsSuggestionModalVisible(false);
-          setSelectedTrackLyricsOptionIndex(cachedManualOptionIndex);
-          setLyricsMode('synced');
-          setLrcError(null);
-          setIsLyricsLoading(false);
+        if (cachedLrc?.lyrics?.length) setLrcLyrics(cachedLrc as KaraokeLyricsJSON);
+        const cachedChoices = LyricsRepository.rankLyricsChoices(cachedApple, cachedLrc, null, meta);
+        if (cachedChoices.length > 0) {
+          apply(cachedChoices);
           setHasResolvedLyricsAttempt(true);
-          return;
-        }
-
-        if (exactAppleOptions.length > 0) {
-          setTrackLyricsOptions(exactAppleOptions);
-          setSuggestedLyricsOptions([]);
-          setIsLyricsSuggestionModalVisible(false);
-          setSelectedTrackLyricsOptionIndex(0);
-          setLyricsMode('synced');
-          setLrcError(null);
-          setIsLyricsLoading(false);
-          setHasResolvedLyricsAttempt(true);
-          return;
-        }
-
-        if (appleOptions.length > 0) {
-          setTrackLyricsOptions([]);
-          setSuggestedLyricsOptions(appleOptions);
-          setIsLyricsSuggestionModalVisible(true);
-          setSelectedTrackLyricsOptionIndex(0);
-          setIsLyricsLoading(false);
-          setHasResolvedLyricsAttempt(true);
-          return;
-        }
-
-        // Only show the loading skeleton when we have nothing on screen yet. If a cached
-        // LRC is already showing, the Apple/KPoe lookup is a silent background upgrade.
-        if (!cachedLrcFound) {
+          // Apple/KPoe were already answered for these sources; only a cached LRC alone is
+          // worth upgrading in the background.
+          if (cachedApple.length > 0) {
+            setIsLyricsLoading(false);
+            return;
+          }
+        } else {
           setIsLyricsLoading(true);
         }
 
-        appleOptions = await LyricsRepository.getAppleWordLyricsOptions(songTitle, artist, album, durationSec, trackId, isrc, lyricsSources);
+        const appleOptions = await LyricsRepository.getAppleWordLyricsOptions(songTitle, artist, album, durationSec, trackId, isrc, lyricsSources);
         if (lyricsRequestIdRef.current !== requestId) return;
-        exactAppleOptions = appleOptions.filter(option => option.isExactMatch);
 
-        const fetchedManualOptionIndex = manualLyricsOptionIdRef.current
-          ? appleOptions.findIndex(option => option.id === manualLyricsOptionIdRef.current)
-          : -1;
-
-        if (hasManualLyricsSelectionRef.current && fetchedManualOptionIndex >= 0) {
-          setTrackLyricsOptions(appleOptions);
-          setSuggestedLyricsOptions([]);
-          setIsLyricsSuggestionModalVisible(false);
-          setSelectedTrackLyricsOptionIndex(fetchedManualOptionIndex);
-          setLyricsMode('synced');
-          setLrcError(null);
-          return;
-        }
-
-        const bestApplePayload = exactAppleOptions[0]?.payload ?? null;
-        const hasAppleWords = exactAppleOptions.length > 0;
-
-        let payload: KaraokeLyricsJSON | null = bestApplePayload;
-        let hasWords = hasAppleWords;
-
-        if (!hasAppleWords) {
-          payload = await LyricsRepository.getLyrics(songTitle, artist);
-          if (lyricsRequestIdRef.current !== requestId) return;
-          hasWords = !!payload?.lyrics?.length;
-        }
-
-        setTrackLyricsOptions(exactAppleOptions);
-        setSuggestedLyricsOptions(hasAppleWords ? [] : appleOptions);
-        setIsLyricsSuggestionModalVisible(!hasAppleWords && appleOptions.length > 0);
-        setSelectedTrackLyricsOptionIndex(0);
-
-        if (hasWords) {
-          setLyricsMode('synced');
-          setLrcError(null);
-        }
-
-        const lrcLibAllowed = lyricsSources.includes('lrclib');
-
-        if (!cachedLrcFound && !hasWords && lrcLibAllowed) {
+        let lrcLib: KaraokeLyricsJSON | null = cachedLrc as KaraokeLyricsJSON | null;
+        if (!lrcLib?.lyrics?.length && lrcAllowed) {
           setIsDownloadingLrc(true);
-          setLrcError(null);
-
           try {
-            const fallback = await LyricsRepository.getLrcLibLyrics(songTitle, artist, durationSec, trackId, lyricsLookupTrack?.album);
-            if (lyricsRequestIdRef.current !== requestId) return;
-
-            if (fallback?.lyrics?.length) {
-              setLrcLyrics(fallback as KaraokeLyricsJSON);
-              if (!hasWords && !hasManualLyricsSelectionRef.current) {
-                setLyricsMode('lrc');
-                setLrcError(null);
-              }
-            } else if (!hasWords && !hasManualLyricsSelectionRef.current) {
-              setLrcError('No se encontraron letras disponibles.');
-            }
+            lrcLib = await LyricsRepository.getLrcLibLyrics(songTitle, artist, durationSec, trackId, album) as KaraokeLyricsJSON | null;
           } catch {
-            if (
-              lyricsRequestIdRef.current === requestId &&
-              !hasWords &&
-              !hasManualLyricsSelectionRef.current
-            ) {
-              setLrcError('No se pudieron cargar las letras.');
-            }
-          } finally {
-            if (lyricsRequestIdRef.current === requestId) {
-              setIsDownloadingLrc(false);
-            }
+            lrcLib = null;
           }
-        } else if (hasWords) {
-          setLrcError(null);
-        } else if (!cachedLrcFound && !lrcLibAllowed && !hasManualLyricsSelectionRef.current) {
+          if (lyricsRequestIdRef.current !== requestId) return;
+        }
+        if (lrcLib?.lyrics?.length) setLrcLyrics(lrcLib);
+
+        let legacy: KaraokeLyricsJSON | null = null;
+        if (!appleOptions.some(option => option.wordLevel) && !lrcLib?.lyrics?.length) {
+          legacy = await LyricsRepository.getLyrics(songTitle, artist);
+          if (lyricsRequestIdRef.current !== requestId) return;
+        }
+
+        const choices = LyricsRepository.rankLyricsChoices(appleOptions, lrcLib, legacy, meta);
+        if (choices.length > 0) {
+          apply(choices);
+        } else {
+          setTrackLyricsOptions([]);
+          setSelectedTrackLyricsOptionIndex(0);
           setLrcError('No se encontraron letras disponibles.');
         }
       } finally {
         if (lyricsRequestIdRef.current === requestId) {
           setIsLyricsLoading(false);
+          setIsDownloadingLrc(false);
           setHasResolvedLyricsAttempt(true);
         }
       }
@@ -634,12 +567,26 @@ export function usePlayerLyrics({ visible, currentTrack, refreshNonce = 0, nativ
     setSelectedTrackLyricsOptionIndex(prev => {
       const nextIndex = (prev + 1) % trackLyricsOptions.length;
       manualLyricsOptionIdRef.current = trackLyricsOptions[nextIndex]?.id ?? null;
+      if (currentTrackId && manualLyricsOptionIdRef.current) useLyricsChoiceStore.getState().choose(currentTrackId, manualLyricsOptionIdRef.current);
       return nextIndex;
     });
     hasManualLyricsSelectionRef.current = true;
     setLyricsMode('synced');
     lyricsTransitionProgress.value = 0;
-  }, [lyricsTransitionProgress, trackLyricsOptions]);
+  }, [currentTrackId, lyricsTransitionProgress, trackLyricsOptions]);
+
+  const handleSelectLyricsOption = useCallback((optionId: string) => {
+    const selectedIndex = trackLyricsOptions.findIndex(option => option.id === optionId);
+    if (selectedIndex < 0) return;
+
+    setSelectedTrackLyricsOptionIndex(selectedIndex);
+    hasManualLyricsSelectionRef.current = true;
+    manualLyricsOptionIdRef.current = optionId;
+    if (currentTrackId) useLyricsChoiceStore.getState().choose(currentTrackId, optionId);
+    setLyricsMode('synced');
+    setLrcError(null);
+    lyricsTransitionProgress.value = 0;
+  }, [currentTrackId, lyricsTransitionProgress, trackLyricsOptions]);
 
   const handleSelectSuggestedLyrics = useCallback((optionId: string) => {
     const selectedIndex = suggestedLyricsOptions.findIndex(option => option.id === optionId);
@@ -691,6 +638,7 @@ export function usePlayerLyrics({ visible, currentTrack, refreshNonce = 0, nativ
     displayLyrics,
     handleDownloadLrc,
     handleCycleSyncedLyricsOption,
+    handleSelectLyricsOption,
     handleSelectSuggestedLyrics,
     dismissLyricsSuggestionModal,
     lyricsTransitionProgress,

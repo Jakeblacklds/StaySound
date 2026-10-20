@@ -1,4 +1,4 @@
-import { useSoulseekCredentials } from '../hooks/useSoulseekCredentials';
+import { consumeSoulseekAuthRequest, onSoulseekAuthRequest, useSoulseekCredentials } from '../hooks/useSoulseekCredentials';
 import { useTidalMirrorHealth } from '../hooks/useTidalMirrorHealth';
 import { useTidalPlaybackActions } from '../hooks/useTidalPlaybackActions';
 import { recentItemKey, useTidalRecentItems, type TidalRecentItem } from '../hooks/useTidalRecentItems';
@@ -83,6 +83,11 @@ export default function NativeTidalScreen() {
     const [authRequest, setAuthRequest] = useState(0);
     const [authRevision, setAuthRevision] = useState(0);
     const requestCredentials = useCallback(() => setAuthRequest(value => value + 1), []);
+    useEffect(() => {
+        const open = () => { if (consumeSoulseekAuthRequest()) requestCredentials(); };
+        open();
+        return onSoulseekAuthRequest(open);
+    }, [requestCredentials]);
     const source = useRef<TidalSourceTab>('soulseek');
     const actions = useTidalPlaybackActions({ activeSourceTab: 'soulseek', activeSourceTabRef: source,
         hasSoulseekCredentials: credentials.hasCredentials, onRequireSoulseekCredentials: requestCredentials });

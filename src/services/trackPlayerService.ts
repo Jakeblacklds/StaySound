@@ -434,9 +434,9 @@ export async function initializeTrackPlayer(): Promise<boolean> {
         ],
         // Android specific options
         android: {
-          // Stop playback and remove notification when the app is swiped away
+          // Keep the car session alive when the phone UI is dismissed.
           appKilledPlaybackBehavior:
-            AppKilledPlaybackBehavior.StopPlaybackAndRemoveNotification,
+            AppKilledPlaybackBehavior.ContinuePlayback,
         },
         notificationCapabilities: [
           Capability.Play,

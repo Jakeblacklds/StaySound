@@ -44,12 +44,14 @@ internal class PlaylistStyle(val context: Context) {
     }
 }
 
-internal class PlaylistArtwork(private val style: PlaylistStyle, radius: Int, private val backdrop: Boolean = false) : FrameLayout(style.context) {
-    private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+internal class PlaylistArtwork(private val style: PlaylistStyle, private val radius: Int, private val backdrop: Boolean = false,
+    glyph: Int = 40, placeholder: String = "playlist") : FrameLayout(style.context) {
+    val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+    private val clip = Path()
     private var uri = ""
     init {
         background = style.shape(style.variant, radius); clipToOutline = radius > 0
-        if (!backdrop) addView(PlaylistGlyph(style, "playlist"), LayoutParams(style.dp(40), style.dp(40), Gravity.CENTER))
+        if (!backdrop) addView(PlaylistGlyph(style, placeholder, if (placeholder == "playlist") style.ink else style.subtle), LayoutParams(style.dp(glyph), style.dp(glyph), Gravity.CENTER))
         addView(image, LayoutParams(-1, -1))
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         if (backdrop && android.os.Build.VERSION.SDK_INT >= 31) image.setRenderEffect(RenderEffect.createBlurEffect(60f, 60f, Shader.TileMode.CLAMP))
@@ -57,17 +59,29 @@ internal class PlaylistArtwork(private val style: PlaylistStyle, radius: Int, pr
     fun bind(value: String) {
         if (uri == value) return
         uri = value
-        if (isAttachedToWindow && width > 0) load()
+        if (preview != null || (isAttachedToWindow && width > 0)) load()
     }
     private fun load() {
+        preview?.let { image.setImageBitmap(it(uri)); return }
         // Tiny backdrop decode produces a soft wash on older Android; never blur list rows.
         Glide.with(context.applicationContext).load(uri.ifEmpty { null })
             .override(if (backdrop) 24 else maxOf(width, height, style.dp(52)))
             .centerCrop().dontAnimate().into(image)
     }
+    // Outline clipping lives on the render thread; a software canvas (off-device previews) needs the path.
+    override fun dispatchDraw(canvas: Canvas) {
+        if (radius <= 0 || canvas.isHardwareAccelerated) { super.dispatchDraw(canvas); return }
+        val r = style.dp(radius).toFloat()
+        clip.rewind(); clip.addRoundRect(0f, 0f, width.toFloat(), height.toFloat(), r, r, Path.Direction.CW)
+        canvas.save(); canvas.clipPath(clip); super.dispatchDraw(canvas); canvas.restore()
+    }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); if (isAttachedToWindow && w > 0) load() }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (width > 0) load() }
-    override fun onDetachedFromWindow() { Glide.with(context.applicationContext).clear(image); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { if (preview == null) Glide.with(context.applicationContext).clear(image); super.onDetachedFromWindow() }
+    companion object {
+        /** Off-device previews paint artwork from here instead of loading it. */
+        var preview: ((String) -> Bitmap?)? = null
+    }
 }
 
 /** Catalogue icon (StayIcons). Status marks sit inside pressable rows, so they stay still. */

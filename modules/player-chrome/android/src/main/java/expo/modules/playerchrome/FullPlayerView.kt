@@ -13,7 +13,7 @@ import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
 import expo.modules.karaokeview.KaraokeSpectrumView
-import expo.modules.karaokeview.KaraokeRefractionView
+import expo.modules.karaokeview.KaraokeLensController
 import org.json.JSONObject
 import kotlin.math.abs
 
@@ -30,7 +30,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     private val spectrum = KaraokeSpectrumView(context, appContext)
     private val scrim = View(context)
     private val artwork = PlayerArtwork(context)
-    private val refraction = KaraokeRefractionView(context, appContext)
+    private val lens = KaraokeLensController(artwork)
     private val content = FrameLayout(context).apply { clipChildren = false }
     private val header = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private val close = PlayerControl(context, "chevron-down", 34f, "Cerrar reproductor") { closePlayer() }
@@ -61,7 +61,8 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         renderedColors = toColors.mapValues { (key, color) -> gammaColor(fromColors[key] ?: color, color, progress) }
         applyMainColors()
     }
-    private var spectrumArtSize = -1f
+    private var spectrumAnchor = Triple(-1f, -1f, -1f)
+    private var wide = false
     private var screenW = 400f
     private var screenH = 840f
     private var topInset = 24f
@@ -103,7 +104,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
 
     init {
         addView(stage, LayoutParams(-1, -1))
-        listOfNotNull(base, backdrop, mesh, spectrum, scrim, sheen, artwork, refraction, content, mini, queue, lyrics, options).forEach { stage.addView(it) }
+        listOfNotNull(base, backdrop, mesh, spectrum, scrim, sheen, artwork, content, mini, queue, lyrics, options).forEach { stage.addView(it) }
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
@@ -138,7 +139,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         mini.nativeAction = ::routeAction
         mini.setLabels(mapOf("open" to "Abrir reproductor", "previous" to "Canción anterior", "next" to "Siguiente canción", "play" to "Reproducir", "pause" to "Pausar", "loading" to "Cargando canción"))
         spectrum.setAnchorMode("artwork")
-        refraction.setCoverFrac(1f / 1.06f); refraction.setBlur(0.06f)
+        lens.setBeatSource(spectrum)
         sheen.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x14ffffff, 0x00ffffff))
         initialized = true
     }
@@ -180,7 +181,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         favorite.selected(next.optBoolean("favorite")); favorite.setLabel(if (next.optBoolean("favorite")) "Quitar de favoritos" else "Añadir a favoritos")
         val uri = track.optString("artwork")
         // A new song dissolves its cover in; lightweight mode keeps the plain swap.
-        artwork.load(if(expanded) uri else next.optJSONObject("miniTrack")?.optString("artwork",uri) ?: uri, animate = !lite); backdrop.load(uri, lite); refraction.setArtworkUri(uri)
+        artwork.load(if(expanded) uri else next.optJSONObject("miniTrack")?.optString("artwork",uri) ?: uri, animate = !lite); backdrop.load(uri, lite)
         progressView.durationMs = track.optLong("duration")
         val miniTrack = next.optJSONObject("miniTrack") ?: track
         mini.setTrack(mapOf("id" to miniTrack.optString("id"), "title" to miniTrack.optString("title"), "artist" to miniTrack.optString("artist")))
@@ -211,7 +212,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         close.colors(alphaColor(ink, .44f)); favorite.colors(ink, accent)
         preview.colors(accent, ink); progressView.accent = accent; progressView.ink = ink; progressView.invalidate()
         transport.colors(accent, ink, c("onPrimary")); footerButtons.forEach { it.colors(alphaColor(ink, .66f)) }
-        artwork.colors(accent, ink); spectrum.setGlowColor(c("spectrum")); refraction.setGlowColor(c("spectrum"))
+        artwork.colors(accent, ink); spectrum.setGlowColor(c("spectrum")); lens.setGlowColor(c("spectrum"))
         backdrop.setBackgroundColor(c("background")); backdrop.colors(accent,c("secondary"));mesh?.palette(c("background"),accent,c("secondary"),c("meshAccent"))
         mini.setTitleColor(ink); mini.setColors(c("miniInk"), c("miniControl"), c("miniFill"))
         base.setBackgroundColor(gammaColor(c("surface"),c("background"),FullPlayerMotion.range(p,0f,.12f)))
@@ -283,15 +284,16 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         when { optionsOpen -> closeOptions(); lyricsOpen -> closeLyrics(); queueOpen -> closeQueue(); expanded -> closePlayer() }
     }
     private fun updateEffects() {
-        val enabled = isAttachedToWindow && windowVisibility == VISIBLE && expanded && !lyricsOpen && !queueOpen && model.optBoolean("effects") && !lite
+        // Side by side, the disc stays on screen while the queue fills the other column.
+        val enabled = isAttachedToWindow && windowVisibility == VISIBLE && expanded && !lyricsOpen && (!queueOpen || wide) && model.optBoolean("effects") && !lite
         val meshEnabled = enabled && mesh != null && model.optString("spectrumTheme") == "aurora"
         mesh?.visibility = if (meshEnabled) VISIBLE else INVISIBLE
         mesh?.state(meshEnabled, playing)
         spectrum.setSpectrumTheme(model.optString("spectrumTheme", "aurora")); spectrum.setSpectrumEnabled(enabled && !meshEnabled)
         spectrum.setSpectrumPlaying(playing); spectrum.setRenderDelayMs(model.optInt("spectrumDelay"))
         spectrum.setParticleIntensity(if (model.optString("spectrumTheme") == "aurora") 0.42f else 0.62f)
-        refraction.setRefractionEnabled(enabled && model.optString("spectrumTheme") == "refractionVeil")
-        refraction.setRefractionPlaying(playing)
+        lens.setEnabled(enabled && model.optString("spectrumTheme") == "refractionVeil")
+        lens.setPlaying(playing)
         lyrics.setActive(isAttachedToWindow && windowVisibility == VISIBLE && expanded && lyricsOpen)
     }
     private fun frame(view: View, x: Float, y: Float, w: Float, h: Float) {
@@ -317,27 +319,40 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         val scrimEnd = if (psychedelic) { if (dark) 0.60f else 0.44f } else { if (dark) 0.46f else 0.32f }
         scrim.setBackgroundColor(0xff05040b.toInt())
         scrim.alpha = if (p < 0.9f) FullPlayerMotion.range(p, 0.64f, 0.9f) * scrimMid else FullPlayerMotion.mix(scrimMid, scrimEnd, FullPlayerMotion.range(p, 0.9f, 1f))
-        val size = FullPlayerMotion.artworkSize(screenW, screenH, topInset, bottomInset)
-        val artTop = maxOf(topInset + 10, 30f) + 58f
+        val wasWide = wide
+        wide = FullPlayerMotion.wide(screenW, screenH)
+        val columns = if (wide) FullPlayerMotion.wideLayout(screenW, screenH, topInset, bottomInset) else null
+        val size = columns?.art ?: FullPlayerMotion.artworkSize(screenW, screenH, topInset, bottomInset)
+        val artTop = columns?.artY ?: FullPlayerMotion.artworkTop(topInset)
+        val artLeft = columns?.artX ?: (screenW - size) / 2f
         val artP = FullPlayerMotion.artworkProgress(p)
         val s = FullPlayerMotion.mix(48f, size, artP)
         val collapsedH = if (p == 0f) h else miniH
-        frame(artwork, FullPlayerMotion.mix(10f, (screenW - size) / 2f, artP), FullPlayerMotion.mix((collapsedH - 48) / 2f, artTop, artP), s, s)
+        frame(artwork, FullPlayerMotion.mix(10f, artLeft, artP), FullPlayerMotion.mix((collapsedH - 48) / 2f, artTop, artP), s, s)
         artwork.discAmount = FullPlayerMotion.range(p, 0.55f, 1f)
         val settle = when { p < 0.9f -> 1f; p < 0.97f -> 1f + FullPlayerMotion.range(p, 0.9f, 0.97f) * 0.018f; else -> 1.018f - FullPlayerMotion.range(p, 0.97f, 1f) * 0.018f }
         artwork.scaleX = settle * if (p > 0.9f) coverScale.value else 1f; artwork.scaleY = artwork.scaleX
-        frame(refraction, (screenW - size * 1.06f) / 2f, artTop - size * 0.03f, size * 1.06f, size * 1.06f)
-        refraction.alpha = artwork.discAmount
-        if (spectrumArtSize != size) { spectrumArtSize = size; spectrum.setFocusY(((artTop + size * .5f) / screenH).coerceIn(.24f,.78f)); spectrum.setArtworkSize(size) }
-        frame(header, 34f, maxOf(topInset + 22, 42f) - 10, (w - 68).coerceAtLeast(0f), 58f)
-        val lowerWidth = dp((w - 68).coerceAtLeast(0f)).toInt()
-        lower.measure(MeasureSpec.makeMeasureSpec(lowerWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        lens.setAmount(artwork.discAmount)
+        val anchor = Triple(size, artLeft, artTop)
+        if (spectrumAnchor != anchor) {
+            spectrumAnchor = anchor
+            spectrum.setFocusX(((artLeft + size * .5f) / screenW).coerceIn(0f, 1f))
+            spectrum.setFocusY(((artTop + size * .5f) / screenH).coerceIn(.24f,.78f)); spectrum.setArtworkSize(size)
+        }
+        frame(header, 34f, FullPlayerMotion.headerAnchor(topInset) - 10, (w - 68).coerceAtLeast(0f), 58f)
+        val lowerW = columns?.controlsW ?: (w - 68).coerceAtLeast(0f)
+        lower.measure(MeasureSpec.makeMeasureSpec(dp(lowerW).toInt(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         val lowerH = lower.measuredHeight / resources.displayMetrics.density
-        frame(lower, 34f, h - maxOf(bottomInset + 8, 26f) - lowerH, w - 68, lowerH)
+        val floor = h - maxOf(bottomInset + 8, 26f) - lowerH
+        // Wide: the controls centre on the disc beside them; narrow: they rest on the gesture inset.
+        val lowerTop = if (columns == null) floor else minOf(floor, (artTop + size / 2f - lowerH / 2f).coerceAtLeast(columns.top))
+        frame(lower, columns?.controlsX ?: 34f, lowerTop, lowerW, lowerH)
         frame(mini, 0f, 0f, w, collapsedH); mini.setExpansion(p)
         mini.visibility = if (blocked || p >= 0.38f) INVISIBLE else VISIBLE
         mini.isEnabled = !expanded
-        frame(queue, 0f, 56f, w, h - 56)
+        if (columns == null) frame(queue, 0f, 56f, w, h - 56)
+        else frame(queue, columns.controlsX - 20f, columns.top - 16f, (w - columns.controlsX + 4f).coerceAtMost(columns.controlsW + 40f), h - columns.top + 16f)
+        if (wasWide != wide) updateEffects()
         lyrics.setInsets(topInset, bottomInset); options.bottomInset = bottomInset
         invalidateOutline(); updateLayers()
     }
@@ -345,8 +360,8 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         content.alpha = FullPlayerMotion.range(p, 0.75f, 1f) * (1f - lyricsMotion.value).coerceIn(0f, 1f)
         content.translationY = dp(24f) * (1 - FullPlayerMotion.range(p, 0.75f, 1f))
         content.visibility = if (p <= 0.75f || lyricsOpen) INVISIBLE else VISIBLE
-        artwork.visibility = if (lyricsOpen || queueOpen) INVISIBLE else VISIBLE
-        refraction.visibility = artwork.visibility
+        artwork.visibility = if (lyricsOpen || (queueOpen && !wide)) INVISIBLE else VISIBLE
+        lower.alpha = if (wide) 1f - queueMotion.value.coerceIn(0f, 1f) else 1f
         queue.alpha = FullPlayerMotion.range(queueMotion.value, 0f, 0.4f); queue.translationY = dp(30f) * (1 - queueMotion.value)
         queue.visibility = if (queueOpen || queueMotion.value > 0.001f) VISIBLE else GONE
         lyrics.alpha = lyricsMotion.value.coerceIn(0f, 1f); lyrics.translationY = dp(32f) * (1 - lyricsMotion.value)
@@ -424,7 +439,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     override fun onDetachedFromWindow() {
         frameRunning = false; Choreographer.getInstance().removeFrameCallback(this); removeCallbacks(finishHold)
         listOf(transition, coverScale, lyricsMotion, queueMotion, optionsMotion, colorMotion).forEach { it.cancel() }
-        velocity?.recycle(); velocity = null; mesh?.state(false,false);lyrics.setActive(false);spectrum.setSpectrumEnabled(false); refraction.setRefractionEnabled(false)
+        velocity?.recycle(); velocity = null; mesh?.state(false,false);lyrics.setActive(false);spectrum.setSpectrumEnabled(false); lens.release()
         super.onDetachedFromWindow()
     }
 }

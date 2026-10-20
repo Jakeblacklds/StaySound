@@ -5,6 +5,14 @@ export const TAB_BAR_HEIGHT = 70;
 export const ANDROID_DOCK_INSET = 20;
 export const ANDROID_MINI_RADIUS = 24;
 export const ANDROID_MINI_OFFSET = 4;
+// Unfolded/tablet windows keep the dock at phone width, centred, instead of spanning the screen.
+export const ANDROID_DOCK_MAX_WIDTH = 560;
+export function androidDockSides(width: number, insets: { left: number; right: number }) {
+    const left = Math.max(ANDROID_DOCK_INSET, insets.left + 8);
+    const right = Math.max(ANDROID_DOCK_INSET, insets.right + 8);
+    const spare = Math.max(0, width - left - right - ANDROID_DOCK_MAX_WIDTH) / 2;
+    return { left: left + spare, right: right + spare };
+}
 export const TAB_BAR_FLOAT_OFFSET = 12;
 export const MINI_GAP_FROM_TAB = 6;
 export const DETAIL_HEIGHT = 78;

@@ -87,6 +87,10 @@ function DiscoveryBootstrap() {
 function AndroidAutoCatalogBootstrap() {
   const hasHydrated = useLibraryStore(state => state._hasHydrated);
   const catalogRevision = useLibraryStore(state => state.catalogRevision);
+  const currentTrackId = usePlayerStore(state => state.currentTrack?.id);
+  const recentlyPlayed = usePlayerStore(state => state.recentlyPlayed);
+  const shuffleEnabled = usePlayerStore(state => state.shuffleEnabled);
+  const repeatMode = usePlayerStore(state => state.repeatMode);
 
   useEffect(() => {
     if (!hasHydrated) {
@@ -94,7 +98,12 @@ function AndroidAutoCatalogBootstrap() {
     }
 
     scheduleAndroidAutoCatalogSync();
-  }, [hasHydrated, catalogRevision]);
+  }, [hasHydrated, catalogRevision, currentTrackId, recentlyPlayed, shuffleEnabled, repeatMode]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', () => scheduleAndroidAutoCatalogSync());
+    return () => subscription.remove();
+  }, []);
 
   return null;
 }

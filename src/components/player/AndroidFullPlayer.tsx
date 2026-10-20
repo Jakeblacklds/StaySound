@@ -18,7 +18,7 @@ import { buildPhraseLyricsLines } from './parts/PlayerLyricsLayer';
 import { LYRICS_FONT_OPTIONS } from './lyricsFonts';
 import { LYRICS_MOTION_OPTIONS } from './lyricsMotionProfiles';
 import { getQualityBadge, getTrackTechLabel } from './playerUtils';
-import { ANDROID_DOCK_INSET, ANDROID_MINI_OFFSET, ANDROID_MINI_RADIUS, DETAIL_HEIGHT, MINI_HEIGHT, TAB_BAR_HEIGHT, isPlayerDetailRoute } from './playerLayout';
+import { ANDROID_MINI_OFFSET, androidDockSides, ANDROID_MINI_RADIUS, DETAIL_HEIGHT, MINI_HEIGHT, TAB_BAR_HEIGHT, isPlayerDetailRoute } from './playerLayout';
 
 /** Data/service adapter only. The complete Android player scene is rendered by Kotlin. */
 export function AndroidFullPlayer() {
@@ -80,6 +80,11 @@ export function AndroidFullPlayer() {
     const lyricsDocument = useMemo(() => JSON.stringify({
         lines: lyricsState.displayLyrics?.lyrics ?? [], previewLines,
     }), [lyricsState.displayLyrics, previewLines]);
+    // Line-timed lyrics have no per-word timing, so they must not sweep across the line.
+    const lineSynced = useMemo(() => {
+        const words = lyricsState.displayLyrics?.lyrics;
+        return !!words?.length && words.every(word => word.n === true);
+    }, [lyricsState.displayLyrics]);
     const lyricsConfig = useMemo(() => ({
         loading: lyricsState.isLyricsLoading || lyricsState.isDownloadingLrc,
         resolved: lyricsState.hasResolvedLyricsAttempt, hasLyrics: !!lyricsState.displayLyrics?.lyrics.length,
@@ -87,20 +92,20 @@ export function AndroidFullPlayer() {
         profile: lyricsState.appliedMotionProfile, motionId: lyricsState.selectedMotionOptionId,
         motionIcon: lyricsState.activeMotionOption?.icon ?? 'water',
         font: lyricsFont, fontLabel: LYRICS_FONT_OPTIONS.find(f => f.id === lyricsFont)?.label ?? 'Clásica',
-        choiceIndex: lyricsState.selectedTrackLyricsOptionIndex,
-        choiceCount: lyricsState.hasMultipleSyncedLyricsOptions ? lyricsState.trackLyricsOptions.length : 1,
-        choiceLabel: lyricsState.activeSyncedLyricsOption?.label ?? '',
-        suggestionsVisible: lyricsState.isLyricsSuggestionModalVisible,
-        suggestions: lyricsState.suggestedLyricsOptions.map(option => ({
-            id: option.id, title: option.trackName ?? option.label, artist: option.artistName ?? track?.artist ?? '', album: option.albumName,
-            duration: option.durationSec, provider: option.providerLabel, wordLevel: option.wordLevel,
+        // Every lyric found for the track stays selectable; the first one is already showing.
+        choiceId: lyricsState.activeSyncedLyricsOption?.id ?? '',
+        choiceLabel: lyricsState.activeSyncedLyricsOption
+            ? `${lyricsState.activeSyncedLyricsOption.providerLabel} · ${lineSynced ? 'línea' : 'palabra'}` : '',
+        lineSynced,
+        choices: lyricsState.trackLyricsOptions.map(option => ({
+            id: option.id, title: option.trackName ?? option.label, artist: option.artistName ?? track?.artist ?? '',
+            album: option.albumName, duration: option.durationSec, provider: option.providerLabel,
+            wordLevel: option.wordLevel, exact: option.isExactMatch,
         })),
     }), [lyricsState.isLyricsLoading, lyricsState.isDownloadingLrc, lyricsState.hasResolvedLyricsAttempt,
         lyricsState.displayLyrics, lyricsState.lyricsControlsExpanded, lyricsState.lyricsTimingOffsetMs,
         lyricsState.appliedMotionProfile, lyricsState.selectedMotionOptionId, lyricsState.activeMotionOption,
-        lyricsFont, lyricsState.selectedTrackLyricsOptionIndex, lyricsState.hasMultipleSyncedLyricsOptions,
-        lyricsState.trackLyricsOptions.length, lyricsState.activeSyncedLyricsOption,
-        lyricsState.isLyricsSuggestionModalVisible, lyricsState.suggestedLyricsOptions, track?.artist]);
+        lyricsFont, lyricsState.activeSyncedLyricsOption, lyricsState.trackLyricsOptions, lineSynced, track?.artist]);
     const miniCanPreview = !!pending && (!track || track.id === pending.id ||
         track.source === 'tidal' || track.source === 'tidal_stream' || track.source === 'spotify' || !!track.cloudOnly);
     const miniTrack = miniCanPreview ? pending : track;
@@ -149,17 +154,19 @@ export function AndroidFullPlayer() {
         'worklet'; expansion.value = event.progress;
     }, ['onTransition']);
     const animatedProps = useAnimatedProps(() => ({ positionMs: position.value }));
+    // Plain numbers: the worklet below cannot call the JS helper.
+    const { left: dockLeft, right: dockRight } = androidDockSides(window.width, insets);
     const frame = useAnimatedStyle(() => {
         const p = expansion.value; const r = routeProgress.value;
-        const left = Math.max(ANDROID_DOCK_INSET, insets.left + 8) * (1 - r);
-        const right = Math.max(ANDROID_DOCK_INSET, insets.right + 8) * (1 - r);
+        const left = dockLeft * (1 - r);
+        const right = dockRight * (1 - r);
         const bottom = interpolate(r, [0, 1], [TAB_BAR_HEIGHT + insets.bottom + ANDROID_MINI_OFFSET, insets.bottom]);
         return {
             left: left * (1 - p), width: interpolate(p, [0, 1], [window.width - left - right, window.width]),
             height: interpolate(p, [0, 1], [interpolate(r, [0, 1], [MINI_HEIGHT, DETAIL_HEIGHT]), window.height]),
             bottom: interpolate(p, [0, 0.32, 1], [bottom, 0, 0], Extrapolation.CLAMP),
         };
-    }, [window.width, window.height, insets.left, insets.right, insets.bottom]);
+    }, [window.width, window.height, dockLeft, dockRight, insets.bottom]);
 
     const openArtist = useCallback(async () => {
         const current = usePlayerStore.getState().currentTrack;
@@ -204,11 +211,9 @@ export function AndroidFullPlayer() {
                 case 'lyricsOffset': lyricsState.applyLyricsOffsetStep(event.step ?? 0); break;
                 case 'lyricsReset': lyricsState.setLyricsTimingOffsetMs(0); break;
                 case 'lyricsControls': lyricsState.setLyricsControlsExpanded(previous => !previous); break;
-                case 'lyricsVersion': lyricsState.handleCycleSyncedLyricsOption(); break;
+                case 'lyricsChoice': if (event.id) lyricsState.handleSelectLyricsOption(event.id); break;
                 case 'lyricsMotion': if (LYRICS_MOTION_OPTIONS.some(o => o.id === event.id)) lyricsState.setSelectedMotionOptionId(event.id as typeof lyricsState.selectedMotionOptionId); break;
                 case 'lyricsFont': { const i = LYRICS_FONT_OPTIONS.findIndex(f => f.id === settings.lyricsFont); settings.setLyricsFont(LYRICS_FONT_OPTIONS[(i + 1) % LYRICS_FONT_OPTIONS.length].id); break; }
-                case 'suggestion': if (event.id) lyricsState.handleSelectSuggestedLyrics(event.id); break;
-                case 'suggestionClose': lyricsState.dismissLyricsSuggestionModal(); break;
                 case 'spectrumTheme': if (['aurora', 'columns', 'caustics', 'refractionVeil'].includes(String(event.value))) settings.setSpectrumTheme(event.value as SpectrumTheme); break;
                 case 'spectrumDelay': if (typeof event.value === 'number') settings.setSpectrumDelayMs(event.value); break;
                 case 'source': if (event.id) settings.setLyricsSourceEnabled(event.id as LyricsSourceId, !!event.enabled); break;

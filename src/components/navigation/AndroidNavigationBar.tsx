@@ -4,16 +4,17 @@ import { useAnimatedColors, useTheme } from '@/src/theme';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { usePathname } from 'expo-router';
 import React, { memo, useCallback, useEffect, useMemo } from 'react';
-import { StyleSheet, View, type NativeSyntheticEvent } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type NativeSyntheticEvent } from 'react-native';
 import Animated, { Extrapolation, interpolate, processColor, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ANDROID_DOCK_INSET, TAB_BAR_HEIGHT } from '../player/playerLayout';
+import { androidDockSides, TAB_BAR_HEIGHT } from '../player/playerLayout';
 
 export const AndroidNavigationBar = memo(function AndroidNavigationBar({ state, descriptors, navigation }: BottomTabBarProps) {
     const { theme, isDark, config } = useTheme();
     const colors = useAnimatedColors();
     const expansion = usePlayerStore(s => s.expansion);
     const insets = useSafeAreaInsets();
+    const { width } = useWindowDimensions();
     const pathname = usePathname();
     const forceSolid = useSharedValue(1);
     useEffect(() => {
@@ -57,10 +58,7 @@ export const AndroidNavigationBar = memo(function AndroidNavigationBar({ state, 
     if (!NativeNavigationBarView) return null;
     return (
         <View style={[styles.outer, { height: TAB_BAR_HEIGHT + insets.bottom }]} pointerEvents="box-none">
-            <Animated.View style={[styles.dock, {
-                left: Math.max(ANDROID_DOCK_INSET, insets.left + 8),
-                right: Math.max(ANDROID_DOCK_INSET, insets.right + 8),
-            }, exitStyle]}>
+            <Animated.View style={[styles.dock, androidDockSides(width, insets), exitStyle]}>
                 <NativeNavigationBarView style={styles.fill} items={items} activeKey={activeKey}
                     appearance={appearance} dark={isDark} animatedProps={animatedProps} onAction={onAction} />
             </Animated.View>

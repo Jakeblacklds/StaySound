@@ -95,7 +95,7 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
         option("Añadir a Playlist", "playlist-plus", "playlist")
         option("Ecualizador", "equalizer", "equalizer")
         option("Compartir canción", "share-variant", "share")
-        if (model.optBoolean("effects") && !lyricsOpen) {
+        if (model.optBoolean("effects")) {
             label("Estilo del espectro", "Capa de medios y agudos")
             val values = listOf("aurora" to "Psicodelia", "columns" to "Escenario", "caustics" to "Waveform", "refractionVeil" to "Refracción")
             values.chunked(2).forEach { pair ->
@@ -135,9 +135,13 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
     fun setProgress(value: Float) { progress = value; scrim.alpha = value.coerceIn(0f, 1f); sheet.translationY = height * 0.82f * (1 - value) }
     override fun onMeasure(w: Int, h: Int) {
         super.onMeasure(w, h)
-        sheet.measure(MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((measuredHeight * 0.82f).toInt(), MeasureSpec.AT_MOST))
+        // Unfolded, the sheet keeps phone proportions instead of stretching edge to edge.
+        sheet.measure(MeasureSpec.makeMeasureSpec(minOf(measuredWidth, px(SHEET_MAX_WIDTH)), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((measuredHeight * 0.82f).toInt(), MeasureSpec.AT_MOST))
     }
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        scrim.layout(0, 0, width, height); sheet.layout(0, height - sheet.measuredHeight, width, height); setProgress(progress)
+        val left = (width - sheet.measuredWidth) / 2
+        scrim.layout(0, 0, width, height); sheet.layout(left, height - sheet.measuredHeight, left + sheet.measuredWidth, height); setProgress(progress)
     }
 }
+
+private const val SHEET_MAX_WIDTH = 560

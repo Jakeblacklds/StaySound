@@ -24,6 +24,11 @@ export interface DotMatrixSignal extends SpectrumBands {
   swell: number;
   /** Seconds since the last detected onset. */
   pulseAge: number;
+  /**
+   * The same onsets as `pulse`, eased in over a third of a second and let go
+   * over one: a beat felt as a breath. For backgrounds meant to be ambient.
+   */
+  ambientPulse: number;
 }
 
 const ZERO_SIGNAL: DotMatrixSignal = {
@@ -34,6 +39,7 @@ const ZERO_SIGNAL: DotMatrixSignal = {
   pulse: 0,
   swell: 0,
   pulseAge: 4,
+  ambientPulse: 0,
 };
 
 /**
@@ -174,6 +180,7 @@ class DotMatrixReactor {
     this.previousOnset = onset;
 
     signal.pulse = approach(signal.pulse, onset, dt, onset > signal.pulse ? 0.045 : 0.38);
+    signal.ambientPulse = approach(signal.ambientPulse, onset, dt, onset > signal.ambientPulse ? 0.3 : 0.9);
     signal.swell = approach(signal.swell, sampled.level, dt, sampled.level > signal.swell ? 0.55 : 1.4);
   }
 }

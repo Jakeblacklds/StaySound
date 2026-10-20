@@ -6,18 +6,17 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.*
-import androidx.appcompat.view.ContextThemeWrapper
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import expo.modules.kotlin.AppContext
 import expo.modules.karaokeview.KaraokeView
 import expo.modules.karaokeview.KaraokeSpectrumView
+import expo.modules.karaokeview.KaraokeLensController
 import org.json.JSONArray
 import org.json.JSONObject
 
 /** Hosts the existing Kotlin karaoke renderer; its geometry, fonts and shaders are unchanged. */
 internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     private val route: (String) -> Unit, private val send: (String, Map<String, Any>) -> Unit) : FrameLayout(context) {
-    private val backdrop = PlayerBackdrop(context)
+    private val backdrop = PlayerBackdrop(context).apply { deepenBrightCovers = true }
     private val spectrum = KaraokeSpectrumView(context, appContext)
     private val scrim = View(context)
     private val karaoke = KaraokeView(context, appContext)
@@ -25,11 +24,12 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     private val topFade = View(context)
     private val bottomFade = View(context)
     private val art = PlayerArtwork(context).apply { discAmount = 1f }
+    private val lens = KaraokeLensController(art)
     private val grabber = View(context)
     private val more = PlayerControl(context, "dots-horizontal", 25f, "Más opciones") { route("options") }
     private val title = context.playerText(24f, 800)
     private val artist = context.playerText(19f, 500)
-    private val quality = context.playerText(11f, 800).apply { gravity = Gravity.CENTER; letterSpacing=.2f/11f }
+    private val quality = context.playerText(10f, 800).apply { gravity = Gravity.CENTER; letterSpacing=.2f/10f }
     private val metadata = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true; contentDescription = "Abrir álbum"; setOnClickListener { route("album") } }
     private val transport = PlayerTransport(context, route, true)
     private val progress = PlayerProgressView(context) { send("seek", mapOf("position" to it)) }
@@ -37,7 +37,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     private val toolbar = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
     private val toolbarItems = mutableListOf<View>()
     private val toggle = PlayerControl(context, "water", 22f, "Controles de letras") { send("lyricsControls", emptyMap()) }
-    private val caption = context.playerText(10f, 500).apply { gravity = Gravity.END }
+    private val caption = context.playerText(10f, 500).apply { gravity = Gravity.CENTER; alpha = 0.72f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
     private val loading = PlayerLyricsSkeleton(context).apply { visibility = GONE }
     private var active = false
     private var playing = false
@@ -51,26 +51,29 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     private var lastToolbar = ""
     private var lastFont = ""
     private var lastMotion = ""
-    private var lastSuggestion = ""
-    private var suggestedDialog: BottomSheetDialog? = null
+    private val choiceSheet = LyricsChoiceSheet(context) { send("lyricsChoice", mapOf("id" to it)) }
     private var controlsExpanded = false
+    private var spectrumArt = ART_SIZE
     private val toolbarMotion = ChromeMotion(0f) { updateToolbar() }
     private val trackFade = ChromeMotion(1f) { lyricStage.alpha = it; lyricStage.translationY = dp(24f) * (1f - it); lyricStage.scaleX = 0.96f + it * 0.04f; lyricStage.scaleY = lyricStage.scaleX }
     init {
         clipChildren=false;clipToPadding=false
         listOf(backdrop, spectrum, scrim, lyricStage, topFade, bottomFade, art, grabber, more, metadata, fallback, loading, toolbar, caption, progress, transport).forEach { addView(it) }
         lyricStage.addView(karaoke, LayoutParams(-1, -1))
-        val titleRow = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        titleRow.addView(title, LinearLayout.LayoutParams(-2, px(29)))
-        titleRow.addView(quality, LinearLayout.LayoutParams(-2, px(27)).apply { leftMargin = px(10) })
-        quality.setPadding(px(8), 0, px(8), 0)
-        metadata.addView(titleRow, LinearLayout.LayoutParams(-1, -2))
+        // The title keeps the whole row; the quality badge sits under the artist.
+        metadata.addView(title, LinearLayout.LayoutParams(-1, px(29)))
         metadata.addView(artist, LinearLayout.LayoutParams(-1, px(24)).apply { topMargin = px(4) })
+        quality.setPadding(px(7), 0, px(7), 0)
+        metadata.addView(quality, LinearLayout.LayoutParams(-2, px(20)).apply { topMargin = px(8) })
+        // Words share the left edge of the disc and the progress bar.
+        karaoke.setContentInsets(EDGE, EDGE, 104f)
         karaoke.setRenderingActive(false)
         karaoke.setFontSize(26f); karaoke.setIsLineByLine(false); karaoke.setSeekOnTapEnabled(true)
         karaoke.setEnableAmbientBackground(false); karaoke.setIntroTitle(""); karaoke.setIntroSubtitle("")
         karaoke.nativeSeekListener = { send("seek", mapOf("position" to it)) }
-        spectrum.setAnchorMode("artwork"); spectrum.setSpectrumTheme("aurora"); spectrum.setParticleIntensity(0.42f)
+        // The player's themes, shrunk onto the header disc so the words keep the room.
+        spectrum.setAnchorMode("artwork"); spectrum.setCompact(true); spectrum.setArtworkSize(ART_SIZE)
+        spectrum.setSpectrumTheme("aurora"); spectrum.setParticleIntensity(0.42f); lens.setBeatSource(spectrum)
         // The original grabber had no dismiss button; preserve its look and make the hit area usable.
         grabber.setOnClickListener { route("lyricsClose") }; grabber.contentDescription = "Cerrar letras"; grabber.isFocusable = true
         art.setOnClickListener { route("album") }
@@ -89,7 +92,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         bottomFade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, 0x6b000000))
         scrim.setBackgroundColor(if (model.optBoolean("dark", true)) 0x42000000 else 0x14000000)
         karaoke.setActiveColor(c("lyricsHighlight", "accent")); karaoke.setInactiveColor(c("lyricsInactive")); karaoke.setGlowColor(c("lyricsGlow", "accent")); karaoke.setPlayerBackgroundColor(surface)
-        spectrum.setGlowColor(c("lyricsSpectrum", "spectrum"))
+        spectrum.setGlowColor(c("lyricsSpectrum", "spectrum")); lens.setGlowColor(c("lyricsSpectrum", "spectrum"))
         transport.colors(accent, text, c("onPrimary")); progress.accent = accent; progress.ink = secondary; progress.invalidate()
         fallback.setTextColor(text); caption.setTextColor(secondary); toggle.colors(accent)
         loading.colors(text, c("lyricsHighlight", "accent"), model.optBoolean("dark", true))
@@ -99,24 +102,31 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         model = value; state = value.optJSONObject("lyricsState") ?: JSONObject()
         val track = value.optJSONObject("track") ?: JSONObject()
         title.text = track.optString("title"); artist.text = track.optString("artist"); quality.text = track.optString("quality")
+        quality.visibility = if (quality.text.isEmpty()) GONE else VISIBLE
         val uri = track.optString("artwork"); art.load(uri); backdrop.load(uri, value.optBoolean("lite"))
         backdrop.setDark(value.optBoolean("dark", true))
         progress.durationMs = track.optLong("duration"); offset = state.optLong("offset")
         val font = state.optString("font", "classic"); val motion = state.optString("profile", "velvet")
         if (lastFont != font) { lastFont = font; karaoke.setLyricsFont(font) }
+        // Lyrics timed per line have no word timing, so they light up whole instead of sweeping.
+        karaoke.setIsLineByLine(state.optBoolean("lineSynced"))
         if (lastMotion != motion) { lastMotion = motion; karaoke.setMotionProfile(motion) }
-        spectrum.setRenderDelayMs(value.optInt("spectrumDelay"))
+        // One layer speaks at a time: a showy lyric animation turns the backdrop down.
+        spectrum.setIntensity(if (motion in LOUD_MOTIONS) 0.55f else 1f)
+        spectrum.setRenderDelayMs(value.optInt("spectrumDelay")); spectrum.setSpectrumTheme(value.optString("spectrumTheme", "aurora"))
         val expanded = state.optBoolean("controlsExpanded")
         if (expanded != controlsExpanded) { controlsExpanded = expanded; toolbarMotion.spring(if (expanded) 1f else 0f, 18f, 220f, 0.6f) }
-        rebuildToolbar(); updateState(); suggestions()
+        rebuildToolbar(); updateState()
     }
     fun setPlaying(value: JSONObject, playing: Boolean) { this.playing = playing; transport.state(value, playing); updateState() }
-    fun setActive(value: Boolean) { if(active==value) return; active = value; karaoke.setRenderingActive(value); keepScreenOn = value; updateState(); if (value) suggestions() else { suggestedDialog?.dismiss(); suggestedDialog = null } }
+    fun setActive(value: Boolean) { if(active==value) return; active = value; karaoke.setRenderingActive(value); keepScreenOn = value; updateState(); if (!value) choiceSheet.dismiss() }
     private fun updateState() {
         karaoke.setIsPlaying(active && playing); karaoke.setEnableSpectralParticles(active && playing)
         spectrum.setSpectrumEnabled(active && model.optBoolean("effects")); spectrum.setSpectrumPlaying(active && playing)
+        lens.setEnabled(active && model.optBoolean("effects") && model.optString("spectrumTheme") == "refractionVeil"); lens.setPlaying(active && playing)
         val loadingNow = state.optBoolean("loading") && !state.optBoolean("hasLyrics")
         loading.visibility = if (loadingNow) VISIBLE else GONE
+        loading.setActive(active && loadingNow)
         fallback.text = if (state.optBoolean("resolved") && !state.optBoolean("hasLyrics")) "No se encontraron letras" else ""
         fallback.visibility = if (fallback.text.isEmpty()) GONE else VISIBLE
         lyricStage.visibility = if (loadingNow || !state.optBoolean("hasLyrics")) INVISIBLE else VISIBLE
@@ -140,13 +150,15 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         text = value; gravity = Gravity.CENTER; setTextColor(c("lyricsSecondary")); minimumHeight = px(40)
         setPadding(px(10), 0, px(10), 0); isFocusable = true; setOnClickListener { send(action, extra) }
     }
-    private fun iconLabel(icon: String, text: String, action: String): View = LinearLayout(context).apply {
+    private fun iconLabel(icon: String, text: String, action: String, onClick: (() -> Unit)? = null): View = LinearLayout(context).apply {
         gravity=Gravity.CENTER_VERTICAL;isFocusable=true;setPadding(px(10),0,px(6),0)
+        val run = onClick ?: { send(action,emptyMap()) }
         addView(PlayerIcon(context,icon,18f).apply { ink=c("lyricsSecondary") },LinearLayout.LayoutParams(px(22),px(40)))
-        addView(label(text,action));setOnClickListener { send(action,emptyMap()) }
+        addView(label(text,action).apply { setOnClickListener { run() } });setOnClickListener { run() }
     }
     private fun rebuildToolbar() {
-        val key = listOf(state.optLong("offset"), state.optString("font"), state.optString("motionId"), state.optInt("choiceIndex"), state.optInt("choiceCount"), state.optString("choiceLabel")).joinToString("|")
+        val choices = state.optJSONArray("choices")?.length() ?: 0
+        val key = listOf(state.optLong("offset"), state.optString("font"), state.optString("motionId"), state.optString("choiceId"), choices, state.optString("choiceLabel")).joinToString("|")
         if (key == lastToolbar) { updateToolbar(); return }; lastToolbar = key
         toolbar.removeAllViews(); toolbarItems.clear()
         fun item(child: View) {
@@ -160,7 +172,8 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         timing.addView(label("−50", "lyricsOffset", mapOf("step" to -50)))
         timing.addView(label("${if (offset > 0) "+" else ""}${offset}ms", "lyricsReset"))
         timing.addView(label("+50", "lyricsOffset", mapOf("step" to 50))); item(timing)
-        if (state.optInt("choiceCount") > 1) item(iconLabel("layers-outline","${state.optInt("choiceIndex") + 1}/${state.optInt("choiceCount")}", "lyricsVersion"))
+        // Every lyric found stays here, so the automatic pick can always be overridden.
+        if (choices > 0) item(iconLabel("layers-outline", "Letras", "lyricsChoices") { openChoices() })
         item(iconLabel("format-font",state.optString("fontLabel", "Clásica"), "lyricsFont"))
         val motions = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         listOf("stardust" to "star-four-points", "aurora" to "aurora", "neon" to "cricket", "ember" to "candle", "silk" to "water").forEach { (id, icon) ->
@@ -172,7 +185,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         }; item(motions)
         toolbar.addView(toggle, LinearLayout.LayoutParams(px(52), px(52)))
         toggle.background = roundSurface(c("lyricsRail", "background"), dp(26f)).apply { setStroke(px(1), c("lyricsBorder", "text")) }
-        caption.text = if (state.optInt("choiceCount") > 1) state.optString("choiceLabel") else ""
+        caption.text = state.optString("choiceLabel")
         updateToolbar(); requestLayout()
     }
     private fun updateToolbar() {
@@ -197,93 +210,80 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val w = width / resources.displayMetrics.density; val h = height / resources.displayMetrics.density
         listOf(backdrop, spectrum, scrim, fallback).forEach { frame(it, 0f, 0f, w, h) }
-        frame(lyricStage, 0f, 176f, w, h - 332f)
         frame(topFade, 0f, 0f, w, 252f); frame(bottomFade, 0f, h - 300, w, 300f)
         val top = maxOf(topInset + 12, 34f)
-        frame(grabber, (w - 46) / 2, top + 22, 46f, 5f); frame(more, w - 70, top, 48f, 48f)
-        quality.measure(MeasureSpec.makeMeasureSpec(dp(w).toInt(),MeasureSpec.AT_MOST),MeasureSpec.makeMeasureSpec(px(27),MeasureSpec.EXACTLY))
-        val maxTitleWidth=(dp(w-172-10)-quality.measuredWidth).toInt().coerceAtLeast(0)
-        if(title.maxWidth!=maxTitleWidth) title.maxWidth=maxTitleWidth
-        frame(art, 28f, top + 84, 96f, 96f); frame(metadata, 144f, top + 80, w - 172, 104f)
         val bottom = maxOf(bottomInset + 14, 22f)
-        frame(transport, 28f, h - bottom - 82, w - 56, 82f)
-        frame(progress, 28f, h - bottom - 88 - 46, w - 56, 46f)
+        if (FullPlayerMotion.wide(w, h)) { layoutWide(w, h, top, bottom); return }
+        anchorSpectrum(ART_SIZE)
+        if (w > 0f && h > 0f) { spectrum.setFocusX((EDGE + ART_SIZE / 2) / w); spectrum.setFocusY((top + 84 + ART_SIZE / 2) / h) }
+        frame(grabber, (w - 46) / 2, top + 22, 46f, 5f); frame(more, w - 70, top, 48f, 48f)
+        // The words start under the header, so a line leaving the top never crosses the artist.
+        val stageTop = top + 84 + ART_SIZE + 6
+        frame(art, EDGE, top + 84, ART_SIZE, ART_SIZE); frame(metadata, 144f, top + 80, w - 172, 104f)
+        // ...and end where the progress bar begins, whatever the gesture inset.
+        val stageHeight = h - bottom - 134 - stageTop
+        frame(lyricStage, 0f, stageTop, w, stageHeight)
+        frame(transport, EDGE, h - bottom - 82, w - 56, 82f)
+        frame(progress, EDGE, h - bottom - 88 - 46, w - 56, 46f)
         toolbar.measure(MeasureSpec.makeMeasureSpec(dp(240f).toInt(), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(h - top - 180).toInt().coerceAtLeast(0), MeasureSpec.AT_MOST))
         val tw = toolbar.measuredWidth / resources.displayMetrics.density; val th = toolbar.measuredHeight / resources.displayMetrics.density
         frame(toolbar, w - 14 - tw, h - bottom - 136 - th, tw, th)
-        frame(caption, 28f, h - bottom - 136 - 68 - 16, w - 110, 16f)
-        frame(loading, 0f, 176f, w, h - bottom - 146 - 176)
+        // The lyric source rides between the two time labels, out of the words' way.
+        frame(caption, EDGE + 44, h - bottom - 134 + 31, w - 56 - 88, 16f)
+        loading.setContentInsets(24f, maxOf(20f, bottom - 4f))
+        frame(loading, 0f, stageTop, w, stageHeight)
     }
-    private fun suggestions() {
-        val suggestions = state.optJSONArray("suggestions") ?: JSONArray()
-        if (!active || !state.optBoolean("suggestionsVisible") || suggestions.length() == 0) {
-            suggestedDialog?.dismiss(); suggestedDialog = null; return
-        }
-        val signature = suggestions.toString()
-        if (signature == lastSuggestion && suggestedDialog?.isShowing == true) return
-        lastSuggestion = signature; suggestedDialog?.dismiss()
-        val ui = ContextThemeWrapper(context, com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar)
-        val dialog = BottomSheetDialog(ui); suggestedDialog = dialog
-        val dark = model.optBoolean("dark", true)
-        val ink = if (dark) Color.WHITE else 0xff19191d.toInt()
-        val secondary = alphaColor(ink, .67f); val accent = c("lyricsAccent", "accent")
-        fun copy(value: String, size: Float, weight: Int = 500, color: Int = ink) = ui.playerText(size, weight).apply { text = value; setTextColor(color) }
-        val body = LinearLayout(ui).apply {
-            orientation = LinearLayout.VERTICAL; clipToOutline = true
-            background = GradientDrawable().apply { setColor(if (dark) 0xff151519.toInt() else 0xfff7f7f9.toInt()); cornerRadii = floatArrayOf(dp(24f),dp(24f),dp(24f),dp(24f),0f,0f,0f,0f) }
-            setPadding(0,0,0,px(maxOf(bottomInset,16f).toInt()))
-        }
-        val handle = FrameLayout(ui)
-        handle.addView(View(ui).apply { background = roundSurface(alphaColor(secondary,.34f),dp(2f)) }, LayoutParams(px(34),px(4),Gravity.CENTER))
-        body.addView(handle, LinearLayout.LayoutParams(-1,px(24)))
-        val header = LinearLayout(ui).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(20),0,px(20),px(16)) }
-        val meta = LinearLayout(ui).apply { orientation = LinearLayout.VERTICAL }
-        meta.addView(copy("Elige la letra correcta",20f,700))
+    /** Unfolded: the disc, its credits and the transport hold the left column; the words get the rest. */
+    private fun layoutWide(w: Float, h: Float, top: Float, bottom: Float) {
+        val column = (w * 0.4f).coerceIn(300f, 420f)
+        val inner = column - EDGE - 12f
+        val size = minOf(inner, h - top - bottom - 330f, 360f).coerceAtLeast(ART_SIZE)
+        // Disc, credits (104), progress (46) and transport (82) read as one block centred in the column.
+        val block = size + 16 + 104 + 8 + 46 + 82
+        val blockTop = (top + 56 + (h - top - 56 - bottom - block) / 2f).coerceAtLeast(top + 56)
+        val artX = EDGE + (inner - size) / 2f
+        anchorSpectrum(size)
+        if (w > 0f && h > 0f) { spectrum.setFocusX((artX + size / 2) / w); spectrum.setFocusY((blockTop + size / 2) / h) }
+        frame(grabber, (w - 46) / 2, top + 22, 46f, 5f); frame(more, w - 70, top, 48f, 48f)
+        frame(art, artX, blockTop, size, size)
+        val metaTop = blockTop + size + 16
+        frame(metadata, EDGE, metaTop, inner, 104f)
+        val progressTop = metaTop + 104 + 8
+        frame(progress, EDGE, progressTop, inner, 46f)
+        frame(caption, EDGE + 44, progressTop + 31, inner - 88, 16f)
+        frame(transport, EDGE, progressTop + 46, inner, 82f)
+        val stageTop = top + 56
+        val stageHeight = h - bottom - stageTop
+        frame(lyricStage, column, stageTop, w - column, stageHeight)
+        toolbar.measure(MeasureSpec.makeMeasureSpec(dp(240f).toInt(), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(h - top - 180).toInt().coerceAtLeast(0), MeasureSpec.AT_MOST))
+        val tw = toolbar.measuredWidth / resources.displayMetrics.density; val th = toolbar.measuredHeight / resources.displayMetrics.density
+        frame(toolbar, w - 14 - tw, h - bottom - th, tw, th)
+        loading.setContentInsets(24f, maxOf(20f, bottom - 4f))
+        frame(loading, column, stageTop, w - column, stageHeight)
+    }
+    /** The halo follows the disc; it stays compact so the words remain the one loud layer. */
+    private fun anchorSpectrum(size: Float) {
+        if (spectrumArt == size) return
+        spectrumArt = size; spectrum.setArtworkSize(size)
+    }
+    private fun openChoices() {
+        val choices = state.optJSONArray("choices") ?: return
         val track = model.optJSONObject("track") ?: JSONObject()
-        meta.addView(copy("${track.optString("title")} / ${track.optString("artist")}",13f,400,secondary).apply { setSingleLine(false); maxLines=2 })
-        header.addView(meta,LinearLayout.LayoutParams(0,-2,1f))
-        header.addView(PlayerControl(ui,"close",22f,"Cerrar selector de letras") { send("suggestionClose",emptyMap()); dialog.dismiss() }.apply { colors(ink) },LinearLayout.LayoutParams(px(42),px(42)))
-        body.addView(header)
-        val list = LinearLayout(ui).apply { orientation = LinearLayout.VERTICAL }
-        for (i in 0 until suggestions.length()) {
-            val candidate = suggestions.getJSONObject(i)
-            val row = LinearLayout(ui).apply { gravity=Gravity.CENTER_VERTICAL; minimumHeight=px(82); setPadding(px(20),px(12),px(20),px(12)); isFocusable=true }
-            row.addView(copy("${i+1}",13f,700,accent).apply { gravity=Gravity.CENTER; background=roundSurface(alphaColor(accent,.1f),dp(18f)) },LinearLayout.LayoutParams(px(36),px(36)))
-            val info = LinearLayout(ui).apply { orientation=LinearLayout.VERTICAL }
-            info.addView(copy(candidate.optString("title"),16f,600))
-            info.addView(copy(candidate.optString("artist"),13f,400,secondary))
-            val provider = "${candidate.optString("provider")} · ${if(candidate.optBoolean("wordLevel")) "palabra" else "línea"}"
-            info.addView(copy(provider,10.5f,600,accent).apply { setPadding(px(7),px(3),px(7),px(3)); background=roundSurface(alphaColor(accent,.12f),dp(6f)) },LinearLayout.LayoutParams(-2,-2).apply { topMargin=px(5) })
-            val seconds = candidate.optDouble("duration",0.0).toInt()
-            val requested = (track.optLong("duration")/1000).toInt()
-            val duration = if (seconds>0) "${seconds/60}:${(seconds%60).toString().padStart(2,'0')}" else ""
-            val delta = if(seconds>0 && requested>0) { val d=seconds-requested; if(d==0) "misma duracion" else "${if(d>0) "+" else ""}${d}s" } else ""
-            val detail = listOf(candidate.optString("album").takeUnless { it=="null" }.orEmpty(),duration,delta).filter { it.isNotEmpty() }.joinToString(" / ")
-            if(detail.isNotEmpty()) info.addView(copy(detail,11f,400,secondary),LinearLayout.LayoutParams(-1,-2).apply { topMargin=px(4) })
-            row.addView(info,LinearLayout.LayoutParams(0,-2,1f).apply { leftMargin=px(12);rightMargin=px(8) })
-            row.addView(PlayerIcon(ui,"chevron-right",22f).apply { this.ink=secondary },LinearLayout.LayoutParams(px(22),px(32)))
-            row.setOnClickListener { send("suggestion",mapOf("id" to candidate.optString("id"))); dialog.dismiss() }
-            list.addView(row)
-            if(i<suggestions.length()-1) list.addView(View(ui).apply { setBackgroundColor(alphaColor(ink,.09f)) },LinearLayout.LayoutParams(-1,1).apply { leftMargin=px(68);rightMargin=px(20) })
-        }
-        val scroll = ScrollView(ui).apply { isVerticalScrollBarEnabled=false; addView(list) }
-        body.addView(scroll,LinearLayout.LayoutParams(-1,0,1f))
-        dialog.setContentView(body)
-        dialog.setOnCancelListener { send("suggestionClose", emptyMap()) }
-        dialog.setOnShowListener {
-            val sheet = dialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)
-            sheet?.setBackgroundColor(Color.TRANSPARENT)
-            sheet?.layoutParams = sheet?.layoutParams?.apply { height=(this@PlayerLyricsPane.height*.68f).toInt() }
-            dialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
-        }
-        dialog.show()
+        choiceSheet.show(choices, state.optString("choiceId"), track.optString("title"), track.optString("artist"),
+            track.optLong("duration"), model.optBoolean("dark", true), c("lyricsAccent", "accent"), height,
+            px(maxOf(bottomInset, 16f).toInt()))
     }
 
     override fun onDetachedFromWindow() {
-        toolbarMotion.cancel(); trackFade.cancel(); suggestedDialog?.dismiss(); suggestedDialog = null
-        spectrum.setSpectrumEnabled(false); karaoke.setRenderingActive(false); karaoke.setIsPlaying(false); super.onDetachedFromWindow()
+        loading.setActive(false)
+        toolbarMotion.cancel(); trackFade.cancel(); choiceSheet.dismiss()
+        spectrum.setSpectrumEnabled(false); lens.release(); karaoke.setRenderingActive(false); karaoke.setIsPlaying(false); super.onDetachedFromWindow()
     }
 }
+
+private const val ART_SIZE = 96f
+private const val EDGE = 28f
+private val LOUD_MOTIONS = setOf("cosmic", "pulse", "fire")
 
 private fun jsonMap(value: JSONObject): Map<String, Any> = value.keys().asSequence().associateWith { key -> jsonValue(value.get(key)) }
 private fun jsonValue(value: Any): Any = when (value) {

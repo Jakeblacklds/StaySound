@@ -139,6 +139,7 @@ module.exports = {
             './plugins/withAndroidAutoCatalogModule',
             './plugins/withKaraokeFonts',
             './plugins/withAndroidNavigation',
+            './plugins/withAndroidLargeScreens',
             './plugins/withAndroidCore',
             'expo-sqlite',
             [

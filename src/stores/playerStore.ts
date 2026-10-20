@@ -13,6 +13,7 @@ import { isTrackPlayable } from '../services/trackPlayerService';
 import { FileSystemStorage } from '../services/storage';
 import { getPerformanceProfile } from '../theme/performanceProfile';
 import { balancedShuffle } from '../services/shuffle';
+import { orderAutoQueue } from '../services/androidAutoModel';
 import { RepeatMode, Track } from '../types/audio';
 import { useNotificationStore } from './notificationStore';
 import { useLibraryStore } from './libraryStore';
@@ -591,6 +592,8 @@ interface PlayerActions {
     setExpansion: (val: SharedValue<number>) => void;
     setPlayerVariant: (variant: 'immersive') => void;
 
+    adoptAndroidAutoQueue: (queue: Track[], currentId: string, orderedIds: string[]) => void;
+
     // Recently played history
     recentlyPlayed: Track[];
     addToRecentlyPlayed: (track: Track) => void;
@@ -1136,6 +1139,19 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
     setExpansion: (val) => set({ expansion: val }),
     positionShared: makeMutable(0),
     setPlayerVariant: (variant) => set({ playerVariant: variant }),
+
+    adoptAndroidAutoQueue: (queue, currentId, orderedIds) => {
+        const state = get();
+        const visualQueue = orderAutoQueue(queue, orderedIds);
+        const index = visualQueue.findIndex(track => track.id === currentId);
+        if (index < 0) return;
+        linearPlaybackContextQueue = [...queue];
+        if (state.currentTrack?.id === currentId && state.queueIndex === index
+            && state.queue.length === visualQueue.length
+            && state.queue.every((track, i) => track.id === visualQueue[i].id)) return;
+        armExpectedEngineTrack(currentId);
+        set({ queue: visualQueue, queueIndex: index, currentTrack: visualQueue[index] });
+    },
 
     // Recently played history
     recentlyPlayed: [],

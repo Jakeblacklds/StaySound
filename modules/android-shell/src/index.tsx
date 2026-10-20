@@ -2,7 +2,7 @@ import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modu
 import { Platform, type NativeSyntheticEvent, type ViewProps } from 'react-native';
 import Animated from 'react-native-reanimated';
 
-export type ShellAction = { kind: string; id: string; action: string; index?: number; position?: number };
+export type ShellAction = { kind: string; id: string; action: string; index?: number; position?: number; value?: string };
 interface OverlayProps extends ViewProps {
     snapshot: string;
     onAction: (event: NativeSyntheticEvent<ShellAction>) => void;

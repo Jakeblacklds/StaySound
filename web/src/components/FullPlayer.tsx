@@ -25,6 +25,8 @@ import {
 } from '../library/lyricsThemes';
 import { AtmosphereCanvas } from './AtmosphereCanvas';
 import { OriginKitDotMatrixBackground } from './OriginKitDotMatrixBackground';
+import { BeatVars, DiscFx, StageLights } from '../effects/PlayerEffectLayers';
+import { PLAYER_EFFECTS, setPlayerEffect, usePlayerEffect } from '../effects/playerEffects';
 import {
   ChevronDownIcon,
   CloseIcon,
@@ -135,6 +137,8 @@ export function FullPlayer({
   // lyric span included, sixty times a second. The only rule that reads them
   // is the edge glow, which lives in here.
   const backgroundRef = useRef<HTMLDivElement | null>(null);
+  const artworkStageRef = useRef<HTMLDivElement | null>(null);
+  const storedPlayerEffect = usePlayerEffect();
   const paletteRef = useRef<WebDynamicPalette | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const [closing, setClosing] = useState(false);
@@ -173,6 +177,10 @@ export function FullPlayer({
   const lyricsTimingKey = currentTrack ? getLyricsTimingKey(currentTrack) : '';
   const lyricsTimingOffsetMs = lyricsTimingOffsets[lyricsTimingKey] ?? 0;
   const isDesktopApp = isTauriDesktop();
+  // The four ambiences are drawn for the desktop app's disc; anywhere else the
+  // player keeps the background it always had.
+  const effectsAvailable = isDesktopApp && isDesktopViewport;
+  const playerEffect = effectsAvailable ? storedPlayerEffect : 'psicodelia';
   const paletteStyle = useMemo<CSSProperties>(
     () => palette ? (paletteToCssVars(palette) as CSSProperties) : {},
     [palette],
@@ -366,7 +374,7 @@ export function FullPlayer({
       role="dialog"
       aria-modal="true"
       aria-label={currentTrack ? `Reproductor: ${currentTrack.title}` : 'Reproductor'}
-      className={`full-player-overlay immersive track-swap-${trackSwapDirection > 0 ? 'forward' : 'backward'} ${closing ? 'closing' : ''} ${isDesktopViewport ? 'circ' : ''}`}
+      className={`full-player-overlay immersive track-swap-${trackSwapDirection > 0 ? 'forward' : 'backward'} ${closing ? 'closing' : ''} ${isDesktopViewport ? 'circ' : ''} fx-${playerEffect}`}
       style={paletteStyle}
     >
       <div ref={backgroundRef} className="fp-bg" aria-hidden="true">
@@ -379,12 +387,28 @@ export function FullPlayer({
         ) : null}
         <div key={`current-${paletteTransitionKey}`} className="fp-bg-base current" />
         {isDesktopApp && palette ? (
-          <OriginKitDotMatrixBackground
-            palette={palette}
-            isPlaying={isPlaying}
-            motionKey={trackKey}
-            reactiveTarget={backgroundRef}
-          />
+          playerEffect === 'psicodelia' ? (
+            <OriginKitDotMatrixBackground
+              palette={palette}
+              isPlaying={isPlaying}
+              motionKey={trackKey}
+              reactiveTarget={backgroundRef}
+            />
+          ) : (
+            <>
+              {/* Waveform and Refracción live on the disc; only Escenario fills the room. */}
+              {playerEffect === 'escenario' ? (
+                <StageLights
+                  anchorRef={artworkStageRef}
+                  isPlaying={isPlaying}
+                  motionKey={trackKey}
+                  tint={palette.accent}
+                  tint2={palette.secondary}
+                />
+              ) : null}
+              <BeatVars target={backgroundRef} isPlaying={isPlaying} motionKey={trackKey} />
+            </>
+          )
         ) : (
           <AtmosphereCanvas
             palette={palette}
@@ -439,11 +463,11 @@ export function FullPlayer({
             <button
               className="fp-chip-btn"
               onClick={() => setLyricsSettingsOpen(true)}
-              aria-label="Ajustes de letras"
-              title="Ajustes de letras"
+              aria-label="Ajustes del reproductor"
+              title="Ajustes del reproductor"
             >
               <SlidersIcon size={20} />
-              <span>Ajustes de letra</span>
+              <span>Ajustes</span>
             </button>
           ) : null}
           <button className="fp-chip-btn" onClick={onOpenQueue} aria-label="Cola" title="Cola (Q)">
@@ -455,7 +479,7 @@ export function FullPlayer({
 
       <div className="fp-body">
         <section className="fp-left-scene">
-          <div className="fp-artwork-stage" aria-hidden="true">
+          <div ref={artworkStageRef} className="fp-artwork-stage" aria-hidden="true">
             {outgoingTrack ? (
               <div
                 key={`outgoing-${outgoingTrack.id}`}
@@ -506,6 +530,21 @@ export function FullPlayer({
                 </div>
               ) : null}
             </div>
+            {playerEffect === 'waveform' && palette ? (
+              <DiscFx mode="ring" isPlaying={isPlaying} motionKey={trackKey} tint={palette.accent}
+                  tint2={palette.secondary} />
+            ) : null}
+            {playerEffect === 'refraccion' && palette ? (
+              <DiscFx
+                mode="glass"
+                isPlaying={isPlaying}
+                motionKey={trackKey}
+                tint={palette.accent}
+                  tint2={palette.secondary}
+                // A live cover keeps moving under the glass, so it is not redrawn.
+                artworkSrc={animatedArtworkReady || staticArtworkFailed ? null : currentTrack?.artwork}
+              />
+            ) : null}
           </div>
 
           <div className="fp-performance">
@@ -739,12 +778,12 @@ export function FullPlayer({
           className={`fp-lyrics-settings-overlay ${lyricsSettingsClosing ? 'closing' : ''}`}
           role="dialog"
           aria-modal="true"
-          aria-label="Ajustes de letras"
+          aria-label="Ajustes del reproductor"
           onClick={handleLyricsSettingsClose}
         >
           <div className={`fp-lyrics-settings-modal ${lyricsSettingsClosing ? 'closing' : ''}`} onClick={event => event.stopPropagation()}>
             <div className="fp-lyrics-settings-head">
-              <h2>Ajustes de letras</h2>
+              <h2>{effectsAvailable ? 'Ajustes del reproductor' : 'Ajustes de letras'}</h2>
               <button
                 className="fp-lyrics-settings-close"
                 onClick={handleLyricsSettingsClose}
@@ -754,8 +793,28 @@ export function FullPlayer({
               </button>
             </div>
 
+            {effectsAvailable ? (
+              <div className="fp-lyrics-settings-group" role="radiogroup" aria-label="Ambiente">
+                <span className="fp-lyrics-settings-label">Ambiente</span>
+                <div className="fp-lyrics-settings-options two-up">
+                  {PLAYER_EFFECTS.map(effect => (
+                    <button
+                      key={effect.id}
+                      role="radio"
+                      aria-checked={playerEffect === effect.id}
+                      className={`fp-lyrics-option ${playerEffect === effect.id ? 'active' : ''}`}
+                      onClick={() => setPlayerEffect(effect.id)}
+                    >
+                      <span className="fp-lyrics-option-name">{effect.label}</span>
+                      <span className="fp-lyrics-option-desc">{effect.description}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
             <div className="fp-lyrics-settings-group" role="radiogroup" aria-label="Efecto de relleno">
-              <span className="fp-lyrics-settings-label">Efecto</span>
+              <span className="fp-lyrics-settings-label">Efecto de la letra</span>
               <div className="fp-lyrics-settings-options">
                 {LYRICS_THEMES.map(theme => (
                   <button

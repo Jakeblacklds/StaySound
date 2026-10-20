@@ -20,7 +20,20 @@ class FullPlayerMotionTest {
         assertEquals(218f,FullPlayerMotion.artworkSize(320f,568f,24f,24f),.01f)
         assertEquals(320f,FullPlayerMotion.artworkSize(400f,1000f,24f,24f),.01f)
         val cover=FullPlayerMotion.artworkSize(400f,840f,32f,24f)
-        assertTrue(cover+42+58+414+32<=840)
+        assertTrue(cover+FullPlayerMotion.artworkTop(32f)+414+32<=840)
+    }
+    @Test fun `unfolded screens put the disc and controls side by side`() {
+        assertFalse(FullPlayerMotion.wide(411f,900f))   // cover screen
+        assertFalse(FullPlayerMotion.wide(800f,1280f))  // portrait tablet keeps the phone stack
+        assertTrue(FullPlayerMotion.wide(840f,900f))    // inner screen, portrait
+        assertTrue(FullPlayerMotion.wide(900f,760f))    // inner screen, landscape
+        for((w,h) in listOf(840f to 900f, 900f to 760f, 1280f to 800f)) {
+            val l=FullPlayerMotion.wideLayout(w,h,32f,24f)
+            assertTrue(l.artX>=34f && l.artX+l.art<=w/2f)
+            assertTrue(l.controlsX>=w/2f && l.controlsX+l.controlsW<=w-34f)
+            assertTrue(l.artY>=l.top && l.artY+l.art<=l.bottom)
+            assertTrue(l.art<=480f && l.controlsW<=440f)
+        }
     }
     @Test fun `small slow gestures cancel but directional flings complete`() {
         assertFalse(FullPlayerMotion.dismiss(80f,500f))

@@ -116,11 +116,28 @@ function durationSimilarity(expectedMs: number | undefined, actualSeconds: numbe
   return -1;
 }
 
+function primaryArtist(value: string): string {
+  return value.split(/\s*(?:[,;|]|\s+&\s+|\s+(?:feat\.?|ft\.?|featuring)\s+)\s*/i)[0].trim();
+}
+
+function titleWithoutFeatures(value: string): string {
+  return normalize(value.replace(/\s*[[(](?:feat\.?|ft\.?|featuring)\s+[^\])]*[\])]/gi, ''));
+}
+
+/** Some files put featured credits only in the single's album title. */
+function recordingTitle(metadata: LrclibLookupMetadata): string {
+  const album = metadata.album;
+  return album && titleWithoutFeatures(album) === normalize(metadata.title)
+    && normalize(album) !== normalize(metadata.title) ? album : metadata.title;
+}
+
 function recordScore(record: LrclibRecord, metadata: LrclibLookupMetadata): number {
-  const title = metadataSimilarity(metadata.title, record.trackName);
-  const artist = metadataSimilarity(metadata.artist, record.artistName);
+  if (!record || typeof record.trackName !== 'string' || typeof record.artistName !== 'string') return -1;
+  const title = metadataSimilarity(recordingTitle(metadata), record.trackName);
+  const primarySimilarity = metadataSimilarity(primaryArtist(metadata.artist), primaryArtist(record.artistName));
+  const artist = Math.max(metadataSimilarity(metadata.artist, record.artistName), primarySimilarity * 0.95);
   const duration = durationSimilarity(metadata.durationMs, record.duration);
-  if (title < 0.68 || artist < 0.55 || duration === -1) return -1;
+  if (title < 0.68 || artist < 0.55 || primarySimilarity < 0.55 || duration === -1) return -1;
 
   const parts = [
     { value: title, weight: 0.48 },
@@ -440,16 +457,29 @@ export async function fetchLyricsFromLrclib(
   const exact = exactUrl ? await requestJson<LrclibRecord>(exactUrl) : null;
   if (exact && hasWordSync(exact)) {
     const source = sourceFromRecord(exact, metadata);
-    if (source) return source;
+    if (source?.lines.some(line => line.isWordSynced)) return source;
   }
 
   // An older line-only entry can coexist with a newer word-timed contribution.
   // Search once before settling for the line fallback.
   const results = await requestJson<LrclibRecord[]>(searchLookupUrl(metadata));
-  const candidates = [
+  let candidates = [
     ...(exact ? [exact] : []),
     ...(Array.isArray(results) ? results : []),
-  ].filter((record, index, records) => records.findIndex(entry => entry.id === record.id) === index);
+  ];
+
+  // LRCLIB's artist filter requires every credited artist to be present. A
+  // contribution filed under the main artist is therefore hidden by Android's
+  // full TIDAL/file credits (desktop resolves the main artist via the catalog).
+  const fallbackMetadata = { ...metadata, title: recordingTitle(metadata), artist: primaryArtist(metadata.artist) };
+  const needsFallback = fallbackMetadata.artist !== metadata.artist || fallbackMetadata.title !== metadata.title;
+  const hasUsableWords = candidates.some(record => recordScore(record, metadata) >= 0.72
+    && sourceFromRecord(record, metadata)?.lines.some(line => line.isWordSynced));
+  if (needsFallback && !hasUsableWords) {
+    const fallback = await requestJson<LrclibRecord[]>(searchLookupUrl(fallbackMetadata));
+    if (Array.isArray(fallback)) candidates.push(...fallback);
+  }
+  candidates = candidates.filter((record, index, records) => records.findIndex(entry => entry.id === record.id) === index);
 
   const ranked = candidates
     .map(record => ({ record, score: recordScore(record, metadata) }))

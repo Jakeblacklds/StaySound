@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useRef } from 'react';
 import type { Playlist, Track } from '@staysound/types/audio';
 import { formatDuration } from '@staysound/services/metadataService';
 import {
@@ -20,6 +20,9 @@ import { Waveform } from './Waveform';
 import { QualityChip } from './QualityChip';
 import { formatQualitySpecs } from '../../library/formatQuality';
 import { useTrackWaveform } from '../../hooks/useTrackWaveform';
+import { isTauriDesktop } from '../../desktop/tauriMusicLibrary';
+import { DiscFx, StageLights } from '../../effects/PlayerEffectLayers';
+import { usePlayerEffect } from '../../effects/playerEffects';
 
 interface PlayerBarCirculoProps {
   currentTrack: Track | null;
@@ -80,7 +83,13 @@ export function PlayerBarCirculo({
   fullPlayerOpen,
 }: PlayerBarCirculoProps) {
   const { waveform, analysing } = useTrackWaveform(currentTrack);
+  const discRef = useRef<HTMLSpanElement | null>(null);
+  const playerEffect = usePlayerEffect();
   if (!currentTrack) return null;
+
+  // The player's ambience, at the size of the bar's disc. With the full player
+  // open the disc is gone from here, and the theme is playing up there.
+  const effect = isTauriDesktop() && !fullPlayerOpen ? playerEffect : null;
 
   const quality = formatQualitySpecs(currentTrack);
   const hue = hueFromId(currentTrack.albumId ?? currentTrack.album ?? currentTrack.id);
@@ -126,7 +135,14 @@ export function PlayerBarCirculo({
       ) : (
         <div className="circ-pb-obra" onClick={onOpenFullPlayer} role="button" tabIndex={0}
           onKeyDown={event => { if (event.key === 'Enter') onOpenFullPlayer(); }}>
-          <CircleArt key={`art-${currentTrack.id}`} size={64} src={currentTrack.artwork} hue={hue} className="circ-pb-art" />
+          <span ref={discRef} className="circ-pb-art-wrap">
+            <CircleArt key={`art-${currentTrack.id}`} size={64} src={currentTrack.artwork} hue={hue} className="circ-pb-art" />
+            {effect === 'psicodelia' ? <DiscFx mode="matrix" isPlaying={isPlaying} motionKey={currentTrack.id} compact /> : null}
+            {effect === 'waveform' ? <DiscFx mode="ring" isPlaying={isPlaying} motionKey={currentTrack.id} compact /> : null}
+            {effect === 'refraccion' ? (
+              <DiscFx mode="glass" isPlaying={isPlaying} motionKey={currentTrack.id} artworkSrc={currentTrack.artwork} compact />
+            ) : null}
+          </span>
           <span className="circ-pb-copy" key={`copy-${currentTrack.id}`}>
             <strong>{currentTrack.title}</strong>
             <small>{currentTrack.artist}</small>
@@ -222,6 +238,10 @@ export function PlayerBarCirculo({
         )}
         {fullPlayerOpen ? null : volumeControl}
       </div>
+      {/* Last, so the three zones keep their places in the bar's reveal stagger. */}
+      {effect === 'escenario' ? (
+        <StageLights anchorRef={discRef} isPlaying={isPlaying} motionKey={currentTrack.id} compact />
+      ) : null}
     </footer>
   );
 }

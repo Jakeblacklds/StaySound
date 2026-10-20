@@ -136,6 +136,32 @@ class SpectrumEngine {
     return this.smoothed;
   }
 
+  /**
+   * Fills `out` with log-spaced band levels (0..1) between 45 Hz and 16 kHz, taken
+   * from the spectrum the last sample() read. All zero while nothing is analysed.
+   */
+  readBands(out: Float32Array): void {
+    const data = this.frequencyData;
+    const context = this.context;
+    if (!this.analyser || !data || !context) {
+      out.fill(0);
+      return;
+    }
+    const nyquist = context.sampleRate / 2;
+    const binHz = nyquist / data.length;
+    const ratio = Math.min(16000, nyquist) / 45;
+    let edge = 45;
+    for (let band = 0; band < out.length; band += 1) {
+      const next = 45 * Math.pow(ratio, (band + 1) / out.length);
+      const start = Math.min(data.length - 1, Math.max(1, Math.floor(edge / binHz)));
+      const end = Math.min(data.length - 1, Math.max(start, Math.ceil(next / binHz) - 1));
+      let sum = 0;
+      for (let bin = start; bin <= end; bin += 1) sum += data[bin];
+      out[band] = sum / (end - start + 1) / 255;
+      edge = next;
+    }
+  }
+
   private bandEnergy(data: Uint8Array, binHz: number, range: BandRange): number {
     const start = Math.max(0, Math.floor(range.from / binHz));
     const end = Math.min(data.length - 1, Math.ceil(range.to / binHz));

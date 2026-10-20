@@ -127,6 +127,11 @@ internal class PlayerBackdrop(context: Context) : FrameLayout(context) {
     private val fog = ColorFog(context)
     private var dark = true
     private var uri = ""
+    /** Lyrics screen: a pale cover gets a deeper wash so grey words never sit on grey. */
+    var deepenBrightCovers = false
+    private var luma = 0f
+    private var washAlpha = -1f
+    private var washMotion: android.animation.ValueAnimator? = null
     init {
         clipChildren = true
         addView(fog, LayoutParams(-1, -1)); addView(artwork, LayoutParams(-1, -1)); addView(wash, LayoutParams(-1, -1))
@@ -139,20 +144,50 @@ internal class PlayerBackdrop(context: Context) : FrameLayout(context) {
         fog.lite = lite
         if (uri == value) return
         uri = value; fog.visibility = if(value.isEmpty()) VISIBLE else GONE
-        setDark(dark); loadImage()
+        luma = 0f; setDark(dark); loadImage()
     }
     fun colors(primary: Int, secondary: Int) { fog.primary=primary; fog.secondary=secondary; fog.invalidate() }
     fun setDark(dark: Boolean) {
         this.dark=dark; fog.dark=dark; fog.invalidate()
-        wash.setBackgroundColor(if(dark) alphaColor(Color.BLACK,if(uri.isEmpty()) .14f else .57f) else alphaColor(Color.WHITE,if(uri.isEmpty()) .08f else .4848f))
+        if (!dark) { washMotion?.cancel(); washAlpha = -1f; wash.setBackgroundColor(alphaColor(Color.WHITE,if(uri.isEmpty()) .08f else .4848f)); return }
+        // Keep what shows through the wash under BRIGHT_CEILING, whatever the cover.
+        val target = if (uri.isEmpty()) .14f else if (deepenBrightCovers && luma > 0f) (1f - BRIGHT_CEILING / luma).coerceIn(.57f, .84f) else .57f
+        washMotion?.cancel()
+        if (washAlpha < 0f || !isAttachedToWindow) { washAlpha = target; wash.setBackgroundColor(alphaColor(Color.BLACK, target)); return }
+        washMotion = android.animation.ValueAnimator.ofFloat(washAlpha, target).apply {
+            duration = 900
+            addUpdateListener { washAlpha = it.animatedValue as Float; wash.setBackgroundColor(alphaColor(Color.BLACK, washAlpha)) }
+            start()
+        }
+    }
+    private fun measure(drawable: Drawable) {
+        val bitmap = (drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap ?: return
+        if (bitmap.isRecycled || bitmap.width == 0) return
+        val small = Bitmap.createScaledBitmap(bitmap, 6, 6, true)
+        var sum = 0f
+        for (y in 0 until 6) for (x in 0 until 6) {
+            val p = small.getPixel(x, y)
+            sum += (Color.red(p) * .299f + Color.green(p) * .587f + Color.blue(p) * .114f) / 255f
+        }
+        if (small !== bitmap) small.recycle()
+        luma = sum / 36f; setDark(dark)
     }
     private fun loadImage() {
         // Identical to Expo Image's blurRadius=72: radius is capped to 25, sampling=4.
+        val loading = uri
         Glide.with(context).load(uri.ifEmpty { null }).transform(BlurTransformation(25, 4))
+            .listener(object : RequestListener<Drawable> {
+                override fun onLoadFailed(e: GlideException?, model: Any?, target: Target<Drawable>, isFirstResource: Boolean) = false
+                override fun onResourceReady(resource: Drawable, model: Any, target: Target<Drawable>?, dataSource: DataSource, isFirstResource: Boolean): Boolean {
+                    if (deepenBrightCovers && loading == uri) measure(resource)
+                    return false
+                }
+            })
             .transition(DrawableTransitionOptions.withCrossFade(1400)).into(artwork)
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (uri.isNotEmpty()) loadImage() }
-    override fun onDetachedFromWindow() { Glide.with(context).clear(artwork); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { washMotion?.cancel(); Glide.with(context).clear(artwork); super.onDetachedFromWindow() }
+    private companion object { const val BRIGHT_CEILING = 0.2f }
 }
 
 private class ColorFog(context: Context): View(context) {

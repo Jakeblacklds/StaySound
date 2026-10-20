@@ -1,8 +1,6 @@
 package expo.modules.karaokeview
 
-import android.graphics.RuntimeShader
 import android.graphics.Shader
-import android.os.Build
 
 /**
  * AGSL ambient field for the player's artwork spectrum. One shader paints a small
@@ -24,7 +22,7 @@ internal object KaraokeAuroraShader {
     const val STYLE_AURORA = STYLE_DOT_MATRIX
     const val STYLE_CAUSTICS = STYLE_LIQUID
 
-    private const val FIELD_AGSL = """
+    internal const val FIELD_AGSL = """
         uniform float2 res;
         uniform float time;
         uniform float bass;
@@ -33,6 +31,7 @@ internal object KaraokeAuroraShader {
         uniform float2 flow;
         uniform float master;
         uniform float topFrac;
+        uniform float focusX;
         uniform float focusY;
         uniform float style;
         uniform float4 tint;
@@ -41,6 +40,8 @@ internal object KaraokeAuroraShader {
         uniform float phase;
         uniform float level;
         uniform float3 beat;
+        uniform float unit;        // one dp in pixels
+        uniform float fieldScale;  // how much more of the noise field a narrow screen shows
 
         float hash(float2 p) {
             p = fract(p * float2(123.34, 456.21));
@@ -196,13 +197,14 @@ internal object KaraokeAuroraShader {
             return softWeb + glint;
         }
 
-        // Port of the Tauri OriginKit field (src/components/originkit/ui/dotmatrix.tsx).
-        // Audio never moves geometry directly: the beat tightens the surface tension so
-        // neighbouring cells agree and fuse into blobs, one soft wavefront leaves the
-        // cover per onset, and the brightest cores are allowed past radius 0.5 so
-        // touching dots merge. Everything is continuous in time — nothing can jump.
+        // The Tauri OriginKit field (src/components/originkit/ui/dotmatrix.tsx), reframed
+        // for a phone. The noise that draws the blobs is only ever moved by slow things:
+        // its own drift, and how loud the passage is. The beat never touches it. A beat
+        // instead lets every lit region grow a few dots outward from its halftone edge
+        // and settle back, and sends one soft wavefront out from the cover, so shapes
+        // gather in time with the music without the picture changing under them.
         half4 dotMatrixColor(float2 uv, float opacity) {
-            float cell = 16.363636;
+            float cell = 5.4545 * unit;
             float2 pixel = uv * res;
             float2 cellIndex = floor(pixel / cell);
             float2 centerPixel = (cellIndex + 0.5) * cell;
@@ -213,44 +215,50 @@ internal object KaraokeAuroraShader {
             float swell = clamp(beat.y, 0.0, 1.0);
             float age = beat.z;
 
-            // Inhale on the downbeat, about the centre of the screen.
-            float2 p = (centerUv - 0.5) * float2(aspect, 1.0);
-            float zoom = 1.0 - swell * 0.030 - pulse * 0.026;
+            // A portrait screen is a narrow window onto the field; widen the view so it
+            // holds several whole blobs, as the desktop window does.
+            float2 p = (centerUv - 0.5) * float2(aspect, 1.0) * fieldScale;
+            float zoom = 1.0 - swell * 0.030 - pulse * 0.010;
             p = p * zoom + flow;
 
-            // frequency=1 -> 0.3. At rest the fine lobe keeps the field grainy; on a
-            // transient it is pulled into the coarse body so blobs coalesce, then they
-            // slowly separate again on the decay.
+            // frequency=1 -> 0.3. A loud passage slowly pulls the fine lobe into the
+            // coarse body, so the blobs round off; a quiet one lets the grain back in.
             float coarse = snoise(float3(p * 0.3, phase));
             float fine = snoise(float3(p * 0.81 + float2(19.3, 7.1), phase * 1.31 + 5.0));
-            float cohesion = clamp(pulse * 1.15 + swell * 0.30, 0.0, 1.0);
-            float grain = mix(0.22, 0.06, cohesion);
-            float hue = abs(coarse * (1.0 - grain) + fine * grain);
+            float grain = mix(0.22, 0.09, swell);
+            // A little gain: the lit bands sit at the noise's peaks, and a phone that
+            // only ever sees the slopes between them would spend seconds empty.
+            float hue = abs(coarse * (1.0 - grain) + fine * grain) * 1.3;
 
             float3 rainbow = hsv2rgb(float3(hue, 1.0, 1.0));
             float gray = dot(rainbow, float3(0.3, 0.59, 0.11));
             gray = pow(clamp(gray, 0.0001, 1.0), 1.6842105);
 
             // One wavefront per onset, leaving the cover and fading before the corners.
-            float2 rq = (centerUv - float2(0.5, focusY)) * float2(aspect, 1.0);
-            float travel = age * 0.72;
+            float2 rq = (centerUv - float2(focusX, focusY)) * float2(aspect, 1.0);
+            // It fades in as it leaves and is gone within 0.42 s, before the next onset
+            // can start another, so a wavefront never pops in or out.
+            float travel = age * 0.90;
             float front = (length(rq) - travel) / 0.30;
-            float ring = exp(-front * front) * pulse * (1.0 - smoothstep(0.30, 1.20, travel));
+            float life = smoothstep(0.0, 0.12, age) * (1.0 - smoothstep(0.20, 0.42, age));
+            float ring = exp(-min(front * front, 24.0)) * pulse * life;
 
-            float density = clamp(level, 0.0, 1.0) * 0.030;
-            float bloom = 1.0 + swell * 0.035 + pulse * 0.030 + ring * 0.090;
-            float g2 = clamp(gray + 0.5 + density, 0.0, 1.0);
+            // The beat: the lit threshold eases down, so edges advance and then retreat.
+            float gather = pulse * 0.140 + ring * 0.080 + swell * 0.015;
+            float bloom = 1.0 + swell * 0.035 + pulse * 0.140 + ring * 0.090;
 
             // Palette [primary @0.72 -> transparent], identical to OriginKit's upper half.
-            float paletteFade = clamp((g2 - 0.5) * 2.0, 0.0, 1.0);
+            float paletteFade = clamp((gray - gather) * 2.0, 0.0, 1.0);
             float3 dotColor = mix(tint.rgb, tint.rgb * 0.025, paletteFade);
             float dotOpacity = mix(0.72, 0.0, paletteFade);
-            dotOpacity = min(1.0, dotOpacity * (1.0 + ring * 0.10 + swell * 0.03));
+            dotOpacity = min(1.0, dotOpacity * (1.0 + ring * 0.08 + swell * 0.03));
 
-            // Halftone falloff: dots shrink as they fade instead of stepping cell by
-            // cell, so blob edges read as a gradient rather than pixelation.
-            float fade = clamp(dotOpacity / 0.637, 0.0, 1.0);
-            float radius = g2 * 0.5 * bloom * mix(0.3, 1.0, sqrt(fade));
+            // Halftone: a dot is as big as it is lit. Edges trail off into specks, the
+            // core swells until neighbours touch, and a beat pushes it past 0.5 so they
+            // fuse. That size range is what makes a region read as a blob on a phone,
+            // where a sheet of equal dots is only a grid.
+            float lit = 1.0 - paletteFade;
+            float radius = mix(0.09, 0.49, lit * lit * (3.0 - 2.0 * lit)) * bloom;
             float2 local = fract(pixel / cell) - 0.5;
             float dist = length(local);
             float aa = 1.0 / cell + 0.0001;
@@ -289,26 +297,11 @@ internal object KaraokeAuroraShader {
         }
     """
 
-    private var shader: RuntimeShader? = null
-    private var initialized = false
-
-    private fun ensureInitialized() {
-        if (initialized) return
-        initialized = true
-        if (Build.VERSION.SDK_INT >= 33) {
-            try {
-                shader = RuntimeShader(FIELD_AGSL)
-            } catch (_: Exception) {
-                shader = null
-            }
-        }
-    }
+    // Through AgslProgram so the off-device preview can render it too.
+    private val program = AgslProgram(FIELD_AGSL)
 
     val isAvailable: Boolean
-        get() {
-            ensureInitialized()
-            return shader != null
-        }
+        get() = program.isAvailable
 
     fun get(
         width: Float,
@@ -326,30 +319,31 @@ internal object KaraokeAuroraShader {
         pulseAge: Float,
         master: Float,
         topFrac: Float,
+        density: Float,
+        fieldScale: Float,
+        focusX: Float,
         focusY: Float,
         style: Int,
         tintR: Float, tintG: Float, tintB: Float,
         hotR: Float, hotG: Float, hotB: Float,
-    ): Shader? {
-        ensureInitialized()
-        val s = shader ?: return null
-        if (Build.VERSION.SDK_INT >= 33) {
-            s.setFloatUniform("res", width, height)
-            s.setFloatUniform("time", timeSec)
-            s.setFloatUniform("bass", bass)
-            s.setFloatUniform("mid", mid)
-            s.setFloatUniform("treble", treble)
-            s.setFloatUniform("flow", flowX, flowY)
-            s.setFloatUniform("phase", phase)
-            s.setFloatUniform("level", level)
-            s.setFloatUniform("beat", pulse, swell, pulseAge)
-            s.setFloatUniform("master", master)
-            s.setFloatUniform("topFrac", topFrac)
-            s.setFloatUniform("focusY", focusY)
-            s.setFloatUniform("style", style.toFloat())
-            s.setFloatUniform("tint", tintR, tintG, tintB, 1f)
-            s.setFloatUniform("hot", hotR, hotG, hotB, 1f)
-        }
-        return s
+    ): Shader? = program.bind {
+        set("res", width, height)
+        set("time", timeSec)
+        set("bass", bass)
+        set("mid", mid)
+        set("treble", treble)
+        set("flow", flowX, flowY)
+        set("phase", phase)
+        set("level", level)
+        set("beat", pulse, swell, pulseAge)
+        set("master", master)
+        set("topFrac", topFrac)
+        set("unit", density)
+        set("fieldScale", fieldScale)
+        set("focusX", focusX)
+        set("focusY", focusY)
+        set("style", style.toFloat())
+        set("tint", tintR, tintG, tintB, 1f)
+        set("hot", hotR, hotG, hotB, 1f)
     }
 }

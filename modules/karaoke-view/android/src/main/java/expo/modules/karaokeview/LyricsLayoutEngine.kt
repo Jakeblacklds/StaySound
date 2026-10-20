@@ -32,6 +32,7 @@ internal class LyricsLayoutEngine {
         val showRomanization = displayMode == "romanize" || displayMode == "both"
 
         for (line in lines) {
+            currentY += line.stanzaGapBefore
             line.y = currentY
             val hasMain = line.words.isNotEmpty()
             val hasBackground = line.backgroundWords.isNotEmpty()

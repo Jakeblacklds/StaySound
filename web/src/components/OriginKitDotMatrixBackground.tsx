@@ -1,10 +1,13 @@
 import DottedBackground, {
   type DottedAudioSignal,
 } from '@staysound/components/originkit/ui/dotmatrix';
-import { type RefObject, useEffect, useMemo, useRef } from 'react';
-import { dotMatrixReactor, type DotMatrixHandle } from '../audio/dotMatrixReactor';
+import { type RefObject, useMemo, useRef } from 'react';
+import { useBeatCssVars, useBeatSignal } from '../audio/useBeatSignal';
 import { perfProbe } from '../debug/perfProbe';
 import type { WebDynamicPalette } from '../library/dynamicColors';
+
+/** How much of the eased beat reaches the field. */
+const AMBIENT_PULSE = 0.8;
 
 export type DotMatrixVariant = 'player' | 'ambient';
 
@@ -95,12 +98,21 @@ export function OriginKitDotMatrixBackground({
   paused = false,
 }: OriginKitDotMatrixBackgroundProps) {
   const tuning = TUNING[variant];
-  const handleRef = useRef<DotMatrixHandle | null>(null);
-  const playingRef = useRef(isPlaying);
-  playingRef.current = isPlaying;
   // The reactor's signal object outlives any single mount, so the shader can
   // keep this reference even across a StrictMode remount.
-  const audioSignalRef = useRef<DottedAudioSignal>(dotMatrixReactor.current);
+  const signal = useBeatSignal(isPlaying, motionKey);
+  // The field is scenery. Handed the percussive pulse, every kick snapped its
+  // surface tension in one frame and the whole pattern jumped; it gets the
+  // eased pulse instead, so the beat swells the blobs rather than hitting them.
+  const audioSignalRef = useRef<DottedAudioSignal>({
+    get bass() { return signal.bass; },
+    get mid() { return signal.mid; },
+    get treble() { return signal.treble; },
+    get level() { return signal.level; },
+    get pulse() { return signal.ambientPulse * AMBIENT_PULSE; },
+    get swell() { return signal.swell; },
+    get pulseAge() { return signal.pulseAge; },
+  });
 
   const colors = useMemo(() => [
     withAlpha(palette.secondary, tuning.alpha[0]),
@@ -108,56 +120,7 @@ export function OriginKitDotMatrixBackground({
     withAlpha(palette.background, '00'),
   ], [palette.background, palette.primary, palette.secondary, tuning.alpha]);
 
-  useEffect(() => {
-    const handle = dotMatrixReactor.acquire();
-    handleRef.current = handle;
-    handle.setPlaying(playingRef.current);
-    return () => {
-      handle.release();
-      handleRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    handleRef.current?.setPlaying(isPlaying);
-  }, [isPlaying]);
-
-  // A new track must not inherit the previous one's envelope, or its opening
-  // bar lands on whatever the last song's outro left behind.
-  useEffect(() => {
-    handleRef.current?.reset();
-  }, [motionKey]);
-
-  useEffect(() => {
-    const target = reactiveTarget?.current;
-    if (!target || paused) return;
-    const signal = dotMatrixReactor.current;
-
-    let rafId = 0;
-    const written = new Map<string, string>();
-    const frame = () => {
-      rafId = requestAnimationFrame(frame);
-      if (document.hidden) return;
-      const values: Array<[string, number]> = [
-        ['--atmo-bass', signal.bass],
-        ['--atmo-mid', signal.mid],
-        ['--atmo-treble', signal.treble],
-        ['--atmo-bass-smooth', signal.bass],
-        ['--atmo-mid-smooth', signal.mid],
-        ['--atmo-treble-smooth', signal.treble],
-        ['--atmo-swell', signal.swell],
-        ['--atmo-beat', signal.pulse * 0.14],
-      ];
-      for (const [name, value] of values) {
-        const serialized = value.toFixed(2);
-        if (written.get(name) === serialized) continue;
-        written.set(name, serialized);
-        target.style.setProperty(name, serialized);
-      }
-    };
-    rafId = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(rafId);
-  }, [reactiveTarget, paused]);
+  useBeatCssVars(reactiveTarget, paused);
 
   return (
     <div className={`origin-kit-dot-matrix ${variant}`} aria-hidden="true">

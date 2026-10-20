@@ -112,6 +112,30 @@ function toTidalTrackPayload(track: Track): TidalTrack | null {
     };
 }
 
+/** A catalogue song as a library-shaped track that streams until it is downloaded. */
+export function cloudTrackFromTidal(track: TidalTrack): Track {
+    return {
+        id: `tidal_${track.id}`,
+        uri: `cloud://tidal/${track.id}`,
+        title: track.title,
+        artist: track.artist,
+        album: track.album,
+        duration: track.durationMs,
+        artwork: track.artworkUrl,
+        trackNumber: track.trackNumber,
+        year: track.year,
+        quality: track.quality,
+        sampleRate: track.sampleRate,
+        bitDepth: track.bitDepth,
+        codec: track.codec,
+        source: 'tidal',
+        tidalId: track.id,
+        tidalAlbumId: track.albumId,
+        dateAdded: Date.now(),
+        cloudOnly: true,
+    };
+}
+
 export async function resolveRemoteTrackForPlayback(track: Track): Promise<Track> {
     // ── Local files never need Tidal resolution ──────────────────────────────
     // Soulseek tracks store a tidalId for library linking, but their URI is

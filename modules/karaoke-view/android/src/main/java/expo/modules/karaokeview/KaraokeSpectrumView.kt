@@ -37,6 +37,8 @@ class KaraokeSpectrumView(context: Context, appContext: AppContext) : ExpoView(c
     private var isPlaying = false
     private var audioSessionId = 0
     private var renderDelayMs = DEFAULT_RENDER_DELAY_MS
+    private var intensity = 1f
+    private var shownIntensity = 1f
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var bluetoothOutput = false
     private val deviceCallback = object : AudioDeviceCallback() {
@@ -105,6 +107,24 @@ class KaraokeSpectrumView(context: Context, appContext: AppContext) : ExpoView(c
         invalidate()
     }
 
+    /** Overall presence, 0..1. Eases to the new value so a theme change never pops. */
+    fun setIntensity(value: Float) {
+        intensity = value.coerceIn(0f, 1f)
+        if (!enabled) shownIntensity = intensity
+        invalidate()
+    }
+
+    fun setFocusX(value: Float) {
+        renderer.setFocusX(value)
+        invalidate()
+    }
+
+    /** The lyrics screen: themes shrink onto a small header disc and leave the words alone. */
+    fun setCompact(value: Boolean) {
+        renderer.setCompact(value)
+        invalidate()
+    }
+
     fun setFocusY(value: Float) {
         renderer.setFocusY(value)
         invalidate()
@@ -114,6 +134,12 @@ class KaraokeSpectrumView(context: Context, appContext: AppContext) : ExpoView(c
         renderer.setArtworkSize(value * density)
         invalidate()
     }
+
+    /**
+     * Copies the current beat into [out]: seconds since the last onset, its strength,
+     * smoothed bass and loudness. Lets [KaraokeLensController] ripple in step with it.
+     */
+    fun readBeat(out: FloatArray) = renderer.readBeat(out)
 
     fun setParticleIntensity(value: Float) {
         renderer.setParticleIntensity(value)
@@ -165,6 +191,8 @@ class KaraokeSpectrumView(context: Context, appContext: AppContext) : ExpoView(c
         super.onDraw(canvas)
         if (!enabled) return
         val nowMs = (System.nanoTime() - startNanos) / 1_000_000L
+        shownIntensity += (intensity - shownIntensity) * 0.06f
+        if (kotlin.math.abs(intensity - shownIntensity) < 0.004f) shownIntensity = intensity
         renderer.draw(
             canvas = canvas,
             bands = capture.snapshot((renderDelayMs + if (bluetoothOutput) BLUETOOTH_EXTRA_DELAY_MS else 0L)
@@ -173,7 +201,7 @@ class KaraokeSpectrumView(context: Context, appContext: AppContext) : ExpoView(c
             height = height,
             currentTimeMs = nowMs,
             isPlaying = isPlaying,
-            alphaScale = 1f,
+            alphaScale = shownIntensity,
         )
     }
 

@@ -1,5 +1,6 @@
 package expo.modules.playerchrome
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
@@ -8,148 +9,170 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
+import android.os.Build
 import android.os.SystemClock
 import android.view.View
 import androidx.core.graphics.ColorUtils
-import com.facebook.react.common.assets.ReactFontManager
-import kotlin.math.PI
-import kotlin.math.cos
 
 /**
- * Lyric-shaped placeholder that lives inside the karaoke stage: word pills laid out like
- * phrases, one "current" line in focus, a single diagonal shimmer sweeping every row,
- * a staggered entrance and a soft fade into the transport area.
+ * The lyrics that are on their way: a still layout of word blocks on KaraokeView's
+ * grid, with the focus phrase being "sung" by the same left-to-right fill the real
+ * words get. One thing moves, and it is the thing this screen is about.
  */
 internal class PlayerLyricsSkeleton(context: Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shine = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val label = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val shineMatrix = Matrix()
+    private val base = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val lit = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        textSize = 11f * resources.displayMetrics.scaledDensity
+    }
+    private val matrix = Matrix()
     private val rect = RectF()
     private var start = SystemClock.uptimeMillis()
     private var ink = Color.WHITE
     private var accent = Color.WHITE
     private var dark = true
+    private var active = false
+    private var contentTop = 24f
+    private var captionBottom = 20f
     private var rows = emptyList<Row>()
-    private var contentHeight = 0f
-
-    private class Row(val y: Float, val height: Float, val focus: Boolean, val phrase: Int, val words: List<Pair<Float, Float>>)
-
-    // Word widths per phrase (dp). The second phrase is the "current" line the karaoke would focus.
-    private val phrases = arrayOf(
-        floatArrayOf(74f, 46f, 92f), floatArrayOf(118f, 54f, 86f), floatArrayOf(112f, 72f, 132f, 58f),
-        floatArrayOf(86f, 154f, 68f), floatArrayOf(96f, 64f, 108f), floatArrayOf(62f, 128f),
-        floatArrayOf(82f, 58f, 116f), floatArrayOf(132f, 74f), floatArrayOf(68f, 146f, 52f), floatArrayOf(104f, 88f, 64f),
-    )
+    private var feather = 0f
+    private val density get() = resources.displayMetrics.density
+    private class Row(val y: Float, val height: Float, val focus: Boolean, val words: List<Pair<Float, Float>>)
 
     init {
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
         contentDescription = "Buscando letras"
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
-        label.typeface = ReactFontManager.getInstance().getTypeface("StaySound", 700, false, context.assets)
-        label.textSize = dp(11f); label.letterSpacing = .16f
     }
 
     fun colors(ink: Int, accent: Int, dark: Boolean) {
         if (this.ink == ink && this.accent == accent && this.dark == dark) return
         this.ink = ink; this.accent = accent; this.dark = dark
-        buildShine(); invalidate()
+        buildFill(); invalidate()
+    }
+
+    fun setActive(value: Boolean) {
+        if (active == value) return
+        active = value
+        if (value) start = SystemClock.uptimeMillis()
+        invalidate()
+    }
+
+    /** Keep the placeholder below the artwork/metadata even on short screens. */
+    fun setContentInsets(top: Float, bottom: Float = 20f) {
+        if (contentTop == top && captionBottom == bottom) return
+        contentTop = top; captionBottom = bottom
+        layoutRows(); invalidate()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (changedView === this && visibility == VISIBLE) { start = SystemClock.uptimeMillis(); invalidate() }
+        if (isShown) invalidate()
+    }
+
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility == VISIBLE) invalidate()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        layoutRows(); buildShine()
+        layoutRows(); buildFill()
     }
 
     private fun layoutRows() {
-        val available = width / resources.displayMetrics.density - 60f
-        val limit = height / resources.displayMetrics.density
+        val stage = height / density
+        val available = width / density - 56f // The lyrics pane's 28dp side margins.
+        if (available <= 0f) { rows = emptyList(); return }
+        val font = (width / density * .07f).coerceIn(28f, 37.6f)
+        val leading = font * 1.18f
+        val barHeight = font * .68f
+        val gap = font * .28f
         val out = mutableListOf<Row>()
-        var y = 28f; var phrase = 0
-        // Repeat the phrase bank until the stage is filled; rows past the fade are never seen.
-        while (y < limit && available > 40f) {
-            val widths = phrases[phrase % phrases.size]
-            val focus = phrase == 1
-            val h = if (focus) 26f else 20f
-            var line = mutableListOf<Pair<Float, Float>>(); var x = 0f
-            widths.forEach { raw ->
-                val word = raw * if (focus) 1.12f else 1f
-                if (x > 0 && x + word > available) { out += Row(y, h, focus, phrase, line); line = mutableListOf(); x = 0f; y += h + 12f }
-                line += x to minOf(word, available); x += word + if (focus) 10f else 8f
+        // The focus center stays on KaraokeView's 38% scroll anchor. The label
+        // has its own space at the bottom; placeholders never run beneath it.
+        val bottom = stage - captionBottom - 34f
+        val focusTop = maxOf(contentTop, stage * .38f - leading)
+        fun phrase(widths: FloatArray, top: Float, focus: Boolean): Float {
+            var y = top; var x = 0f
+            var words = mutableListOf<Pair<Float, Float>>()
+            fun finish() {
+                if (words.isNotEmpty() && y >= contentTop && y + barHeight <= bottom) {
+                    out += Row(y, barHeight, focus, words)
+                }
+                words = mutableListOf(); x = 0f
             }
-            out += Row(y, h, focus, phrase, line)
-            y += h + if (focus) 32f else 26f; phrase++
+            for (em in widths) {
+                val word = minOf(em * font, available)
+                if (x > 0f && x + word > available) { finish(); y += leading }
+                words += x to word; x += word + gap
+            }
+            finish()
+            return y + leading + 10f
         }
-        rows = out; contentHeight = y
+        phrase(floatArrayOf(2.4f, 1.5f, 2.8f), focusTop - leading - 18f, false)
+        var next = phrase(floatArrayOf(3.6f, 2.1f, 3.0f, 1.8f), focusTop, true)
+        for (widths in arrayOf(floatArrayOf(2.9f, 1.7f, 3.5f), floatArrayOf(1.9f, 3.8f), floatArrayOf(3.1f, 2.2f, 1.6f))) {
+            next = phrase(widths, next, false)
+        }
+        rows = out
     }
 
-    private fun buildShine() {
-        val band = dp(220f)
-        val peak = alphaColor(ink, if (dark) .16f else .22f)
-        shine.shader = LinearGradient(0f, 0f, band, band * .28f,
-            intArrayOf(Color.TRANSPARENT, peak, Color.TRANSPARENT), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
+    private fun buildFill() {
+        // Lit behind the head, nothing ahead of it, with the karaoke wipe's soft edge.
+        feather = dp(30f)
+        val color = alphaColor(ColorUtils.blendARGB(ink, accent, .42f), if (dark) .62f else .58f)
+        lit.shader = LinearGradient(0f, 0f, feather, 0f, color, alphaColor(color, 0f), Shader.TileMode.CLAMP)
     }
 
     override fun onDraw(canvas: Canvas) {
-        if (rows.isEmpty()) return
-        val animate = android.os.Build.VERSION.SDK_INT < 26 || android.animation.ValueAnimator.areAnimatorsEnabled()
-        val now = if (animate) (SystemClock.uptimeMillis() - start).toFloat() else 10_000f
-        val density = resources.displayMetrics.density
+        super.onDraw(canvas)
+        val animate = active && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled())
+        // The fill crosses the phrase, rests on it, lets go, and waits a breath.
+        val now = if (animate) ((SystemClock.uptimeMillis() - start) % CYCLE_MS).toFloat() else -1f
+        val t = (now / SWEEP_MS).coerceIn(0f, 1f)
+        val travel = t * t * (3f - 2f * t)
+        val glow = if (now < 0f) 0f else 1f - ((now - SWEEP_MS - HOLD_MS) / RELEASE_MS).coerceIn(0f, 1f)
+
+        var sung = 0f
+        for (row in rows) if (row.focus) sung += row.words.last().let { it.first + it.second }
+        val head = travel * (sung + feather / density)
+
+        val focusInk = ColorUtils.blendARGB(ink, accent, .18f)
         val stage = height / density
-        val fadeFrom = stage - 150f
-
-        // One sweep for the whole block, left to right with a short rest, like a single light passing.
-        val cycle = 1700f; val sweep = 1250f
-        val t = ((now + 400f) % cycle / sweep).coerceAtMost(1f)
-        val eased = if (t < .5f) 2 * t * t else 1 - (-2 * t + 2) * (-2 * t + 2) / 2
-        shineMatrix.setTranslate(-dp(220f) + (width + dp(440f)) * eased - dp(110f), 0f)
-        shine.shader?.setLocalMatrix(shineMatrix)
-        val shineOn = animate && t < 1f
-
-        val baseAlpha = if (dark) .09f else .07f
-        val focusInk = ColorUtils.blendARGB(ink, accent, .35f)
-        val breath = if (animate) ((1 - cos(now / 2400f * 2 * PI)) / 2).toFloat() else .5f
-
+        val radius = dp(4f)
+        var passed = 0f
         for (row in rows) {
-            if (row.y > stage) break
-            // Staggered entrance per phrase: rise 8dp and fade in with an ease-out.
-            val enter = FullPlayerMotion.range(now, row.phrase * 55f, row.phrase * 55f + 420f)
-            val lift = 1 - (1 - enter) * (1 - enter) * (1 - enter)
-            val edge = if (row.y + row.height > fadeFrom) (1 - (row.y + row.height - fadeFrom) / 150f).coerceIn(0f, 1f) else 1f
-            val visibility = lift * edge
-            if (visibility <= 0f) continue
-            val dy = 8f * (1 - lift)
-            paint.color = if (row.focus) alphaColor(focusInk, (baseAlpha * 2.1f + .04f * breath) * visibility)
-                else alphaColor(ink, baseAlpha * visibility)
-            shine.alpha = (255 * visibility).toInt()
-            val radius = dp(row.height / 2f)
-            row.words.forEach { (x, w) ->
-                rect.set(dp(30f + x), dp(row.y + dy), dp(30f + x + w), dp(row.y + dy + row.height))
-                canvas.drawRoundRect(rect, radius, radius, paint)
-                if (shineOn) canvas.drawRoundRect(rect, radius, radius, shine)
+            // Rows thin out toward the caption, the way lyrics fade at the pane's edge.
+            val edge = ((stage - captionBottom - 34f - row.y) / 72f).coerceIn(0f, 1f)
+            base.color = alphaColor(if (row.focus) focusInk else ink,
+                (if (row.focus) .17f else if (dark) .085f else .10f) * edge)
+            for ((x, width) in row.words) {
+                rect.set(dp(28f + x), dp(row.y), dp(28f + x + width), dp(row.y + row.height))
+                canvas.drawRoundRect(rect, radius, radius, base)
             }
+            if (!row.focus || glow <= 0f) continue
+            matrix.setTranslate(dp(28f + head - passed) - feather, 0f)
+            lit.shader?.setLocalMatrix(matrix)
+            lit.alpha = (255f * glow * edge).toInt()
+            for ((x, width) in row.words) {
+                rect.set(dp(28f + x), dp(row.y), dp(28f + x + width), dp(row.y + row.height))
+                canvas.drawRoundRect(rect, radius, radius, lit)
+            }
+            passed += row.words.last().let { it.first + it.second }
         }
+        label.color = alphaColor(ink, if (dark) .62f else .65f)
+        val caption = "Buscando letras"
+        canvas.drawText(caption, (width - label.measureText(caption)) / 2f, height - dp(captionBottom), label)
+        if (animate && isAttachedToWindow && isShown && windowVisibility == VISIBLE) postInvalidateOnAnimation()
+    }
 
-        // Status caption with three breathing dots, centered on the stage's lower edge.
-        val caption = "BUSCANDO LETRAS"
-        val labelAlpha = FullPlayerMotion.range(now, 180f, 600f) * if (dark) .62f else .54f
-        label.color = alphaColor(ink, labelAlpha)
-        val textWidth = label.measureText(caption)
-        val left = (width - textWidth - dp(26f)) / 2
-        val baseline = height - dp(22f)
-        canvas.drawText(caption, left, baseline, label)
-        for (i in 0..2) {
-            val phase = ((now - i * 180f).coerceAtLeast(0f) % 1200f) / 1200f
-            val pulse = ((1 - cos(phase * 2 * PI)) / 2).toFloat()
-            label.color = alphaColor(accent, labelAlpha * (.35f + .65f * pulse))
-            canvas.drawCircle(left + textWidth + dp(9f + i * 7f), baseline - dp(4f), dp(1.8f + .5f * pulse), label)
-        }
-
-        if (animate && isShown && windowVisibility == VISIBLE) postInvalidateOnAnimation()
+    private companion object {
+        const val SWEEP_MS = 1900f
+        const val HOLD_MS = 350f
+        const val RELEASE_MS = 650f
+        const val CYCLE_MS = 3300L
     }
 }

@@ -8,6 +8,9 @@ module.exports = async function () {
 
         const { Event, State } = TrackPlayer;
         let pausedByFocusLoss = false;
+        TrackPlayer.default.addEventListener(Event.PlaybackAutoStateChanged, () => {
+            void syncAndroidAutoCatalogNow();
+        });
 
         TrackPlayer.default.addEventListener(Event.RemoteNext, async () => {
             console.log('[TrackPlayerEvents] Remote Next Trigger');
@@ -57,6 +60,7 @@ module.exports = async function () {
         TrackPlayer.default.addEventListener(Event.PlaybackActiveTrackChanged, (event) => {
             if (event.track) {
                 console.log('[TrackPlayerEvents] Track Changed Trigger');
+                void syncAndroidAutoCatalogNow();
             }
         });
 

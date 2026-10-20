@@ -1,239 +1,108 @@
 package expo.modules.karaokeview
 
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.RuntimeShader
 import android.graphics.Shader
 import android.os.Build
 
 /**
- * AGSL (Android Graphics Shading Language) wipe shaders for API 33+.
+ * The karaoke fill as a single text shader: lit colour left of the head, dim
+ * colour right of it, and a smoothstep blend across the feather in between.
  *
- * These produce mathematically smooth opacity curves with zero banding,
- * compared to LinearGradient's discrete color stops. On API < 33 the
- * factory methods return null and callers fall back to LinearGradient.
+ * Painting both tones in one pass is what the desktop engine does (a gradient
+ * over the dim `background-color`, clipped to the same glyphs), so there is no
+ * second text layer to drift, ghost or leave a seam at the head.
  *
- * Two shader variants:
- * 1. wipeColorShader — replaces the paint's shader for regular word wipe
- *    (outputs the highlight color with smoothstep alpha).
- * 2. wipeMaskShader — used as DST_IN mask for growable word wipe
- *    (outputs black with smoothstep alpha).
+ * AGSL on API 33+; a five-stop LinearGradient approximates the curve elsewhere.
  */
 internal object KaraokeWipeShader {
-
-    // ── AGSL source for the color wipe (regular words) ──────────────────
-    // Uniforms: sweepX, fadeLeft (start of fade zone), fadeRight (end),
-    //           highlightColor (straight RGBA; premultiplied in the shader).
-    private const val WIPE_COLOR_AGSL = """
-        uniform float sweepX;
-        uniform float fadeLeft;
-        uniform float fadeRight;
-        uniform float4 highlightColor;
-        uniform float invert;
-
-        float smoother(float edge0, float edge1, float x) {
-            float t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
-            return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-        }
-
-        float liquidAlpha(float2 coord) {
-            float width = max(fadeRight - fadeLeft, 1.0);
-            float center = (fadeLeft + fadeRight) * 0.5;
-            float y = coord.y / width;
-            float phase = sweepX / width;
-            float warp = (
-                sin(y * 1.45 + phase * 0.72) * 0.13
-                + sin(y * 3.35 - phase * 0.41 + 1.7) * 0.045
-            ) * width;
-            float widthBreath = width * (
-                0.92 + 0.08 * sin(y * 2.15 + phase * 0.31 + 0.8)
-            );
-            return 1.0 - smoother(
-                center + warp - widthBreath * 0.5,
-                center + warp + widthBreath * 0.5,
-                coord.x
-            );
-        }
+    private const val TWO_TONE_AGSL = """
+        uniform float solidX;
+        uniform float feather;
+        uniform float4 dimColor;
+        uniform float4 litColor;
 
         half4 main(float2 coord) {
-            float alpha = liquidAlpha(coord);
-            alpha = mix(alpha, 1.0 - alpha, invert);
-            float finalAlpha = highlightColor.a * alpha;
-            return half4(highlightColor.rgb * finalAlpha, finalAlpha);
+            float t = clamp((coord.x - solidX) / max(feather, 0.001), 0.0, 1.0);
+            float lit = 1.0 - t * t * (3.0 - 2.0 * t);
+            float4 dim = float4(dimColor.rgb * dimColor.a, dimColor.a);
+            float4 bright = float4(litColor.rgb * litColor.a, litColor.a);
+            return half4(mix(dim, bright, lit));
         }
     """
 
-    // ── AGSL source for the mask wipe (growable words, DST_IN) ──────────
-    private const val WIPE_MASK_AGSL = """
-        uniform float fadeLeft;
-        uniform float fadeRight;
-        uniform float sweepX;
+    private val fallbackStops = floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f)
+    // smoothstep coverage of the lit colour at each stop above.
+    private val fallbackCoverage = floatArrayOf(1f, 0.84375f, 0.5f, 0.15625f, 0f)
 
-        float smoother(float edge0, float edge1, float x) {
-            float t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
-            return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-        }
-
-        float liquidAlpha(float2 coord) {
-            float width = max(fadeRight - fadeLeft, 1.0);
-            float center = (fadeLeft + fadeRight) * 0.5;
-            float y = coord.y / width;
-            float phase = sweepX / width;
-            float warp = (
-                sin(y * 1.45 + phase * 0.72) * 0.13
-                + sin(y * 3.35 - phase * 0.41 + 1.7) * 0.045
-            ) * width;
-            float widthBreath = width * (
-                0.92 + 0.08 * sin(y * 2.15 + phase * 0.31 + 0.8)
-            );
-            return 1.0 - smoother(
-                center + warp - widthBreath * 0.5,
-                center + warp + widthBreath * 0.5,
-                coord.x
-            );
-        }
-
-        half4 main(float2 coord) {
-            float alpha = liquidAlpha(coord);
-            return half4(0.0, 0.0, 0.0, alpha);
-        }
-    """
-
-    // ── AGSL source for the pre-highlight glow ──────────────────────────
-    private const val PRE_GLOW_AGSL = """
-        uniform float bandCenter;
-        uniform float bandHalf;
-
-        float smooth(float edge0, float edge1, float x) {
-            float t = clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
-            return t * t * (3.0 - 2.0 * t);
-        }
-
-        half4 main(float2 coord) {
-            float dist = abs(coord.x - bandCenter) / bandHalf;
-            // Double smoothstep for an even softer bell curve
-            float t = 1.0 - smooth(0.0, 1.0, dist);
-            float alpha = t * t;
-            return half4(0.0, 0.0, 0.0, alpha);
-        }
-    """
-
-    // Cached RuntimeShader instances (created once, uniforms updated per frame)
-    private var wipeColorShader: RuntimeShader? = null
-    private var wipeMaskShader: RuntimeShader? = null
-    private var preGlowShader: RuntimeShader? = null
+    private var twoToneShader: RuntimeShader? = null
     private var initialized = false
 
     private fun ensureInitialized() {
         if (initialized) return
         initialized = true
         if (Build.VERSION.SDK_INT >= 33) {
-            try {
-                wipeColorShader = RuntimeShader(WIPE_COLOR_AGSL)
-                wipeMaskShader = RuntimeShader(WIPE_MASK_AGSL)
-                preGlowShader = RuntimeShader(PRE_GLOW_AGSL)
+            twoToneShader = try {
+                RuntimeShader(TWO_TONE_AGSL)
             } catch (_: Exception) {
-                // Some devices may fail to compile AGSL; fall back gracefully
-                wipeColorShader = null
-                wipeMaskShader = null
-                preGlowShader = null
+                // Some devices fail to compile AGSL; the gradient fallback covers them.
+                null
             }
         }
     }
 
-    val isAvailable: Boolean
-        get() {
-            ensureInitialized()
-            return wipeColorShader != null
-        }
-
     /**
-     * Returns a shader for the regular word wipe highlight, or null if AGSL
-     * is unavailable. The caller should fall back to LinearGradient.
+     * @param solidX head position in the local space of the upcoming draw call.
+     * @param dimColor straight ARGB for the unsung text.
+     * @param litColor straight ARGB for the sung text.
      */
-    fun getWipeColorShader(
-        sweepX: Float,
-        fadeWidth: Float,
-        color: Int,
-        alpha: Int,
-    ): Shader? = configureWipeColorShader(
-        sweepX = sweepX,
-        fadeWidth = fadeWidth,
-        color = color,
-        alpha = alpha,
-        inverted = false,
-    )
-
-    /** Complementary liquid tail used by the dim text beneath the highlight. */
-    fun getWipeTailColorShader(
-        sweepX: Float,
-        fadeWidth: Float,
-        color: Int,
-        alpha: Int,
-    ): Shader? = configureWipeColorShader(
-        sweepX = sweepX,
-        fadeWidth = fadeWidth,
-        color = color,
-        alpha = alpha,
-        inverted = true,
-    )
-
-    private fun configureWipeColorShader(
-        sweepX: Float,
-        fadeWidth: Float,
-        color: Int,
-        alpha: Int,
-        inverted: Boolean,
-    ): Shader? {
+    fun twoTone(solidX: Float, feather: Float, dimColor: Int, litColor: Int): Shader {
         ensureInitialized()
-        val shader = wipeColorShader ?: return null
-        val fadeLeft = sweepX - fadeWidth * 0.5f
-        val fadeRight = sweepX + fadeWidth * 0.5f
-        if (Build.VERSION.SDK_INT >= 33) {
-            shader.setFloatUniform("sweepX", sweepX)
-            shader.setFloatUniform("fadeLeft", fadeLeft)
-            shader.setFloatUniform("fadeRight", fadeRight)
-            val r = Color.red(color) / 255f
-            val g = Color.green(color) / 255f
-            val b = Color.blue(color) / 255f
-            val a = alpha / 255f
-            shader.setFloatUniform("highlightColor", r, g, b, a)
-            shader.setFloatUniform("invert", if (inverted) 1f else 0f)
+        val shader = twoToneShader
+        if (shader != null && Build.VERSION.SDK_INT >= 33) {
+            shader.setFloatUniform("solidX", solidX)
+            shader.setFloatUniform("feather", feather)
+            setColorUniform(shader, "dimColor", dimColor)
+            setColorUniform(shader, "litColor", litColor)
+            return shader
         }
-        return shader
+
+        val colors = IntArray(fallbackStops.size) { mixColors(dimColor, litColor, fallbackCoverage[it]) }
+        return LinearGradient(
+            solidX, 0f,
+            solidX + feather.coerceAtLeast(0.5f), 0f,
+            colors,
+            fallbackStops,
+            Shader.TileMode.CLAMP,
+        )
     }
 
-    /**
-     * Returns a DST_IN mask shader for the growable word wipe, or null.
-     */
-    fun getWipeMaskShader(
-        sweepX: Float,
-        fadeWidth: Float,
-    ): Shader? {
-        ensureInitialized()
-        val shader = wipeMaskShader ?: return null
-        val fadeLeft = sweepX - fadeWidth * 0.5f
-        val fadeRight = sweepX + fadeWidth * 0.5f
-        if (Build.VERSION.SDK_INT >= 33) {
-            shader.setFloatUniform("sweepX", sweepX)
-            shader.setFloatUniform("fadeLeft", fadeLeft)
-            shader.setFloatUniform("fadeRight", fadeRight)
-        }
-        return shader
+    /** Premultiplied blend from [from] to [to], returned as straight ARGB. */
+    fun mixColors(from: Int, to: Int, amount: Float): Int {
+        val t = amount.coerceIn(0f, 1f)
+        val fromA = Color.alpha(from) / 255f
+        val toA = Color.alpha(to) / 255f
+        val alpha = fromA + (toA - fromA) * t
+        if (alpha <= 0.001f) return Color.TRANSPARENT
+        fun channel(a: Int, b: Int): Int =
+            ((a * fromA + (b * toA - a * fromA) * t) / alpha).toInt().coerceIn(0, 255)
+        return Color.argb(
+            (alpha * 255f).toInt().coerceIn(0, 255),
+            channel(Color.red(from), Color.red(to)),
+            channel(Color.green(from), Color.green(to)),
+            channel(Color.blue(from), Color.blue(to)),
+        )
     }
 
-    /**
-     * Returns the pre-highlight glow mask shader, or null.
-     */
-    fun getPreGlowShader(
-        bandCenter: Float,
-        bandHalf: Float,
-    ): Shader? {
-        ensureInitialized()
-        val shader = preGlowShader ?: return null
-        if (Build.VERSION.SDK_INT >= 33) {
-            shader.setFloatUniform("bandCenter", bandCenter)
-            shader.setFloatUniform("bandHalf", bandHalf)
-        }
-        return shader
+    private fun setColorUniform(shader: RuntimeShader, name: String, color: Int) {
+        if (Build.VERSION.SDK_INT < 33) return
+        shader.setFloatUniform(
+            name,
+            Color.red(color) / 255f,
+            Color.green(color) / 255f,
+            Color.blue(color) / 255f,
+            Color.alpha(color) / 255f,
+        )
     }
 }
