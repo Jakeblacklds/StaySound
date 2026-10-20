@@ -33,6 +33,13 @@ export interface AppleWordLyricsCandidate {
   isExactMatch: boolean;
 }
 
+/** Lyrics that travel with a song passed to another StaySound nearby. */
+export interface SharedLyrics {
+  options: AppleWordLyricsCandidate[];
+  attemptedSources: LyricsSourceId[];
+  lrc: LyricsPayload | null;
+}
+
 type AppleWordLyricsCachePayload = {
   options: AppleWordLyricsCandidate[];
   /** Which sources were queried when this entry was written (for cache invalidation). */
@@ -337,6 +344,38 @@ class LyricsRepositoryService {
       await FileSystemStorage.setItem(cacheKey, JSON.stringify(payload));
       console.log('[LyricsRepository] LRC cache saved:', cacheKey);
     }
+  }
+
+  /** What this phone already has cached for a track, to travel with it when it is passed nearby. */
+  async exportSharedLyrics(songTitle: string, artist: string, trackId?: string): Promise<SharedLyrics> {
+    const [options, lrc] = await Promise.all([
+      this.getCachedAppleWordLyricsOptions(songTitle, artist, trackId),
+      this.getCachedLrcLibLyrics(songTitle, artist, trackId),
+    ]);
+    let attemptedSources: LyricsSourceId[] = [];
+    for (const key of [...(trackId?.trim() ? [this.getTrackAppleCacheKey(trackId)] : []), ...this.getAppleCacheCandidateKeys(songTitle, artist)]) {
+      const raw = await FileSystemStorage.getItem(key);
+      const parsed = raw ? this.normalizeCachedAppleOptions(raw) : null;
+      if (parsed?.options.length) { attemptedSources = parsed.attemptedSources ?? []; break; }
+    }
+    return {
+      options,
+      attemptedSources,
+      lrc,
+    };
+  }
+
+  /** Seeds the caches for a track received nearby, so it opens with the sender's lyrics and no lookup. */
+  async importSharedLyrics(songTitle: string, artist: string, trackId: string, shared: Partial<SharedLyrics> | null | undefined): Promise<void> {
+    if (!shared || !songTitle.trim() || !artist.trim()) return;
+    const options = (Array.isArray(shared.options) ? shared.options : [])
+      .filter(option => option && typeof option.id === 'string' && getLyricsSourceMeta(option.sourceId) && this.hasLyrics(option.payload))
+      .map(option => this.hydrateCachedOption({ ...option, isExactMatch: option.isExactMatch === true }));
+    if (options.length > 0) {
+      const attempted = sanitizeLyricsSourceIds([...(shared.attemptedSources ?? []), ...options.map(option => option.sourceId)]);
+      await this.saveCachedAppleWordLyricsOptions(songTitle, artist, options, attempted, trackId);
+    }
+    if (shared.lrc && this.hasLyrics(shared.lrc)) await this.saveCachedLrcLibLyrics(songTitle, artist, shared.lrc, trackId);
   }
 
   canonicalKey(songTitle: string, artist: string): string {

@@ -36,6 +36,8 @@ interface SettingsState extends ThemeConfig {
     lyricsSources: LyricsSourceId[];
     /** Typography used by the native synchronized lyrics renderer. */
     lyricsFont: LyricsFontId;
+    /** Other StaySounds nearby can find this phone and offer it songs (Android, while open). */
+    nearbyReceive: boolean;
     _hasHydrated: boolean;
 }
 
@@ -59,6 +61,7 @@ interface SettingsActions {
     setSpectrumTheme: (theme: SpectrumTheme) => void;
     setLyricsSourceEnabled: (sourceId: LyricsSourceId, enabled: boolean) => void;
     setLyricsFont: (font: LyricsFontId) => void;
+    setNearbyReceive: (enabled: boolean) => void;
     resetEqualizer: () => void;
     setHasHydrated: (hasHydrated: boolean) => void;
 }
@@ -81,6 +84,7 @@ const initialState: SettingsState = {
     spectrumTheme: 'aurora',
     lyricsSources: [...DEFAULT_LYRICS_SOURCE_IDS],
     lyricsFont: 'classic',
+    nearbyReceive: false,
     _hasHydrated: false,
 };
 
@@ -90,7 +94,7 @@ export const SPECTRUM_DELAY_STEP = 20;
 
 type PersistedSettingsState = Pick<
     SettingsState,
-    'language' | 'tidalDownloadQuality' | 'tidalMirror' | 'style' | 'mode' | 'accentColor' | 'dynamicColors' | 'lightweightMode' | 'schemeVariant' | 'equalizer' | 'spectrumDelayMs' | 'spectrumTheme' | 'lyricsSources' | 'lyricsFont'
+    'language' | 'tidalDownloadQuality' | 'tidalMirror' | 'style' | 'mode' | 'accentColor' | 'dynamicColors' | 'lightweightMode' | 'schemeVariant' | 'equalizer' | 'spectrumDelayMs' | 'spectrumTheme' | 'lyricsSources' | 'lyricsFont' | 'nearbyReceive'
 >;
 
 export const useSettingsStore = create<SettingsStore>()(
@@ -105,6 +109,7 @@ export const useSettingsStore = create<SettingsStore>()(
             setAccentColor: (accentColor) => set({ accentColor }),
             setDynamicColors: (dynamicColors) => set({ dynamicColors }),
             setLightweightMode: (lightweightMode) => set({ lightweightMode }),
+            setNearbyReceive: (nearbyReceive) => set({ nearbyReceive }),
             setSchemeVariant: (schemeVariant) => set({ schemeVariant }),
             setEqualizerMode: (mode) => set(state => ({
                 equalizer: {
@@ -193,6 +198,7 @@ export const useSettingsStore = create<SettingsStore>()(
                 spectrumTheme: state.spectrumTheme,
                 lyricsSources: state.lyricsSources,
                 lyricsFont: state.lyricsFont,
+                nearbyReceive: state.nearbyReceive,
             }),
             onRehydrateStorage: () => (state) => {
                 if (state) {

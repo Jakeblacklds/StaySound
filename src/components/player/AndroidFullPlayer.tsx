@@ -8,6 +8,8 @@ import { useUIStore } from '@/src/stores/uiStore';
 import { useTheme, usePerformanceProfile } from '@/src/theme';
 import { ensureColorContrast, mixHexColors, pickReadableColor } from '@/src/utils/colorContrast';
 import type { LyricsSourceId } from '@/src/services/lyricsSources';
+import { canSendNearby, sendTrackNearby } from '@/src/services/nearbyShareService';
+import { isNearbyShareAvailable } from '@/modules/nearby-share/src';
 import { StatusBar } from 'expo-status-bar';
 import { useContentPathname, useRouter } from '@/src/navigation/navigation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -109,6 +111,7 @@ export function AndroidFullPlayer() {
     const miniCanPreview = !!pending && (!track || track.id === pending.id ||
         track.source === 'tidal' || track.source === 'tidal_stream' || track.source === 'spotify' || !!track.cloudOnly);
     const miniTrack = miniCanPreview ? pending : track;
+    const nearbyReady = useMemo(() => isNearbyShareAvailable(), []);
     const model = useMemo(() => JSON.stringify({
         track: track ? { id: track.id, title: track.title, artist: track.artist, artwork: artwork ?? '',
             duration: track.duration, tech: getTrackTechLabel(track), quality: getQualityBadge(track).label } : null,
@@ -119,8 +122,9 @@ export function AndroidFullPlayer() {
         effects: !config.lightweightMode && profile.enableAnimatedBackgrounds && profile.mode !== 'lite',
         spectrumTheme, spectrumDelay, sources, lyricsState: lyricsConfig,
         playlists: Array.from(playlists.values()).map(p => ({ id: p.id, name: p.name })),
+        nearby: nearbyReady && canSendNearby(track),
     }), [track, artwork, pending?.artwork, miniTrack, miniCanPreview, isLoading, isPlaying, shuffle, repeat, favorite, isDark,
-        config.lightweightMode, profile.mode, profile.enableAnimatedBackgrounds, spectrumTheme, spectrumDelay, sources, lyricsConfig, playlists]);
+        config.lightweightMode, profile.mode, profile.enableAnimatedBackgrounds, spectrumTheme, spectrumDelay, sources, lyricsConfig, playlists, nearbyReady]);
     const palette = useMemo(() => ({
         accent: colors.primary, meshAccent: colors.accent, secondary: colors.secondary, text: colors.text, background: colors.background,
         surface: theme.colors.surface, onPrimary, spectrum: protectedColors.protectedSpectrumGlowColor,
@@ -188,7 +192,7 @@ export function AndroidFullPlayer() {
         const player = usePlayerStore.getState(); const library = useLibraryStore.getState(); const settings = useSettingsStore.getState();
         const current = player.currentTrack;
         // A queued native action must never operate on a replacement track or stale queue position.
-        const trackAction = ['seek', 'favorite', 'artist', 'album', 'share', 'playlistAdd'];
+        const trackAction = ['seek', 'favorite', 'artist', 'album', 'share', 'playlistAdd', 'nearbySend'];
         if (trackAction.includes(event.action) && current?.id !== event.trackId) return;
         const run = async () => {
             switch (event.action) {
@@ -205,6 +209,11 @@ export function AndroidFullPlayer() {
                 case 'album': if (current?.albumId && current.album) { player.setPlayerVisible(false); router.navigate({ pathname: '/tidal-album/[id]', params: { id: current.albumId, name: current.album } }); } break;
                 case 'equalizer': player.setPlayerVisible(false); router.push('/equalizer'); break;
                 case 'share': if (current) await Share.share({ message: `Check out ${current.title} by ${current.artist} on StaySound!`, title: 'StaySound Shared Track' }); break;
+                case 'nearbySend': if (current) {
+                    const outcome = await sendTrackNearby(current, palette.accent);
+                    if (outcome === 'denied') Alert.alert('Pasar a alguien cerca', 'StaySound necesita permiso para encontrar dispositivos cercanos.');
+                    else if (outcome === 'unavailable') Alert.alert('Pasar a alguien cerca', 'Este teléfono no tiene Google Play Services, que hace falta para pasar canciones.');
+                } break;
                 case 'playlistAdd': if (current && event.id && library.playlists.has(event.id)) library.addToPlaylist(event.id, current.id); break;
                 case 'lyricsState': setLyricsVisible(!!event.visible); break;
                 case 'refreshLyrics': setRefreshNonce(n => n + 1); break;
@@ -230,7 +239,7 @@ export function AndroidFullPlayer() {
             }
         };
         void run().catch(error => { console.error('[NativeFullPlayer]', error); Alert.alert('StaySound', 'No se pudo completar la acción. Inténtalo de nuevo.'); });
-    }, [openArtist, router, lyricsState, queueSnapshot]);
+    }, [openArtist, router, lyricsState, queueSnapshot, palette.accent]);
     if (!NativeFullPlayerView || !track) return null;
     return <>
         <StatusBar hidden={visible} animated style="light" />

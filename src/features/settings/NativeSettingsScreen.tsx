@@ -3,6 +3,7 @@ import { LYRICS_FONT_OPTIONS, type LyricsFontId } from '@/src/components/player/
 import { TIDAL_API_BASES, TIDAL_MIRROR_NAMES, getTidalMirrorOptions } from '@/src/services/tidalService';
 import { applyDownloadedOtaUpdate, checkForAppUpdates, downloadAndInstallBinaryUpdate, getAppUpdateConfig, getInstalledVersionLabel } from '@/src/services/appUpdateService';
 import { getSoulseekCredentials, setSoulseekCredentials } from '@/src/services/soulseekDownloadService';
+import { hasNearbyPermissions, isNearbyShareAvailable, requestNearbyPermissions } from '@/modules/nearby-share/src';
 import { useAppUpdateStore, useLibraryStore, useNotificationStore, useSettingsStore } from '@/src/stores';
 import { useOnboardingStore } from '@/src/stores/onboardingStore';
 import { useTheme } from '@/src/theme';
@@ -69,6 +70,7 @@ export default function NativeSettingsScreen() {
         busy: busy || library.isScanning,
         lyricsSources: LYRICS_SOURCES.map(source => ({ id: source.id, label: source.label, enabled: settings.lyricsSources.includes(source.id) })),
         lyricsFonts: LYRICS_FONT_OPTIONS, lyricsFont: settings.lyricsFont,
+        nearbyAvailable: isNearbyShareAvailable(), nearbyReceive: settings.nearbyReceive,
         update: {
             enabled: getAppUpdateConfig().binaryUpdatesEnabled,
             status: update.status, otaReady: update.otaReady,
@@ -83,6 +85,12 @@ export default function NativeSettingsScreen() {
                 case 'mode': if (value === 'system' || value === 'light' || value === 'dark') settings.setThemeMode(value); break;
                 case 'dynamicColors': settings.setDynamicColors(value === 'true'); break;
                 case 'lightweightMode': settings.setLightweightMode(value === 'true'); break;
+                case 'nearbyReceive': {
+                    if (value !== 'true') { settings.setNearbyReceive(false); break; }
+                    if (hasNearbyPermissions() || await requestNearbyPermissions()) settings.setNearbyReceive(true);
+                    else notify('Sin permiso para dispositivos cercanos no se puede recibir', 'error');
+                    break;
+                }
                 case 'spectrumTheme': if (['columns', 'aurora', 'caustics', 'waveformArc', 'refractionVeil'].includes(value)) settings.setSpectrumTheme(value as typeof settings.spectrumTheme); break;
                 case 'spectrumDelay': if (/^-?\d+$/.test(value.trim())) settings.setSpectrumDelayMs(Number(value)); break;
                 case 'accentColor': if (/^#[\da-fA-F]{6}$/.test(value)) settings.setAccentColor(value.toUpperCase()); break;

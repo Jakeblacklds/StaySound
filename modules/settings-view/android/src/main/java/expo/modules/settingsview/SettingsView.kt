@@ -169,6 +169,11 @@ class SettingsView(context: Context, appContext: AppContext) : ExpoView(context,
         row(label("Biblioteca de música", "Music library"), label("$trackCount pistas · escanear", "$trackCount tracks · scan"), !snapshot.optBoolean("busy")) { emit("scan") }
         row(label("Reparar metadata", "Repair metadata"), label("Completar datos faltantes", "Fill missing details"), !snapshot.optBoolean("busy")) { emit("repair") }
         row(label("Buscar artwork en TIDAL", "Find artwork on TIDAL"), label("Completar portadas faltantes", "Fill missing covers"), !snapshot.optBoolean("busy")) { emit("hydrate") }
+        if (snapshot.optBoolean("nearbyAvailable")) {
+            toggle(label("Recibir de cerca", "Receive nearby"),
+                label("Otros StaySound pueden pasarte canciones mientras la app está abierta", "Other StaySounds can pass you songs while the app is open"),
+                snapshot.optBoolean("nearbyReceive"), "nearbyReceive")
+        }
 
         section(label("TIDAL y Soulseek", "TIDAL and Soulseek"))
         row(label("Calidad de descarga", "Download quality"), SettingsPolicy.quality(snapshot.optString("quality"))) {

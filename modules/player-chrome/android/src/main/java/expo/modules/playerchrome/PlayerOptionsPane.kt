@@ -74,7 +74,7 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
     }
     private fun rebuild() {
         val track = model.optJSONObject("track") ?: JSONObject()
-        val key = track.toString() + model.optString("spectrumTheme") + model.optInt("spectrumDelay") + model.optString("sources") + model.optBoolean("effects") + lyricsOpen + model.optBoolean("dark")
+        val key = track.toString() + model.optString("spectrumTheme") + model.optInt("spectrumDelay") + model.optString("sources") + model.optBoolean("effects") + lyricsOpen + model.optBoolean("dark") + model.optBoolean("nearby")
         if (lastKey == key) return
         lastKey = key
         val scrollY = scroll.scrollY; body.removeAllViews()
@@ -94,6 +94,7 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
         option("Ir al Álbum", "album", "album")
         option("Añadir a Playlist", "playlist-plus", "playlist")
         option("Ecualizador", "equalizer", "equalizer")
+        if (model.optBoolean("nearby")) option("Pasar a alguien cerca", "phone", "nearbySend")
         option("Compartir canción", "share-variant", "share")
         if (model.optBoolean("effects")) {
             label("Estilo del espectro", "Capa de medios y agudos")
