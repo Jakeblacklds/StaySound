@@ -20,7 +20,7 @@ import { buildPhraseLyricsLines } from './parts/PlayerLyricsLayer';
 import { LYRICS_FONT_OPTIONS } from './lyricsFonts';
 import { LYRICS_MOTION_OPTIONS } from './lyricsMotionProfiles';
 import { getQualityBadge, getTrackTechLabel } from './playerUtils';
-import { ANDROID_MINI_OFFSET, androidDockSides, ANDROID_MINI_RADIUS, DETAIL_HEIGHT, MINI_HEIGHT, TAB_BAR_HEIGHT, isPlayerDetailRoute } from './playerLayout';
+import { androidDockSides, androidMiniBottom, ANDROID_MINI_RADIUS, DETAIL_HEIGHT, MINI_HEIGHT, isPlayerDetailRoute } from './playerLayout';
 
 /** Data/service adapter only. The complete Android player scene is rendered by Kotlin. */
 export function AndroidFullPlayer() {
@@ -150,7 +150,8 @@ export function AndroidFullPlayer() {
     }, [queue, queueIndex, track?.id]);
     const queueJson = useMemo(() => JSON.stringify(queueSnapshot), [queueSnapshot]);
     const detail = isPlayerDetailRoute(pathname);
-    const miniBottom = detail ? insets.bottom : TAB_BAR_HEIGHT + insets.bottom + ANDROID_MINI_OFFSET;
+    const dockBottom = androidMiniBottom(window.width, insets.bottom);
+    const miniBottom = detail ? insets.bottom : dockBottom;
     const geometry = useMemo(() => ({ width: window.width, height: window.height, top: insets.top, bottom: insets.bottom,
         miniHeight: detail ? DETAIL_HEIGHT : MINI_HEIGHT, miniBottom, miniRadius: detail ? 0 : ANDROID_MINI_RADIUS,
     }), [window.width, window.height, insets.top, insets.bottom, detail, miniBottom]);
@@ -164,13 +165,13 @@ export function AndroidFullPlayer() {
         const p = expansion.value; const r = routeProgress.value;
         const left = dockLeft * (1 - r);
         const right = dockRight * (1 - r);
-        const bottom = interpolate(r, [0, 1], [TAB_BAR_HEIGHT + insets.bottom + ANDROID_MINI_OFFSET, insets.bottom]);
+        const bottom = interpolate(r, [0, 1], [dockBottom, insets.bottom]);
         return {
             left: left * (1 - p), width: interpolate(p, [0, 1], [window.width - left - right, window.width]),
             height: interpolate(p, [0, 1], [interpolate(r, [0, 1], [MINI_HEIGHT, DETAIL_HEIGHT]), window.height]),
             bottom: interpolate(p, [0, 0.32, 1], [bottom, 0, 0], Extrapolation.CLAMP),
         };
-    }, [window.width, window.height, dockLeft, dockRight, insets.bottom]);
+    }, [window.width, window.height, dockLeft, dockRight, dockBottom, insets.bottom]);
 
     const openArtist = useCallback(async () => {
         const current = usePlayerStore.getState().currentTrack;

@@ -20,23 +20,36 @@ internal object FullPlayerMotion {
     fun artworkTop(top: Float) = headerAnchor(top) + 78f
     fun artworkSize(w: Float, h: Float, top: Float, bottom: Float) =
         maxOf(218f, minOf(w * 0.8f, h - artworkTop(top) - 414f - maxOf(bottom + 8f, 26f)))
-    /** Roughly square and tablet wide (the Fold's inner screen): the disc and the controls sit side by side. */
+    /** Roughly square and tablet wide (the Fold's inner screen): the player splits into two halves. */
     fun wide(w: Float, h: Float) = w >= 600f && w >= h * 0.8f
-    data class WideLayout(val artX: Float, val artY: Float, val art: Float, val controlsX: Float, val controlsW: Float, val top: Float, val bottom: Float)
-    fun wideLayout(w: Float, h: Float, top: Float, bottom: Float): WideLayout {
+    /**
+     * Unfolded, like the desktop player: the spinning disc and its controls are one block centred in the
+     * left half, and the words own the right half. [controlsH] is the measured title/progress/transport block.
+     */
+    data class WideLayout(val artX: Float, val artY: Float, val art: Float,
+        val controlsX: Float, val controlsY: Float, val controlsW: Float,
+        val stageX: Float, val stageY: Float, val stageW: Float, val stageH: Float)
+    fun wideLayout(w: Float, h: Float, top: Float, bottom: Float, controlsH: Float): WideLayout {
         val column = (w - 2 * WIDE_EDGE - WIDE_GAP) / 2f
-        val areaTop = headerAnchor(top) + 72f
+        val areaTop = headerAnchor(top) + 58f
         val areaBottom = h - maxOf(bottom + 8f, 26f)
         val area = areaBottom - areaTop
-        // The halo needs the same breathing room the phone gives it (80% of the width).
-        val art = maxOf(218f, minOf(column * 0.88f, area * 0.86f, 480f))
-        val controls = minOf(column, 440f)
-        // Optical centre: a touch above the middle, so the disc doesn't sink toward the gesture bar.
-        return WideLayout(WIDE_EDGE + (column - art) / 2f, areaTop + (area - art) * 0.42f, art,
-            WIDE_EDGE + column + WIDE_GAP + (column - controls) / 2f, controls, areaTop, areaBottom)
+        val controlsW = minOf(column, 420f)
+        // The halo needs room around the disc, as the phone's 80% width gives it.
+        val art = minOf(column * 0.82f, area - controlsH - WIDE_STACK_GAP, 440f).coerceAtLeast(140f)
+        val block = art + WIDE_STACK_GAP + controlsH
+        // Optical centre: a touch above the middle, so the block doesn't sink toward the gesture bar.
+        val blockTop = areaTop + (area - block).coerceAtLeast(0f) * 0.45f
+        // The words start on the centre line plus half the gap; KaraokeView adds its own 28dp margins.
+        val stageX = w / 2f + WIDE_GAP / 2f - WORDS_MARGIN
+        return WideLayout(WIDE_EDGE + (column - art) / 2f, blockTop, art,
+            WIDE_EDGE + (column - controlsW) / 2f, blockTop + art + WIDE_STACK_GAP, controlsW,
+            stageX, areaTop - 12f, w - stageX - 8f, areaBottom - areaTop + 12f)
     }
     private const val WIDE_EDGE = 34f
-    private const val WIDE_GAP = 40f
+    private const val WIDE_GAP = 56f
+    private const val WIDE_STACK_GAP = 28f
+    private const val WORDS_MARGIN = 28f
     fun dismiss(distance: Float, velocity: Float) = distance > 180f || velocity > 1200f
     fun expand(distance: Float, velocity: Float) = distance < -120f || velocity < -800f
 }

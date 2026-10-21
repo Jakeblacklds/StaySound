@@ -20,6 +20,8 @@ interface NavigationProps extends ViewProps {
     surfaceColor?: number;
     shadeOpacity?: number;
     dark: boolean;
+    /** Rail along the left edge instead of the bottom dock. */
+    vertical?: boolean;
     onAction: (event: NativeSyntheticEvent<ChromeAction>) => void;
 }
 

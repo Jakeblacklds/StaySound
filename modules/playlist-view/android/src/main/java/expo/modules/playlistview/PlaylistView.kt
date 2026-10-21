@@ -79,6 +79,11 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
     private val body = FrameLayout(ui)
     private val list = RecyclerView(ui)
     private val rows = Rows()
+    // Unfolded: a playlist's cover, copy and actions stay in a left pane while its songs scroll beside them.
+    private val pane = ScrollView(ui).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; visibility = GONE }
+    private val paneHero by lazy { Hero(stacked = true).also { pane.addView(it, FrameLayout.LayoutParams(-1, -2)) } }
+    private var wide = false
+    private var paneWidth = 0
     private val refresh = Runnable { project() }
 
     init {
@@ -88,7 +93,7 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         frame.addView(wash, FrameLayout.LayoutParams(-1, -1))
         root.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
         root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
-        body.addView(list, FrameLayout.LayoutParams(-1, -1))
+        body.addView(list, FrameLayout.LayoutParams(-1, -1)); body.addView(pane, FrameLayout.LayoutParams(0, -1))
         frame.addView(root, FrameLayout.LayoutParams(-1, -1))
         addView(frame, LayoutParams(-1, -1))
         applyInsets(); paint()
@@ -99,7 +104,7 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         if (selection == next) return
         dialog?.dismiss(); editor = null; dialog = null; closeSheet()
         selection = next; query = ""; scrollState = null; creator = null; members = null; arrivals.clear()
-        body.removeAllViews(); body.addView(list, FrameLayout.LayoutParams(-1, -1))
+        body.removeAllViews(); body.addView(list, FrameLayout.LayoutParams(-1, -1)); body.addView(pane, FrameLayout.LayoutParams(0, -1))
         rows.submitList(emptyList()); list.scrollToPosition(0); paint(); schedule()
     }
     // paint() rebuilds the toolbar, so the palette eases at ~20 fps rather than every frame.
@@ -141,7 +146,34 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
     private fun refreshVisibleTracks() {
         rows.currentList.forEachIndexed { i, item -> if (item.entry != null) rows.notifyItemChanged(i, STATE) }
     }
-    private fun refreshHero() { for (i in 0 until list.childCount) (list.getChildAt(i) as? Hero)?.refresh() }
+    private fun refreshHero() {
+        for (i in 0 until list.childCount) (list.getChildAt(i) as? Hero)?.refresh()
+        if (pane.visibility == VISIBLE) paneHero.refresh()
+    }
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val widthDp = w / resources.displayMetrics.density
+        val next = widthDp >= 600f
+        val nextPane = if (next) (widthDp * .4f).coerceIn(300f, 420f).toInt() else 0
+        if (next == wide && nextPane == paneWidth) return
+        wide = next; paneWidth = nextPane
+        post { if (selection.screen != "create") rebuild() }
+    }
+    /** Your playlists sit two to a row when unfolded; the featured mix keeps the full width. */
+    private fun layoutFor(screen: String): RecyclerView.LayoutManager =
+        if (wide && screen == "list") androidx.recyclerview.widget.GridLayoutManager(ui, 2).apply {
+            spanSizeLookup = object : androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int) = if (rows.currentList.getOrNull(position)?.kind == "playlist") 1 else 2
+            }
+        } else LinearLayoutManager(ui)
+    private fun bindPane(p: LocalPlaylist?) {
+        val shown = wide && selection.screen == "detail" && p != null
+        pane.visibility = if (shown) VISIBLE else GONE
+        (pane.layoutParams as? FrameLayout.LayoutParams)?.width = style.dp(paneWidth)
+        (list.layoutParams as? FrameLayout.LayoutParams)?.leftMargin = if (shown) style.dp(paneWidth) else 0
+        pane.requestLayout(); list.requestLayout()
+        if (shown) paneHero.bind(p!!)
+    }
     private fun motion() = Motion.enabled() && !style.lightweight
     private fun openSheet() {
         val p = catalog.find(selection.id)?.takeUnless { it.readonly } ?: return
@@ -171,6 +203,7 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
     private fun applyInsets() {
         root.setPadding(0, topInset.coerceAtLeast(0), 0, 0)
         list.setPadding(0, 0, 0, bottomInset.coerceAtLeast(0))
+        pane.setPadding(0, 0, 0, bottomInset.coerceAtLeast(0))
         creator?.setPadding(style.dp(16), 0, style.dp(16), bottomInset.coerceAtLeast(0))
     }
     private fun paint() {
@@ -274,12 +307,15 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
             } else {
                 val p = catalog.find(selection.id)
                 if (p == null) add(Item("notFound")) else {
-                    add(Item("hero", p.id, playlist = p))
+                    if (!wide) add(Item("hero", p.id, playlist = p))
                     if (p.entries.isEmpty()) add(Item("emptyTracks"))
                     p.entries.forEachIndexed { index, e -> add(Item("track", e.memberId, entry = e, index = index)) }
                 }
             }
         }
+        val wanted = if (wide && selection.screen == "list") 2 else 1
+        if (((list.layoutManager as? androidx.recyclerview.widget.GridLayoutManager)?.spanCount ?: 1) != wanted) list.layoutManager = layoutFor(selection.screen)
+        bindPane(if (selection.screen == "detail") catalog.find(selection.id) else null)
         rows.submitList(content) {
             scrollState?.let { list.layoutManager?.onRestoreInstanceState(it); scrollState = null }
             refreshHero()
@@ -374,7 +410,8 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         override fun onAttachedToWindow() { super.onAttachedToWindow(); spin() }
         override fun onDetachedFromWindow() { spinner?.cancel(); super.onDetachedFromWindow() }
     }
-    private inner class Hero : LinearLayout(ui) {
+    /** [stacked]: the unfolded pane, where the cover grows to the pane's width. */
+    private inner class Hero(private val stacked: Boolean = false) : LinearLayout(ui) {
         private val art = PlaylistArtwork(style, 30)
         private val title = style.text("", 28f, 800).apply { gravity = Gravity.CENTER; maxLines = 2 }
         private val description = style.text("", 14f, color = style.subtle).apply { gravity = Gravity.CENTER; maxLines = 2 }
@@ -388,7 +425,9 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         init {
             orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             setPadding(style.dp(20), style.dp(16), style.dp(20), style.dp(16))
-            addView(art, LinearLayout.LayoutParams(style.dp(210), style.dp(210)))
+            val cover = if (stacked) (paneWidth - 48).coerceIn(210, 340) else 210
+            if (stacked) setPadding(style.dp(24), style.dp(24), style.dp(24), style.dp(24))
+            addView(art, LinearLayout.LayoutParams(style.dp(cover), style.dp(cover)))
             addView(gap(22)); addView(title, LinearLayout.LayoutParams(-1, -2)); addView(gap(7))
             addView(description, LinearLayout.LayoutParams(-1, -2)); addView(count, LinearLayout.LayoutParams(-1, -2)); addView(gap(24))
             addView(actions, LinearLayout.LayoutParams(-1, -2)); addView(gap(22))

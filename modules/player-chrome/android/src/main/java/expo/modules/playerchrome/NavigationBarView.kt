@@ -27,6 +27,7 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
     private var activeKey = ""
     private var appearance = emptyMap<String, String>()
     private var motionEnabled = true
+    private var vertical = false
 
     init {
         clipChildren = false; clipToPadding = false
@@ -58,7 +59,7 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
                 if (nativeAction == null) onAction(mapOf("action" to "longPress", "key" to key)); true
             }
             tabs[key] = tab
-            row.addView(tab.button, LinearLayout.LayoutParams(0, -1, 1f))
+            row.addView(tab.button, tabParams())
             tab.motionEnabled = motionEnabled
             tab.setColors(color(appearance["muted"]), color(appearance["accent"]))
             tab.select(key == activeKey, false)
@@ -85,6 +86,18 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
         // Palette tweens call this every frame; only re-seat the indicator when motion changes.
         if (motionChanged) moveIndicator(false)
     }
+    /** Unfolded, the dock stands up as a rail along the left edge; the same tabs stack, centred for the thumb. */
+    fun setVertical(value: Boolean) {
+        if (vertical == value) return
+        vertical = value
+        row.orientation = if (value) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        row.gravity = Gravity.CENTER
+        row.setPadding(if (value) 0 else px(8), if (value) px(8) else 0, if (value) 0 else px(8), if (value) px(8) else 0)
+        for (i in 0 until row.childCount) row.getChildAt(i).layoutParams = tabParams()
+        surface.resetIndicator()
+        row.post { if (isAttachedToWindow) moveIndicator(false) }
+    }
+    private fun tabParams() = if (vertical) LinearLayout.LayoutParams(-1, px(RAIL_TAB_HEIGHT)) else LinearLayout.LayoutParams(0, -1, 1f)
     fun setSurfaceColor(value: Int) { surface.ink = value }
     fun setShadeOpacity(value: Float) { surface.shadeOpacity = value }
     fun setDark(value: Boolean) { surface.dark = value }
@@ -92,7 +105,7 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
         val tab = tabs[activeKey] ?: run { surface.resetIndicator(); return }
         if (tab.button.width == 0) return
         surface.select(row.left + tab.button.left + tab.button.width / 2f,
-            tab.indicatorCenterY(), animate && motionEnabled)
+            row.top + tab.button.top + tab.indicatorCenterY(), animate && motionEnabled)
     }
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
         super.onLayout(changed, left, top, right, bottom)
@@ -109,20 +122,21 @@ private class DockSurface(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bounds = RectF()
     private val indicatorBounds = RectF()
-    private val indicator = ChromeMotion(0f) { invalidate() }
-    private var indicatorY = 0f
+    // Both axes travel, so the same pill glides across the dock or down the rail.
+    private val indicatorX = ChromeMotion(0f) { invalidate() }
+    private val indicatorY = ChromeMotion(0f) { invalidate() }
     private var indicatorReady = false
     var accent = Color.WHITE
         set(value) { field = value; invalidate() }
-    fun select(center: Float, y: Float, animate: Boolean) {
-        indicatorY = y
-        if (animate && indicatorReady) indicator.curve(center, 320L, PathInterpolator(.16f, 1f, .3f, 1f))
-        else indicator.snap(center)
+    fun select(x: Float, y: Float, animate: Boolean) {
+        if (animate && indicatorReady) {
+            indicatorX.curve(x, 320L, PathInterpolator(.16f, 1f, .3f, 1f)); indicatorY.curve(y, 320L, PathInterpolator(.16f, 1f, .3f, 1f))
+        } else { indicatorX.snap(x); indicatorY.snap(y) }
         indicatorReady = true
         invalidate()
     }
-    fun resetIndicator() { indicatorReady = false; indicator.cancel(); invalidate() }
-    fun stop() { indicator.cancel() }
+    fun resetIndicator() { indicatorReady = false; stop(); invalidate() }
+    fun stop() { indicatorX.cancel(); indicatorY.cancel() }
     private var shade: Shader? = null
     var ink = Color.TRANSPARENT
         set(value) { field = value; invalidate() }
@@ -146,8 +160,8 @@ private class DockSurface(context: Context) : View(context) {
         paint.shader = null
         if (indicatorReady) {
             paint.color = ColorUtils.setAlphaComponent(accent, if (dark) 38 else 26)
-            indicatorBounds.set(indicator.value - dp(27f), indicatorY - dp(16f),
-                indicator.value + dp(27f), indicatorY + dp(16f))
+            indicatorBounds.set(indicatorX.value - dp(27f), indicatorY.value - dp(16f),
+                indicatorX.value + dp(27f), indicatorY.value + dp(16f))
             canvas.drawRoundRect(indicatorBounds, dp(16f), dp(16f), paint)
         }
     }
@@ -215,3 +229,5 @@ private class NativeTab(context: Context, name: String, label: String) {
     fun indicatorCenterY() = (icon.parent as View).top + icon.top + icon.height / 2f
     fun dispose() { selected.cancel(); press.snap(0f); flourish.snap(1f) }
 }
+
+private const val RAIL_TAB_HEIGHT = 76

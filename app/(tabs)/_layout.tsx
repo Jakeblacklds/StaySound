@@ -6,12 +6,19 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Tabs } from 'expo-router';
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { hasNativePlayerChrome } from '@/modules/player-chrome/src';
+import { androidContentLeft } from '@/src/components/player/playerLayout';
 
 export default function TabLayout() {
   const { theme, config } = useTheme();
   const { t } = useI18n();
   const isMaterial3 = config.style === 'material3';
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  // Unfolded, the native tabs stand as a rail on the left; screens start beside it.
+  const railLeft = isMaterial3 && hasNativePlayerChrome ? androidContentLeft(width, insets) : 0;
 
   return (
     <View style={styles.container}>
@@ -20,7 +27,7 @@ export default function TabLayout() {
         screenOptions={{
           animation: 'fade',
           headerShown: false,
-          sceneStyle: styles.transparentScene,
+          sceneStyle: railLeft ? [styles.transparentScene, { marginLeft: railLeft }] : styles.transparentScene,
           tabBarActiveTintColor: theme.colors.primary,
           tabBarInactiveTintColor: theme.colors.onSurfaceVariant,
           tabBarStyle: {

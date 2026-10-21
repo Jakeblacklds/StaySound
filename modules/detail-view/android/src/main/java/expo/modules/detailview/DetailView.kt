@@ -64,6 +64,11 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
     private val list = RecyclerView(ui)
     private val rows = Rows()
     private val back = FrameLayout(ui)
+    // Unfolded: the hero stands in its own scrolling pane on the left; the songs and albums fill the rest.
+    private val pane = android.widget.ScrollView(ui).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; visibility = GONE }
+    private val paneHero by lazy { Hero(stacked = true) }
+    private var wide = false
+    private var paneWidth = 0
     private val backGlyph = DetailGlyph(style, "back")
     private val submitWork = Runnable { project() }
 
@@ -74,6 +79,8 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
         frame.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
         frame.addView(wash, FrameLayout.LayoutParams(-1, -1))
         frame.addView(list, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(pane, FrameLayout.LayoutParams(0, -1))
+        pane.addView(paneHero, FrameLayout.LayoutParams(-1, -2))
         back.addView(backGlyph, FrameLayout.LayoutParams(style.dp(24), style.dp(24), Gravity.CENTER))
         back.isClickable = true; back.isFocusable = true; back.foreground = style.ripple(20)
         back.setOnClickListener { emitBack() }
@@ -107,6 +114,7 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
     fun setBottomInset(value: Double) { bottomInset = style.dp(value.toInt().coerceAtLeast(0)); applyInsets() }
     private fun applyInsets() {
         list.setPadding(0, topInset + style.dp(72), 0, bottomInset)
+        pane.setPadding(0, topInset + style.dp(64), 0, bottomInset)
         back.layoutParams = FrameLayout.LayoutParams(style.dp(48), style.dp(48)).apply {
             topMargin = topInset + style.dp(10); leftMargin = style.dp(16)
         }
@@ -116,6 +124,7 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
         back.background = style.shape(ColorUtils.setAlphaComponent(style.surface, 180), 20)
         backGlyph.tint = style.ink
         rows.notifyItemRangeChanged(0, rows.itemCount)
+        if (wide) page?.let(paneHero::bind)
     }
     private fun heroArtwork() = page?.artwork.orEmpty().ifEmpty {
         if (page?.selection?.kind == "artist") artistInfo["photo"].orEmpty() else page?.thumbnail.orEmpty()
@@ -177,22 +186,40 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
                 saveRail()
                 result.onSuccess { next ->
                     page = next
+                    bindPane()
                     rows.submitList(content(next)) {
                         scrollState?.let { list.layoutManager?.onRestoreInstanceState(it); scrollState = null }
                     }
                 }.onFailure {
-                    page = null; rows.submitList(listOf(Row("error")))
+                    page = null; bindPane(); rows.submitList(listOf(Row("error")))
                 }
                 paintBackdrop()
             }
         }
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val widthDp = w / resources.displayMetrics.density
+        val next = widthDp >= 600f
+        val nextPane = if (next) (widthDp * .4f).coerceIn(300f, 420f).toInt() else 0
+        if (next == wide && nextPane == paneWidth) return
+        wide = next; paneWidth = nextPane
+        post { bindPane(); page?.let { rows.submitList(content(it)) } }
+    }
+    private fun bindPane() {
+        val shown = wide && page?.found == true
+        pane.visibility = if (shown) VISIBLE else GONE
+        (pane.layoutParams as FrameLayout.LayoutParams).width = style.dp(paneWidth)
+        (list.layoutParams as FrameLayout.LayoutParams).leftMargin = if (shown) style.dp(paneWidth) else 0
+        pane.requestLayout(); list.requestLayout()
+        if (shown) page?.let(paneHero::bind)
+    }
     private data class Row(val kind: String, val id: String = "", val track: DetailTrack? = null,
         val index: Int = 0, val page: DetailPage? = null)
     private fun content(page: DetailPage): List<Row> = buildList {
         if (!page.found) { add(Row("notFound")); return@buildList }
-        add(Row("hero", page = page))
+        if (!wide) add(Row("hero", page = page))
         if (page.tracks.isEmpty()) add(Row("empty")) else {
             add(Row(if (page.selection.kind == "artist") "topSongs" else "tracks"))
             page.visibleTracks.forEachIndexed { index, track -> add(Row("track", track.id, track, index)) }
@@ -232,17 +259,20 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
         background = style.shape(style.primary, 15); setTextColor(style.onPrimary)
         isFocusable = true; foreground = style.ripple(); setOnClickListener { action() }
     }
-    private inner class Hero : LinearLayout(ui) {
+    /** Phones: cover beside the copy. [stacked] (the unfolded pane): the cover at full pane width, copy beneath. */
+    private inner class Hero(private val stacked: Boolean = false) : LinearLayout(ui) {
         private val art = DetailArtwork(style, 28)
         private val info = column()
         init {
-            orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(style.dp(18), style.dp(12), style.dp(18), style.dp(34))
+            orientation = if (stacked) VERTICAL else HORIZONTAL; gravity = if (stacked) Gravity.START else Gravity.CENTER_VERTICAL
+            if (stacked) setPadding(style.dp(28), style.dp(8), style.dp(20), style.dp(24))
+            else setPadding(style.dp(18), style.dp(12), style.dp(18), style.dp(34))
             addView(art, LayoutParams(0, 0))
-            addView(info, LayoutParams(0, -2, 1f).apply { leftMargin = style.dp(18) })
+            addView(info, if (stacked) LayoutParams(-1, -2).apply { topMargin = style.dp(24) }
+                else LayoutParams(0, -2, 1f).apply { leftMargin = style.dp(18) })
         }
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val size = ((MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight) * .45f).toInt()
+            val size = ((MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight) * if (stacked) 1f else .45f).toInt()
             if (art.layoutParams.width != size || art.layoutParams.height != size) {
                 art.layoutParams = art.layoutParams.apply { width = size; height = size }
             }

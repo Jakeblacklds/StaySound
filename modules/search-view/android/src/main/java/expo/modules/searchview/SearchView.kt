@@ -125,7 +125,13 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
         addView(searchDock, LayoutParams(-1, -2).apply {
             leftMargin = style.dp(20); rightMargin = style.dp(20); bottomMargin = style.dp(12)
         })
-        list.layoutManager = LinearLayoutManager(ui)
+        // Unfolded, results read as two columns of song rows; headings, chips and rails keep the full width.
+        list.layoutManager = androidx.recyclerview.widget.GridLayoutManager(ui, 1).apply {
+            spanSizeLookup = object : androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int) =
+                    if (adapter.currentList.getOrNull(position)?.kind == SearchRow.TRACK) 1 else spanCount
+            }
+        }
         list.adapter = adapter
         list.itemAnimator = null
         list.clipToPadding = false
@@ -134,6 +140,11 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
         updateChrome(); render()
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        (list.layoutManager as? androidx.recyclerview.widget.GridLayoutManager)?.spanCount =
+            if (w / resources.displayMetrics.density >= 600f) 2 else 1
+    }
     private fun emit(action: String, id: String = "", value: String = "") {
         onAction(mapOf("action" to action, "id" to id, "value" to value, "requestId" to session.revision))
     }

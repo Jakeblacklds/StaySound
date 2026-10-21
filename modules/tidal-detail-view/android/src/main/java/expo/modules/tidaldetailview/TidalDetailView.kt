@@ -30,6 +30,10 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
     private val portrait = TidalArtwork(s, 0)
     private val portraitFade = View(ui)
     private val list = RecyclerView(ui)
+    // Unfolded: the cover, its copy and the actions stay put on the left while the tracks scroll.
+    private val pane = ScrollView(ui).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; visibility = GONE }
+    private var wide = false
+    private var paneWidth = 0
     private val toolbar = FrameLayout(ui)
     private val barFill = View(ui)
     private val barTitle = s.text("", 16f, 600)
@@ -54,6 +58,7 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
         list.adapter = adapter; list.itemAnimator = null; list.clipToPadding = false
         list.isVerticalScrollBarEnabled = false
         root.addView(list, FrameLayout.LayoutParams(-1, -1))
+        root.addView(pane, FrameLayout.LayoutParams(0, -1))
         toolbar.addView(barFill, FrameLayout.LayoutParams(-1, -1))
         barTitle.gravity = Gravity.CENTER; barTitle.maxLines = 1
         toolbar.addView(barTitle, FrameLayout.LayoutParams(-1, s.dp(52)).apply { leftMargin = s.dp(64); rightMargin = s.dp(64) })
@@ -72,6 +77,7 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
         val changed = next.screenKey != model.screenKey
         val artworkChanged = next.artwork != model.artwork || next.kind != model.kind
         model = next; state.accept(next)
+        updateWide(width)
         if (changed) {
             dialog?.dismiss(); scrollOffset = 0
             list.layoutManager = if (model.kind == DetailKind.genre) StaggeredGridLayoutManager(2, RecyclerView.VERTICAL) else LinearLayoutManager(ui)
@@ -91,13 +97,13 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
         toolbar.layoutParams.height = s.dp(topInset + 52)
         (barTitle.layoutParams as FrameLayout.LayoutParams).topMargin = s.dp(topInset)
         (back.layoutParams as FrameLayout.LayoutParams).topMargin = s.dp(topInset + 2)
-        list.setPadding(if (model.kind == DetailKind.genre) s.dp(10) else 0, 0, if (model.kind == DetailKind.genre) s.dp(10) else 0, s.dp(bottomInset))
+        list.setPadding(if (model.kind == DetailKind.genre) s.dp(10) else 0, if (wide) s.dp(topInset + 60) else 0, if (model.kind == DetailKind.genre) s.dp(10) else 0, s.dp(bottomInset))
         toolbar.requestLayout()
     }
     private fun updateAppearance() {
         root.setBackgroundColor(s.background)
         val isArtist = model.kind == DetailKind.artist
-        portrait.visibility = if (isArtist) VISIBLE else GONE
+        portrait.visibility = if (isArtist && !wide) VISIBLE else GONE
         portraitFade.visibility = portrait.visibility
         portrait.bind(model.artwork)
         portraitFade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, 0x26000000, s.alpha(s.background, 230), s.background))
@@ -112,6 +118,8 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
     }
     private fun updateScroll() {
         val y = scrollOffset / resources.displayMetrics.density
+        // The pane already names the page; the bar stays clear over the split.
+        if (wide) { barFill.alpha = 0f; barTitle.alpha = 0f; return }
         val threshold = when (model.kind) { DetailKind.artist -> heroHeight * .5f; DetailKind.genre -> 120f; else -> 220f }
         barFill.alpha = ((y - threshold * .5f) / (threshold * .5f)).coerceIn(0f, 1f)
         barTitle.alpha = ((y - threshold * .7f) / (threshold * .3f)).coerceIn(0f, 1f)
@@ -137,6 +145,19 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
         addView(label(kicker.uppercase(), 11f, 600, s.primary).apply { letterSpacing = .1f })
         addView(label(title, 20f, 700, lines = 2), LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(6) })
     }
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); if (w != oldw) updateWide(w) }
+    private fun updateWide(widthPx: Int) {
+        val widthDp = widthPx / resources.displayMetrics.density
+        val next = widthDp >= 600f && model.kind != DetailKind.genre
+        val nextPane = if (next) (widthDp * .4f).coerceIn(300f, 420f).toInt() else 0
+        if (next == wide && nextPane == paneWidth) return
+        wide = next; paneWidth = nextPane
+        (pane.layoutParams as FrameLayout.LayoutParams).width = s.dp(paneWidth)
+        (list.layoutParams as FrameLayout.LayoutParams).leftMargin = s.dp(paneWidth)
+        pane.requestLayout(); list.requestLayout()
+        // Rows read [wide] while binding, so re-render after the switch has settled.
+        post { updateAppearance(); render() }
+    }
     private data class Row(val key: String, val type: Int, val data: Any? = null)
     private data class TrackRow(val track: DetailTrack, val index: Int, val first: Boolean, val last: Boolean)
     private fun render() {
@@ -145,12 +166,12 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
             "loading" -> rows.add(Row("loading", 0))
             "error" -> rows.add(Row("error", 1, model.error))
             else -> {
-                rows.add(Row("hero", 2, model.copy(tracks = emptyList(), grid = emptyList(), sections = emptyList())))
+                if (!wide) rows.add(Row("hero", 2, model.copy(tracks = emptyList(), grid = emptyList(), sections = emptyList())))
                 if (model.kind == DetailKind.genre) {
                     state.grid(model).forEachIndexed { index, link -> rows.add(Row("grid:${link.kind}:${link.id}", 7, index to link)) }
                     if (state.visibleCount < model.grid.size) rows.add(Row("more", 8, state.visibleCount to model.grid.size))
                 } else {
-                    rows.add(Row("actions", 3, Triple(model.preparing, model.downloadingAll, model.tracks.isEmpty())))
+                    if (!wide) rows.add(Row("actions", 3, Triple(model.preparing, model.downloadingAll, model.tracks.isEmpty())))
                     if (model.kind == DetailKind.artist && model.tracks.isNotEmpty()) rows.add(Row("tracksTitle", 4, "Popular" to "Lo más sonado"))
                     if (model.kind == DetailKind.playlist) rows.add(Row("tracksTitle", 4, "Canciones" to "En esta lista"))
                     val tracks = state.tracks(model)
@@ -164,15 +185,24 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
             }
         }
         adapter.submitList(rows)
+        val content = wide && state.phase(model) !in listOf("loading", "error")
+        pane.visibility = if (content) VISIBLE else GONE
+        (list.layoutParams as FrameLayout.LayoutParams).leftMargin = if (content) s.dp(paneWidth) else 0
+        pane.removeAllViews(); if (content) pane.addView(widePane())
     }
-    private fun hero(): View {
+    private fun widePane(): View = column().apply {
         val artist = model.kind == DetailKind.artist
-        val genre = model.kind == DetailKind.genre
-        val wrap = column().apply { clipChildren = false; clipToPadding = false }
-        wrap.setPadding(s.dp(if (genre) 6 else 20), s.dp(if (artist) (heroHeight - 150).coerceAtLeast(topInset + 64) else topInset + 64), s.dp(if (genre) 6 else 20), s.dp(if (genre) 24 else 22))
-        val copy = column()
+        setPadding(s.dp(28), s.dp(topInset + 64), s.dp(22), s.dp(bottomInset + 16))
+        val size = paneWidth - 50
+        // Artists get a round portrait, records the square sleeve, both at pane width.
+        addView(TidalArtwork(s, if (artist) size / 2 else 28).apply { bind(model.artwork); elevation = s.dp(18).toFloat() },
+            LinearLayout.LayoutParams(s.dp(size), s.dp(size)))
+        addView(heroCopy(artist, false, onImage = false), LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(24) })
+        addView(actions().apply { setPadding(0, s.dp(22), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
+    }
+    private fun heroCopy(artist: Boolean, genre: Boolean, onImage: Boolean) = column().also { copy ->
         copy.addView(label(model.kicker, 11f, 600, s.primary).apply { letterSpacing = .12f })
-        copy.addView(label(model.title, if (artist || genre) 40f else 24f, 700, if (artist) Color.WHITE else s.ink, if (artist) 2 else 3), LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(6) })
+        copy.addView(label(model.title, if (artist || genre) 40f else 24f, 700, if (onImage) Color.WHITE else s.ink, if (artist) 2 else 3), LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(6) })
         if (model.subtitle.isNotEmpty()) copy.addView(label(model.subtitle, 14f, 500, s.subtle, 2).apply {
             setPadding(0, s.dp(6), 0, s.dp(6))
             if (model.artistLink != null) { minimumHeight = s.dp(48); gravity = Gravity.CENTER_VERTICAL; foreground = s.ripple(); setOnClickListener { model.artistLink?.let(::navigate) }; isFocusable = true }
@@ -181,11 +211,18 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
         if (model.meta.isNotEmpty() && !artist) copy.addView(label(model.meta, if (artist) 14f else 13f, 500, if (artist) 0xD1FFFFFF.toInt() else s.subtle, 3), LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(6) })
         if (model.quality.isNotEmpty() || model.explicit || artist) copy.addView(line().apply {
             setPadding(0, s.dp(8), 0, 0)
-            for (value in listOf(model.quality, if (model.explicit) "E" else "").filter { it.isNotEmpty() }) addView(label(value, 11f, 800, if (artist) Color.WHITE else s.ink).apply {
+            for (value in listOf(model.quality, if (model.explicit) "E" else "").filter { it.isNotEmpty() }) addView(label(value, 11f, 800, if (onImage) Color.WHITE else s.ink).apply {
                 setPadding(s.dp(9), s.dp(3), s.dp(9), s.dp(3)); background = s.shape(s.alpha(s.primary, 38), 8, s.alpha(s.primary, 85))
             }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = s.dp(8) })
-            if (artist && model.meta.isNotEmpty()) addView(label(model.meta, 14f, 500, 0xD1FFFFFF.toInt(), 3), LinearLayout.LayoutParams(0, -2, 1f))
+            if (artist && model.meta.isNotEmpty()) addView(label(model.meta, 14f, 500, if (onImage) 0xD1FFFFFF.toInt() else s.subtle, 3), LinearLayout.LayoutParams(0, -2, 1f))
         })
+    }
+    private fun hero(): View {
+        val artist = model.kind == DetailKind.artist
+        val genre = model.kind == DetailKind.genre
+        val wrap = column().apply { clipChildren = false; clipToPadding = false }
+        wrap.setPadding(s.dp(if (genre) 6 else 20), s.dp(if (artist) (heroHeight - 150).coerceAtLeast(topInset + 64) else topInset + 64), s.dp(if (genre) 6 else 20), s.dp(if (genre) 24 else 22))
+        val copy = heroCopy(artist, genre, onImage = artist)
         if (artist || genre) wrap.addView(copy) else wrap.addView(LinearLayout(ui).apply {
             gravity = Gravity.BOTTOM; clipChildren = false; clipToPadding = false
             // Preserve 148 dp covers on phones, shrink only in unusually narrow multiwindow layouts.

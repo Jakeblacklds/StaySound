@@ -63,6 +63,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     }
     private var spectrumAnchor = Triple(-1f, -1f, -1f)
     private var wide = false
+    private var reportedWords = false
     private var screenW = 400f
     private var screenH = 840f
     private var topInset = 24f
@@ -247,6 +248,13 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         if (!value) { closeQueue(true); closeLyrics(true); closeOptions(true) }
         updateEffects(); updateClock()
     }
+    /** Folding or unfolding moves the words between their own screen and the right half. */
+    private fun dock() {
+        if (wide && lyricsOpen) { lyricsOpen = false; lyricsMotion.snap(0f) }
+        lyrics.setDocked(wide); preview.visibility = if (wide) GONE else VISIBLE
+        lyrics.elevation = if (wide) 0f else dp(20f)
+        updateEffects()
+    }
     private fun closePlayer() { setExpanded(false); action("close") }
     private fun openQueue() { queueOpen = true; queue.visibility = VISIBLE; if (lite) queueMotion.timing(1f, 180) else queueMotion.spring(1f, 22f, 200f, 0.6f); updateEffects() }
     private fun closeQueue(immediate: Boolean = false) {
@@ -255,14 +263,16 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         updateEffects()
     }
     private fun openLyrics() {
+        // Unfolded, the words are already docked; the button brings them back from the queue.
+        if (wide) { closeQueue(); return }
         lyricsOpen = true; lyrics.visibility = VISIBLE; lyrics.keepScreenOn = true
-        lyricsMotion.spring(1f, 18f, 120f, 1f); action("lyricsState", mapOf("visible" to true)); updateEffects()
+        lyricsMotion.spring(1f, 18f, 120f, 1f); updateEffects()
     }
     private fun closeLyrics(immediate: Boolean = false) {
         if (!lyricsOpen && lyricsMotion.value == 0f) return
         lyricsOpen = false; lyrics.keepScreenOn = false
         if (immediate) lyricsMotion.snap(0f) else lyricsMotion.curve(0f, if (lite) 160 else 200, FullPlayerMotion.accelerated)
-        action("lyricsState", mapOf("visible" to false)); updateEffects()
+        updateEffects()
     }
     private fun openOptions() {
         optionsOpen = true; options.visibility = VISIBLE; options.setLyricsOpen(lyricsOpen)
@@ -294,7 +304,11 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         spectrum.setParticleIntensity(if (model.optString("spectrumTheme") == "aurora") 0.42f else 0.62f)
         lens.setEnabled(enabled && model.optString("spectrumTheme") == "refractionVeil")
         lens.setPlaying(playing)
-        lyrics.setActive(isAttachedToWindow && windowVisibility == VISIBLE && expanded && lyricsOpen)
+        lyrics.setActive(isAttachedToWindow && windowVisibility == VISIBLE && expanded && (lyricsOpen || (wide && !queueOpen)))
+        // One loud layer at a time: beside the words the disc's halo runs quieter.
+        spectrum.setIntensity(if (wide) 0.6f else 1f)
+        val wordsVisible = expanded && (lyricsOpen || (wide && !queueOpen))
+        if (wordsVisible != reportedWords) { reportedWords = wordsVisible; action("lyricsState", mapOf("visible" to wordsVisible)) }
     }
     private fun frame(view: View, x: Float, y: Float, w: Float, h: Float) {
         val wi = dp(w.coerceAtLeast(0f)).toInt(); val hi = dp(h.coerceAtLeast(0f)).toInt()
@@ -306,7 +320,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     private fun renderTransition() {
         if (width == 0 || height == 0) return
         val w = width / resources.displayMetrics.density; val h = height / resources.displayMetrics.density
-        listOfNotNull(base, backdrop, mesh, spectrum, scrim, sheen, content, lyrics, options).forEach { frame(it, 0f, 0f, w, h) }
+        listOfNotNull(base, backdrop, mesh, spectrum, scrim, sheen, content, options).forEach { frame(it, 0f, 0f, w, h) }
         val tint = ColorUtils.blendARGB(c("surface"), c("background"), FullPlayerMotion.range(p, 0f, 0.12f))
         base.setBackgroundColor(tint)
         sheen.alpha = 1f - FullPlayerMotion.range(p, 0f, 0.18f)
@@ -321,7 +335,11 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         scrim.alpha = if (p < 0.9f) FullPlayerMotion.range(p, 0.64f, 0.9f) * scrimMid else FullPlayerMotion.mix(scrimMid, scrimEnd, FullPlayerMotion.range(p, 0.9f, 1f))
         val wasWide = wide
         wide = FullPlayerMotion.wide(screenW, screenH)
-        val columns = if (wide) FullPlayerMotion.wideLayout(screenW, screenH, topInset, bottomInset) else null
+        if (wasWide != wide) dock()
+        val lowerW = if (wide) FullPlayerMotion.wideLayout(screenW, screenH, topInset, bottomInset, 0f).controlsW else (w - 68).coerceAtLeast(0f)
+        lower.measure(MeasureSpec.makeMeasureSpec(dp(lowerW).toInt(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val lowerH = lower.measuredHeight / resources.displayMetrics.density
+        val columns = if (wide) FullPlayerMotion.wideLayout(screenW, screenH, topInset, bottomInset, lowerH) else null
         val size = columns?.art ?: FullPlayerMotion.artworkSize(screenW, screenH, topInset, bottomInset)
         val artTop = columns?.artY ?: FullPlayerMotion.artworkTop(topInset)
         val artLeft = columns?.artX ?: (screenW - size) / 2f
@@ -340,19 +358,18 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
             spectrum.setFocusY(((artTop + size * .5f) / screenH).coerceIn(.24f,.78f)); spectrum.setArtworkSize(size)
         }
         frame(header, 34f, FullPlayerMotion.headerAnchor(topInset) - 10, (w - 68).coerceAtLeast(0f), 58f)
-        val lowerW = columns?.controlsW ?: (w - 68).coerceAtLeast(0f)
-        lower.measure(MeasureSpec.makeMeasureSpec(dp(lowerW).toInt(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
-        val lowerH = lower.measuredHeight / resources.displayMetrics.density
-        val floor = h - maxOf(bottomInset + 8, 26f) - lowerH
-        // Wide: the controls centre on the disc beside them; narrow: they rest on the gesture inset.
-        val lowerTop = if (columns == null) floor else minOf(floor, (artTop + size / 2f - lowerH / 2f).coerceAtLeast(columns.top))
+        // Wide: the controls sit under the disc as one block; narrow: they rest on the gesture inset.
+        val lowerTop = minOf(h - maxOf(bottomInset + 8, 26f) - lowerH, columns?.controlsY ?: Float.MAX_VALUE)
         frame(lower, columns?.controlsX ?: 34f, lowerTop, lowerW, lowerH)
         frame(mini, 0f, 0f, w, collapsedH); mini.setExpansion(p)
         mini.visibility = if (blocked || p >= 0.38f) INVISIBLE else VISIBLE
         mini.isEnabled = !expanded
-        if (columns == null) frame(queue, 0f, 56f, w, h - 56)
-        else frame(queue, columns.controlsX - 20f, columns.top - 16f, (w - columns.controlsX + 4f).coerceAtMost(columns.controlsW + 40f), h - columns.top + 16f)
-        if (wasWide != wide) updateEffects()
+        if (columns == null) { frame(queue, 0f, 56f, w, h - 56); frame(lyrics, 0f, 0f, w, h) }
+        else {
+            // The queue swaps in for the words, in the same half.
+            frame(lyrics, columns.stageX, columns.stageY, columns.stageW, columns.stageH)
+            frame(queue, columns.stageX + 8f, columns.stageY, columns.stageW - 8f, h - columns.stageY)
+        }
         lyrics.setInsets(topInset, bottomInset); options.bottomInset = bottomInset
         invalidateOutline(); updateLayers()
     }
@@ -360,13 +377,19 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         content.alpha = FullPlayerMotion.range(p, 0.75f, 1f) * (1f - lyricsMotion.value).coerceIn(0f, 1f)
         content.translationY = dp(24f) * (1 - FullPlayerMotion.range(p, 0.75f, 1f))
         content.visibility = if (p <= 0.75f || lyricsOpen) INVISIBLE else VISIBLE
-        artwork.visibility = if (lyricsOpen || (queueOpen && !wide)) INVISIBLE else VISIBLE
-        lower.alpha = if (wide) 1f - queueMotion.value.coerceIn(0f, 1f) else 1f
+        artwork.visibility = if (!wide && (lyricsOpen || queueOpen)) INVISIBLE else VISIBLE
         queue.alpha = FullPlayerMotion.range(queueMotion.value, 0f, 0.4f); queue.translationY = dp(30f) * (1 - queueMotion.value)
         queue.visibility = if (queueOpen || queueMotion.value > 0.001f) VISIBLE else GONE
-        lyrics.alpha = lyricsMotion.value.coerceIn(0f, 1f); lyrics.translationY = dp(32f) * (1 - lyricsMotion.value)
-        lyrics.scaleX = 0.94f + lyricsMotion.value * 0.06f; lyrics.scaleY = lyrics.scaleX
-        lyrics.visibility = if (lyricsOpen || lyricsMotion.value > 0.001f) VISIBLE else GONE
+        if (wide) {
+            // Docked words arrive with the rest of the scene and step aside for the queue.
+            val shown = FullPlayerMotion.range(p, 0.75f, 1f) * (1f - FullPlayerMotion.range(queueMotion.value, 0f, 0.6f))
+            lyrics.alpha = shown; lyrics.translationY = dp(24f) * (1 - FullPlayerMotion.range(p, 0.75f, 1f)); lyrics.scaleX = 1f; lyrics.scaleY = 1f
+            lyrics.visibility = if (shown > 0.001f) VISIBLE else INVISIBLE
+        } else {
+            lyrics.alpha = lyricsMotion.value.coerceIn(0f, 1f); lyrics.translationY = dp(32f) * (1 - lyricsMotion.value)
+            lyrics.scaleX = 0.94f + lyricsMotion.value * 0.06f; lyrics.scaleY = lyrics.scaleX
+            lyrics.visibility = if (lyricsOpen || lyricsMotion.value > 0.001f) VISIBLE else GONE
+        }
         options.visibility = if (optionsOpen || optionsMotion.value > 0.001f) VISIBLE else GONE
         options.setProgress(optionsMotion.value)
     }
@@ -374,7 +397,9 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         if (optionsOpen || lyricsOpen || queueOpen || blocked) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                touchDownX = event.rawX; touchDownY = event.rawY; gestureStart = p; dragging = false; rejectingGesture = false
+                touchDownX = event.rawX; touchDownY = event.rawY; gestureStart = p; dragging = false
+                // Unfolded, vertical drags on the words scroll them instead of dismissing the player.
+                rejectingGesture = wide && expanded && event.x > width / 2f
                 velocity?.recycle(); velocity = VelocityTracker.obtain(); velocity?.addMovement(event)
             }
             MotionEvent.ACTION_MOVE -> {

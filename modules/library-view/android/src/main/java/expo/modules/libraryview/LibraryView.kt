@@ -332,12 +332,14 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
         resetScroll = true
         // Clear before changing the span count so song holders never render as grid cards.
         rows.submitList(null)
-        layout.spanCount = if (tab == "songs") 1 else gridColumns(width)
+        layout.spanCount = if (tab == "songs") songColumns(width) else gridColumns(width)
         setBottomInset(list.paddingBottom / resources.displayMetrics.density.toDouble())
         updateChrome()
         scheduleFilter()
         if (tab == "artists") emit("artistsVisible")
     }
+    /** Unfolded, songs read as two columns of rows instead of one line stretched across the screen. */
+    private fun songColumns(pixels: Int) = if (pixels / resources.displayMetrics.density >= 600f) 2 else 1
     private fun gridColumns(pixels: Int): Int {
         val widthDp = pixels / resources.displayMetrics.density
         val minimumCardWidth = 156f * resources.configuration.fontScale.coerceAtLeast(1f)
@@ -345,7 +347,7 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
     }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        if (tab != "songs") layout.spanCount = gridColumns(w)
+        layout.spanCount = if (tab == "songs") songColumns(w) else gridColumns(w)
     }
     private fun toggleSearch() {
         searchOpen = !searchOpen

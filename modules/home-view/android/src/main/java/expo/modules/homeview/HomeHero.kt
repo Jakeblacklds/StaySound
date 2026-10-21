@@ -36,7 +36,11 @@ internal class HomeHero(
     private var username = ""
     private var introduced = false
     private val fontScale get() = resources.configuration.fontScale
-    private val pageHeight get() = style.dp(354 + ((fontScale - 1f).coerceAtLeast(0f) * 250).toInt())
+    private val roomy get() = pageWidth / resources.displayMetrics.density >= 600f
+    private val pageHeight get() = style.dp((if (roomy) 392 else 354) + ((fontScale - 1f).coerceAtLeast(0f) * 250).toInt())
+    // Unfolded, each pick is a centred card with its neighbours peeking in, instead of one wall-to-wall banner.
+    private val cardWidth get() = if (roomy) (pageWidth * .64f).toInt() else pageWidth
+    private val peek get() = pageWidth - cardWidth
     private val headerHeight get() = style.dp(110 + ((fontScale - 1f).coerceAtLeast(0f) * 60).toInt())
 
     init {
@@ -46,7 +50,7 @@ internal class HomeHero(
         pager.isHorizontalScrollBarEnabled = false
         pager.overScrollMode = OVER_SCROLL_NEVER
         pager.isNestedScrollingEnabled = false
-        PagerSnapHelper().attachToRecyclerView(pager)
+        StartSnap().attachToRecyclerView(pager)
         pager.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) = updateProgress()
             override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
@@ -103,12 +107,18 @@ internal class HomeHero(
         if (w > 0 && w != pageWidth) {
             val selected = manager.findFirstVisibleItemPosition().coerceAtLeast(0)
             pageWidth = w
+            pager.setPadding(0, 0, peek, 0); pager.clipToPadding = false
+            // The card height follows the width class, so the row itself grows with it.
+            post {
+                pager.layoutParams = (pager.layoutParams as LayoutParams).apply { height = pageHeight }
+                if (pages.itemCount > 0) layoutParams = layoutParams?.apply { height = headerHeight + pageHeight + style.dp(28) }
+            }
             pages.notifyItemRangeChanged(0, pages.itemCount)
             manager.scrollToPositionWithOffset(selected, 0)
         }
     }
     private fun updateProgress() {
-        val width = pageWidth.takeIf { it > 0 } ?: return
+        val width = cardWidth.takeIf { it > 0 } ?: return
         val first = manager.findFirstVisibleItemPosition()
         val firstView = manager.findViewByPosition(first) ?: return
         val progress = first - firstView.left.toFloat() / width
@@ -192,10 +202,10 @@ internal class HomeHero(
         }
         fun bind(item: HomeItem) {
             bound = item
-            val width = pageWidth.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+            val width = cardWidth.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
             val widthDp = width / resources.displayMetrics.density
             root.layoutParams = RecyclerView.LayoutParams(width, -1)
-            val size = style.dp((widthDp * .72f).coerceIn(230f, 340f))
+            val size = style.dp((widthDp * .72f).coerceIn(230f, if (roomy) 380f else 340f))
             art.layoutParams = LayoutParams(size, size, Gravity.TOP or Gravity.RIGHT).apply {
                 rightMargin = -style.dp(54); topMargin = -style.dp(42)
             }
@@ -255,4 +265,13 @@ internal class HomeHero(
         }
         private fun dotWidth(index: Int) = style.dp(8f + 16f * (1 - abs(position - index)).coerceIn(0f, 1f)).toFloat()
     }
+}
+
+/** One pick per fling like PagerSnapHelper, but resting on the start edge so the next card peeks in. */
+private class StartSnap : PagerSnapHelper() {
+    override fun calculateDistanceToFinalSnap(layoutManager: RecyclerView.LayoutManager, targetView: android.view.View) =
+        intArrayOf(targetView.left - layoutManager.paddingLeft, 0)
+    override fun findSnapView(layoutManager: RecyclerView.LayoutManager): android.view.View? =
+        (0 until layoutManager.childCount).mapNotNull { layoutManager.getChildAt(it) }
+            .minByOrNull { abs(it.left - layoutManager.paddingLeft) }
 }

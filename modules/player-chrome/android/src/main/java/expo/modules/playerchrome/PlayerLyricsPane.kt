@@ -53,7 +53,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     private var lastMotion = ""
     private val choiceSheet = LyricsChoiceSheet(context) { send("lyricsChoice", mapOf("id" to it)) }
     private var controlsExpanded = false
-    private var spectrumArt = ART_SIZE
+    private var docked = false
     private val toolbarMotion = ChromeMotion(0f) { updateToolbar() }
     private val trackFade = ChromeMotion(1f) { lyricStage.alpha = it; lyricStage.translationY = dp(24f) * (1f - it); lyricStage.scaleX = 0.96f + it * 0.04f; lyricStage.scaleY = lyricStage.scaleX }
     init {
@@ -83,7 +83,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     fun setPalette(value: Map<String, String>) {
         palette = value
         val text = c("lyricsText"); val accent = c("lyricsAccent", "accent"); val surface = c("lyricsSurface", "background"); val secondary = c("lyricsSecondary")
-        setBackgroundColor(surface); backdrop.setBackgroundColor(surface); backdrop.colors(c("accent"),c("secondary"))
+        setBackgroundColor(if (docked) Color.TRANSPARENT else surface); backdrop.setBackgroundColor(surface); backdrop.colors(c("accent"),c("secondary"))
         title.setTextColor(text); artist.setTextColor(secondary); quality.setTextColor(secondary)
         quality.background = roundSurface(alphaColor(secondary, 0.08f), dp(6f)).apply { setStroke(px(1), alphaColor(secondary, 0.28f)) }
         art.colors(accent, text);art.lyricsStyle(surface); more.colors(text); more.background = roundSurface(c("lyricsChrome", "background"), dp(24f))
@@ -122,8 +122,10 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     fun setActive(value: Boolean) { if(active==value) return; active = value; karaoke.setRenderingActive(value); keepScreenOn = value; updateState(); if (!value) choiceSheet.dismiss() }
     private fun updateState() {
         karaoke.setIsPlaying(active && playing); karaoke.setEnableSpectralParticles(active && playing)
-        spectrum.setSpectrumEnabled(active && model.optBoolean("effects")); spectrum.setSpectrumPlaying(active && playing)
-        lens.setEnabled(active && model.optBoolean("effects") && model.optString("spectrumTheme") == "refractionVeil"); lens.setPlaying(active && playing)
+        // Docked, the full player's own halo is the backdrop; this one stays off.
+        val effects = active && !docked && model.optBoolean("effects")
+        spectrum.setSpectrumEnabled(effects); spectrum.setSpectrumPlaying(active && playing)
+        lens.setEnabled(effects && model.optString("spectrumTheme") == "refractionVeil"); lens.setPlaying(active && playing)
         val loadingNow = state.optBoolean("loading") && !state.optBoolean("hasLyrics")
         loading.visibility = if (loadingNow) VISIBLE else GONE
         loading.setActive(active && loadingNow)
@@ -212,9 +214,8 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         listOf(backdrop, spectrum, scrim, fallback).forEach { frame(it, 0f, 0f, w, h) }
         frame(topFade, 0f, 0f, w, 252f); frame(bottomFade, 0f, h - 300, w, 300f)
         val top = maxOf(topInset + 12, 34f)
+        if (docked) { layoutDocked(w, h); return }
         val bottom = maxOf(bottomInset + 14, 22f)
-        if (FullPlayerMotion.wide(w, h)) { layoutWide(w, h, top, bottom); return }
-        anchorSpectrum(ART_SIZE)
         if (w > 0f && h > 0f) { spectrum.setFocusX((EDGE + ART_SIZE / 2) / w); spectrum.setFocusY((top + 84 + ART_SIZE / 2) / h) }
         frame(grabber, (w - 46) / 2, top + 22, 46f, 5f); frame(more, w - 70, top, 48f, 48f)
         // The words start under the header, so a line leaving the top never crosses the artist.
@@ -233,38 +234,26 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         loading.setContentInsets(24f, maxOf(20f, bottom - 4f))
         frame(loading, 0f, stageTop, w, stageHeight)
     }
-    /** Unfolded: the disc, its credits and the transport hold the left column; the words get the rest. */
-    private fun layoutWide(w: Float, h: Float, top: Float, bottom: Float) {
-        val column = (w * 0.4f).coerceIn(300f, 420f)
-        val inner = column - EDGE - 12f
-        val size = minOf(inner, h - top - bottom - 330f, 360f).coerceAtLeast(ART_SIZE)
-        // Disc, credits (104), progress (46) and transport (82) read as one block centred in the column.
-        val block = size + 16 + 104 + 8 + 46 + 82
-        val blockTop = (top + 56 + (h - top - 56 - bottom - block) / 2f).coerceAtLeast(top + 56)
-        val artX = EDGE + (inner - size) / 2f
-        anchorSpectrum(size)
-        if (w > 0f && h > 0f) { spectrum.setFocusX((artX + size / 2) / w); spectrum.setFocusY((blockTop + size / 2) / h) }
-        frame(grabber, (w - 46) / 2, top + 22, 46f, 5f); frame(more, w - 70, top, 48f, 48f)
-        frame(art, artX, blockTop, size, size)
-        val metaTop = blockTop + size + 16
-        frame(metadata, EDGE, metaTop, inner, 104f)
-        val progressTop = metaTop + 104 + 8
-        frame(progress, EDGE, progressTop, inner, 46f)
-        frame(caption, EDGE + 44, progressTop + 31, inner - 88, 16f)
-        frame(transport, EDGE, progressTop + 46, inner, 82f)
-        val stageTop = top + 56
-        val stageHeight = h - bottom - stageTop
-        frame(lyricStage, column, stageTop, w - column, stageHeight)
-        toolbar.measure(MeasureSpec.makeMeasureSpec(dp(240f).toInt(), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(h - top - 180).toInt().coerceAtLeast(0), MeasureSpec.AT_MOST))
+    /** Docked in the unfolded player's right half: the words, their tools and their states, nothing else. */
+    private fun layoutDocked(w: Float, h: Float) {
+        val bottom = 30f
+        frame(fallback, 0f, 0f, w, h)
+        frame(lyricStage, 0f, 0f, w, h - bottom)
+        frame(caption, EDGE, h - 22f, w - 2 * EDGE, 16f)
+        toolbar.measure(MeasureSpec.makeMeasureSpec(dp(240f).toInt(), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(h - 40).toInt().coerceAtLeast(0), MeasureSpec.AT_MOST))
         val tw = toolbar.measuredWidth / resources.displayMetrics.density; val th = toolbar.measuredHeight / resources.displayMetrics.density
-        frame(toolbar, w - 14 - tw, h - bottom - th, tw, th)
-        loading.setContentInsets(24f, maxOf(20f, bottom - 4f))
-        frame(loading, column, stageTop, w - column, stageHeight)
+        frame(toolbar, w - 6 - tw, h - bottom - th, tw, th)
+        loading.setContentInsets(EDGE, 20f)
+        frame(loading, 0f, 0f, w, h - bottom)
     }
-    /** The halo follows the disc; it stays compact so the words remain the one loud layer. */
-    private fun anchorSpectrum(size: Float) {
-        if (spectrumArt == size) return
-        spectrumArt = size; spectrum.setArtworkSize(size)
+    /** Unfolded, the full player hosts the words beside its own disc, backdrop and transport. */
+    fun setDocked(value: Boolean) {
+        if (docked == value) return
+        docked = value
+        listOf(backdrop, spectrum, scrim, topFade, bottomFade, art, grabber, more, metadata, progress, transport)
+            .forEach { it.visibility = if (value) GONE else VISIBLE }
+        setBackgroundColor(if (value) Color.TRANSPARENT else c("lyricsSurface", "background"))
+        updateState(); requestLayout()
     }
     private fun openChoices() {
         val choices = state.optJSONArray("choices") ?: return

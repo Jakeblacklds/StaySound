@@ -21,6 +21,8 @@ internal class HomeRail(
     private val rail = RecyclerView(context)
     private val manager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
     private val cards = Cards()
+    // Unfolded, covers grow a size so a rail shows more music without turning into thumbnails.
+    private val cardSize = ((if (album) 152 else 104) * if (resources.configuration.screenWidthDp >= 600) 1.2f else 1f).toInt()
     var key = ""
         private set
     init {
@@ -47,7 +49,7 @@ internal class HomeRail(
         rail.setPadding(style.dp(24), style.dp(2), style.dp(8), 0)
         // Enough space for the full sp-scaled captions, including two-line album names.
         val captionHeight = (76 * resources.configuration.fontScale).toInt()
-        addView(rail, LayoutParams(-1, style.dp((if (album) 164 else 116) + captionHeight)))
+        addView(rail, LayoutParams(-1, style.dp(cardSize + 12 + captionHeight)))
     }
     fun bind(row: HomeRow, saved: Parcelable?) {
         val changed = key != row.key
@@ -85,11 +87,11 @@ internal class HomeRail(
         init {
             root.orientation = VERTICAL
             root.gravity = if (album) Gravity.START else Gravity.CENTER_HORIZONTAL
-            root.layoutParams = RecyclerView.LayoutParams(style.dp(if (album) 152 else 104), -1).apply {
+            root.layoutParams = RecyclerView.LayoutParams(style.dp(cardSize), -1).apply {
                 marginEnd = style.dp(16)
             }
             root.setPadding(0, 0, 0, style.dp(8))
-            val size = style.dp(if (album) 152 else 104)
+            val size = style.dp(cardSize)
             root.addView(art, LayoutParams(size, size).apply { bottomMargin = style.dp(12) })
             name.maxLines = 2
             artist.maxLines = 1
@@ -106,7 +108,7 @@ internal class HomeRail(
         }
         fun bind(item: HomeItem) {
             bound = item; name.text = item.title; artist.text = item.artist
-            art.bind(item, style.dp(if (album) 152 else 104))
+            art.bind(item, style.dp(cardSize))
             paint()
         }
         fun paint() {

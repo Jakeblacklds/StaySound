@@ -5,13 +5,29 @@ export const TAB_BAR_HEIGHT = 70;
 export const ANDROID_DOCK_INSET = 20;
 export const ANDROID_MINI_RADIUS = 24;
 export const ANDROID_MINI_OFFSET = 4;
-// Unfolded/tablet windows keep the dock at phone width, centred, instead of spanning the screen.
+// Unfolded (the Fold's inner screen) and tablets: tabs move to a rail on the left edge and the
+// mini player floats at phone width, centred in the content beside it.
+export const ANDROID_RAIL_WIDTH = 84;
+export const ANDROID_RAIL_INSET = 12;
 export const ANDROID_DOCK_MAX_WIDTH = 560;
-export function androidDockSides(width: number, insets: { left: number; right: number }) {
-    const left = Math.max(ANDROID_DOCK_INSET, insets.left + 8);
+type SideInsets = { left: number; right: number };
+export function usesAndroidRail(width: number) {
+    return width >= 600;
+}
+/** Where screen content starts: right of the rail, or the window edge when the dock is at the bottom. */
+export function androidContentLeft(width: number, insets: SideInsets) {
+    return usesAndroidRail(width) ? insets.left + ANDROID_RAIL_INSET + ANDROID_RAIL_WIDTH : 0;
+}
+export function androidDockSides(width: number, insets: SideInsets) {
+    const rail = androidContentLeft(width, insets);
+    const left = Math.max(ANDROID_DOCK_INSET, insets.left + 8) + rail;
     const right = Math.max(ANDROID_DOCK_INSET, insets.right + 8);
     const spare = Math.max(0, width - left - right - ANDROID_DOCK_MAX_WIDTH) / 2;
     return { left: left + spare, right: right + spare };
+}
+/** The collapsed mini player's bottom edge: above the dock, or just above the gesture bar beside a rail. */
+export function androidMiniBottom(width: number, bottomInset: number) {
+    return usesAndroidRail(width) ? bottomInset + 16 : TAB_BAR_HEIGHT + bottomInset + ANDROID_MINI_OFFSET;
 }
 export const TAB_BAR_FLOAT_OFFSET = 12;
 export const MINI_GAP_FROM_TAB = 6;
