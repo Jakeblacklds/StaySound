@@ -62,8 +62,9 @@ let nativeApi: NativeLibraryIndexerApi | null = null;
 const directoryEntriesCache = new Map<string, Promise<DirectoryEntryRef[]>>();
 const metadataSidecarCache = new Map<string, Promise<TidalMetadataSidecar | null>>();
 const tidalHydrationCache = new Map<string, Promise<TidalMetadataSidecar | null>>();
-// Local tracks Tidal had no cover for this session, so the next batch reaches tracks not tried yet.
+// Tracks Tidal had no match for this session, so the next batch reaches tracks not tried yet.
 const tidalArtworkMisses = new Set<string>();
+const tidalHydrationMisses = new Set<string>();
 let activeHydrationCount = 0;
 const pendingHydrationResolvers: Array<() => void> = [];
 const MAX_BACKGROUND_HYDRATION_BATCH = 48;
@@ -229,6 +230,11 @@ function isWeakTitleValue(title?: string, displayName?: string): boolean {
 function isWeakArtistValue(artist?: string): boolean {
     const normalizedArtist = normalizeValue(artist);
     return !normalizedArtist || UNKNOWN_ARTISTS.has(normalizedArtist);
+}
+
+// MediaStore hands every track with an album id this URI, whether or not the album has art behind it.
+function isMediaStoreAlbumArtUri(uri?: string): boolean {
+    return typeof uri === 'string' && uri.startsWith('content://media/external/audio/albumart');
 }
 
 function isLikelyTidalDownload(relativePath?: string): boolean {
@@ -462,7 +468,7 @@ async function hydrateMetadataFromTidal(title: string, artist: string, album: st
     if (!title || UNKNOWN_TITLES.has(normalizeValue(title))) return null;
     if (!artist || UNKNOWN_ARTISTS.has(normalizeValue(artist))) return null;
 
-    const cacheKey = `${normalizeMatchValue(artist)}|${normalizeMatchValue(title)}|${normalizeMatchValue(album)}`;
+    const cacheKey = hydrationCacheKey(title, artist, album);
     if (!tidalHydrationCache.has(cacheKey)) {
         tidalHydrationCache.set(cacheKey, withTidalHydrationSlot(async () => {
             console.log(`[NativeLibraryIndexer] hydrateMetadataFromTidal: searching for "${artist} - ${title}" (Tidal download path)`);
@@ -471,6 +477,7 @@ async function hydrateMetadataFromTidal(title: string, artist: string, album: st
             const match = findBestTidalMatch(results, title, artist, album);
             if (!match) {
                 console.log(`[NativeLibraryIndexer] hydrateMetadataFromTidal: NO match for "${artist} - ${title}"`);
+                tidalHydrationMisses.add(cacheKey);
                 return null;
             }
 
@@ -496,6 +503,10 @@ async function hydrateMetadataFromTidal(title: string, artist: string, album: st
     }
 
     return await tidalHydrationCache.get(cacheKey)!;
+}
+
+function hydrationCacheKey(title: string, artist: string, album?: string): string {
+    return `${normalizeMatchValue(artist)}|${normalizeMatchValue(title)}|${normalizeMatchValue(album)}`;
 }
 
 function artworkCacheKey(title: string, artist: string): string {
@@ -550,7 +561,9 @@ function shouldHydrateTrackFromApi(track: Pick<Track, 'title' | 'artist' | 'albu
             || isWeakArtistValue(track.artist)
             || !isKnownAlbumValue(track.album)
             || !track.artwork
-        );
+            || isMediaStoreAlbumArtUri(track.artwork)
+        )
+        && !tidalHydrationMisses.has(hydrationCacheKey(track.title, track.artist, track.album));
 }
 
 function mergeHydratedTrack(track: Track, apiMetadata: TidalMetadataSidecar | null): Track {
@@ -664,11 +677,12 @@ export async function scanMusicNative(folderPattern?: string): Promise<Track[]> 
 
 export async function hydrateDeferredTidalMetadata(
     tracks: Track[],
-    onBatchResolved: (updates: Track[]) => void
+    onBatchResolved: (updates: Track[]) => void,
+    options?: { maxCandidates?: number }
 ): Promise<void> {
     const candidates = tracks
         .filter(track => shouldHydrateTrackFromApi(track))
-        .slice(0, MAX_BACKGROUND_HYDRATION_BATCH);
+        .slice(0, options?.maxCandidates ?? MAX_BACKGROUND_HYDRATION_BATCH);
 
     console.log(`[NativeLibraryIndexer] hydrateDeferredTidalMetadata: ${candidates.length} StaySound tracks need hydration out of ${tracks.length} total`);
 
@@ -735,7 +749,7 @@ export async function hydrateArtworkForLocalTracks(
         // a much higher-quality cover image.
         const hasRealArtwork = typeof track.artwork === 'string'
             && track.artwork.length > 0
-            && !track.artwork.startsWith('content://media/external/audio/albumart');
+            && !isMediaStoreAlbumArtUri(track.artwork);
         return !hasRealArtwork;
     }).slice(0, maxCandidates);
 

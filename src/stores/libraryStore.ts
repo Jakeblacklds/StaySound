@@ -770,7 +770,7 @@ export const useLibraryStore = create<LibraryStore>()(
                                 catalogRevision: currentState.catalogRevision + 1,
                             };
                         });
-                    });
+                    }, { maxCandidates: staySoundCandidates.length });
                 }
 
                 await hydrateArtworkForLocalTracks(localCandidates, (updates) => {

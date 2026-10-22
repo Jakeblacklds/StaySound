@@ -43,6 +43,7 @@ export default function NativeSettingsScreen() {
     const [mirrors, setMirrors] = useState<string[]>(TIDAL_API_BASES);
     const [soulseekUser, setSoulseekUser] = useState('');
     const [busy, setBusy] = useState(false);
+    const [artworkStatus, setArtworkStatus] = useState('');
 
     useEffect(() => {
         let mounted = true;
@@ -67,7 +68,7 @@ export default function NativeSettingsScreen() {
         mirrors: mirrors.map(url => ({ url, label: TIDAL_MIRROR_NAMES[url] ?? url })),
         equalizerSummary: settings.equalizer.mode === 'system' ? 'Sistema' : settings.equalizer.enabled ? 'StaySound DSP' : 'Apagado',
         trackCount: tracks.length, missingMetadataCount: tracks.filter(isMissingMetadata).length,
-        busy: busy || library.isScanning,
+        busy: busy || library.isScanning, artworkStatus,
         lyricsSources: LYRICS_SOURCES.map(source => ({ id: source.id, label: source.label, enabled: settings.lyricsSources.includes(source.id) })),
         lyricsFonts: LYRICS_FONT_OPTIONS, lyricsFont: settings.lyricsFont,
         nearbyAvailable: isNearbyShareAvailable(), nearbyReceive: settings.nearbyReceive,
@@ -127,8 +128,20 @@ export default function NativeSettingsScreen() {
                 }
                 case 'hydrate': {
                     setBusy(true);
-                    try { const count = await library.hydrateMetadataFromTidalForLibrary(); notify(`TIDAL actualizó ${count} canciones`, 'success'); }
-                    finally { setBusy(false); }
+                    let pending = 0;
+                    let found = 0;
+                    const show = () => setArtworkStatus(pending ? `Buscando… ${found} de ${pending} encontradas` : 'Buscando portadas…');
+                    show();
+                    try {
+                        const count = await library.hydrateMetadataFromTidalForLibrary(message => {
+                            const candidates = message.match(/Candidatas sin portada: (\d+)/);
+                            if (candidates) pending = Number(candidates[1]);
+                            else if (/\bOK\b/.test(message)) found += 1;
+                            else return;
+                            show();
+                        });
+                        notify(count ? `Portadas nuevas en ${count} canciones` : 'No se encontraron portadas nuevas', count ? 'success' : 'info');
+                    } finally { setBusy(false); setArtworkStatus(''); }
                     break;
                 }
                 case 'update': {
