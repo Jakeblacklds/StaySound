@@ -704,7 +704,7 @@ export function FullPlayer({
               aria-label="Shuffle"
               title="Shuffle (S)"
             >
-              <ShuffleIcon size={18} />
+              <ShuffleIcon size={18} state={shuffleEnabled ? 1 : 0} />
             </button>
             <button className="fp-skip-btn" onClick={handlePrevious} aria-label="Anterior" title="Anterior (P)">
               <PreviousIcon size={23} />
@@ -727,7 +727,7 @@ export function FullPlayer({
               aria-label="Repeat"
               title="Repeat"
             >
-              {repeatMode === 'one' ? <RepeatOneIcon size={18} /> : <RepeatIcon size={18} />}
+              {repeatMode === 'one' ? <RepeatOneIcon size={18} /> : <RepeatIcon size={18} state={repeatMode === 'off' ? 0 : 1} />}
             </button>
           </div>
           <div className="fp-timeline">

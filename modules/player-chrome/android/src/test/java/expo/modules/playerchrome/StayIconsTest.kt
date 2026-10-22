@@ -36,6 +36,21 @@ class StayIconsTest {
         }
     }
 
+    /** Tabs and toggles hold a pose instead of playing a tap beat, and that pose must be visibly theirs. */
+    @Test fun stateIconsHoldADistinctPoseAndNeverPlayATapBeat() {
+        val held = StayIcons.KINDS.filter { StayIcons.holdsState(it) }
+        assertTrue(held.containsAll(listOf("tab-home", "tab-library", "tab-search", "tab-playlists", "heart", "shuffle", "repeat")))
+        held.forEach { kind ->
+            assertTrue("$kind plays a tap beat", kind !in StayIcons.ANIMATED)
+            // The whole drawn path, curves included: shuffle's lanes keep their ends and change their bends.
+            val off = SvgPen().also { StayIcons.draw(it, kind, 0f, 1f, 0f) }.body()
+            val on = SvgPen().also { StayIcons.draw(it, kind, 0f, 1f, 1f) }.body()
+            assertTrue("$kind looks the same on and off", off != on)
+        }
+        assertTrue("play/pause morphs, it doesn't beat", "play-pause" !in StayIcons.ANIMATED)
+        listOf("next", "previous", "queue", "download", "share", "more").forEach { assertTrue("$it should finish a beat per tap", it in StayIcons.ANIMATED) }
+    }
+
     @Test fun writesPreviewSheet() {
         val frames = listOf(-1f to 1f, 1f to 1f, 0f to .12f, 0f to .25f, 0f to .4f, 0f to .6f, 0f to 1f)
         val cell = 96; val pad = 8; val kinds = StayIcons.KINDS.toList()

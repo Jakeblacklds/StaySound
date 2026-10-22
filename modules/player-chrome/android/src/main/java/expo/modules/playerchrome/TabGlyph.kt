@@ -13,9 +13,9 @@ import kotlin.math.sin
 /**
  * One dock icon, drawn from the StaySound catalogue ([StayIcons] tab-home / tab-library /
  * tab-search / tab-playlists — the same marks the web's mobile nav uses).
- *  - [selection] 0..1 moves the ink from muted to accent (and washes the search lens);
- *  - [press] winds the icon back while held and swings past rest on the springy release;
- *  - [flourish] runs 0→1 once per tap and rests at 1.
+ *  - [selection] 0..1 is the icon's held pose (its StayIcons "state") and moves the ink from
+ *    muted to accent; the bar springs it in when the screen opens and home when it closes;
+ *  - [press] winds the icon back while held and swings past rest on the springy release.
  */
 internal class TabGlyph(context: Context, kind: String) : View(context) {
     private val icon = when (kind) { "home", "index" -> "tab-home"; "library" -> "tab-library"; "search", "tidal" -> "tab-search"; else -> "tab-playlists" }

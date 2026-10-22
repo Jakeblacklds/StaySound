@@ -5,7 +5,6 @@ import android.graphics.*
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
-import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -49,12 +48,9 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
             val tab = NativeTab(context, item["name"].orEmpty(), item["label"].orEmpty())
             tab.button.setOnClickListener {
                 it.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                // The native host selects synchronously inside nativeAction; read this first so a
-                // tab that just became active doesn't play its flourish twice.
-                val retap = tab.button.isSelected
                 // Navigation owns selection. Do not optimistically select a prevented tabPress.
+                // The icon's selected pose follows that selection; there is no per-tap beat.
                 nativeAction?.invoke(key) ?: onAction(mapOf("action" to "press", "key" to key))
-                if (retap) tab.flourish()
             }
             tab.button.setOnLongClickListener {
                 if (nativeAction == null) onAction(mapOf("action" to "longPress", "key" to key)); true
@@ -201,7 +197,6 @@ private class NativeTab(context: Context, name: String, label: String) {
     // Held: squash in quickly. Released: an underdamped spring (ζ≈.38) overshoots past rest,
     // which is what makes the icon pop back out instead of just un-squashing.
     private val press = ChromeMotion(0f) { glyph.press = it }
-    private val flourish = ChromeMotion(1f) { glyph.flourish = it }
     val button = ChromeButton(context) { held ->
         when {
             !motionEnabled -> press.snap(0f)
@@ -229,19 +224,15 @@ private class NativeTab(context: Context, name: String, label: String) {
         this.muted = muted; this.accent = accent
         glyph.muted = muted; glyph.accent = accent; update()
     }
+    /**
+     * The icon takes its selected pose and holds it while its screen is open (StayIcons "state" role).
+     * Arriving springs a little past the pose (ζ≈.55); leaving settles straight home (ζ≈.9).
+     */
     fun select(value: Boolean, animate: Boolean) {
-        val becoming = value && !button.isSelected
         button.isSelected = value
         val target = if (value) 1f else 0f
-        if (!animate || !motionEnabled) { selected.snap(target); press.snap(0f); flourish.snap(1f); return }
-        selected.curve(target, 240L, PathInterpolator(.2f, 0f, 0f, 1f))
-        if (becoming) flourish()
-    }
-    /** The icon's one-shot character beat; every pose returns to rest at 1. */
-    fun flourish() {
-        if (!motionEnabled) return
-        flourish.snap(0f)
-        flourish.curve(1f, 720L, LinearInterpolator())
+        if (!animate || !motionEnabled) { selected.snap(target); press.snap(0f); return }
+        if (value) selected.spring(1f, 19f, 300f, 1f) else selected.spring(0f, 31f, 300f, 1f)
     }
     private fun update() {
         val s = selected.value
@@ -250,7 +241,7 @@ private class NativeTab(context: Context, name: String, label: String) {
         text.setTextColor(ColorUtils.blendARGB(muted, accent, s.coerceIn(0f, 1f)))
     }
     fun indicatorCenterY() = (icon.parent as View).top + icon.top + icon.height / 2f
-    fun dispose() { selected.cancel(); press.snap(0f); flourish.snap(1f) }
+    fun dispose() { selected.cancel(); press.snap(0f) }
 }
 
 private const val RAIL_TAB_HEIGHT = 76
