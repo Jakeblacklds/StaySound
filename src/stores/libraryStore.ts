@@ -329,7 +329,10 @@ export const useLibraryStore = create<LibraryStore>()(
                                     ...currentTrack,
                                     ...updatedTrack,
                                     artwork: updatedTrack.artwork || currentTrack.artwork,
-                                    artworkThumb: currentTrack.artworkThumb,
+                                    // The thumb belongs to the old cover; list views show it before the artwork.
+                                    artworkThumb: !updatedTrack.artwork || updatedTrack.artwork === currentTrack.artwork
+                                        ? currentTrack.artworkThumb
+                                        : undefined,
                                 });
                                 changed = true;
                             }
@@ -367,6 +370,7 @@ export const useLibraryStore = create<LibraryStore>()(
                                 nextTracks.set(updatedTrack.id, {
                                     ...currentTrack,
                                     artwork: updatedTrack.artwork,
+                                    artworkThumb: undefined,
                                 });
                                 changed = true;
                             }
@@ -709,6 +713,7 @@ export const useLibraryStore = create<LibraryStore>()(
                                 nextTracks.set(track.id, {
                                     ...currentTrack,
                                     artwork: embeddedArtwork,
+                                    artworkThumb: undefined,
                                 });
                                 const { albums, artists } = rebuildDerivedLibraryCollections(nextTracks, currentState.artists);
                                 changedTrackIds.add(track.id);
@@ -748,6 +753,7 @@ export const useLibraryStore = create<LibraryStore>()(
                                 nextTracks.set(updatedTrack.id, {
                                     ...currentTrack,
                                     artwork: updatedTrack.artwork,
+                                    artworkThumb: undefined,
                                 });
                                 onLog?.(`[Artwork] OK ${currentTrack.artist} - ${currentTrack.title}`);
                                 changedTrackIds.add(updatedTrack.id);
@@ -789,6 +795,7 @@ export const useLibraryStore = create<LibraryStore>()(
                             nextTracks.set(updatedTrack.id, {
                                 ...currentTrack,
                                 artwork: updatedTrack.artwork,
+                                artworkThumb: undefined,
                             });
                             onLog?.(`[Artwork] OK ${currentTrack.artist} - ${currentTrack.title}`);
                             changedTrackIds.add(updatedTrack.id);

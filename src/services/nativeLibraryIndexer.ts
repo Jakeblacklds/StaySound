@@ -62,6 +62,8 @@ let nativeApi: NativeLibraryIndexerApi | null = null;
 const directoryEntriesCache = new Map<string, Promise<DirectoryEntryRef[]>>();
 const metadataSidecarCache = new Map<string, Promise<TidalMetadataSidecar | null>>();
 const tidalHydrationCache = new Map<string, Promise<TidalMetadataSidecar | null>>();
+// Local tracks Tidal had no cover for this session, so the next batch reaches tracks not tried yet.
+const tidalArtworkMisses = new Set<string>();
 let activeHydrationCount = 0;
 const pendingHydrationResolvers: Array<() => void> = [];
 const MAX_BACKGROUND_HYDRATION_BATCH = 48;
@@ -488,11 +490,16 @@ async function hydrateMetadataFromTidal(title: string, artist: string, album: st
             } satisfies TidalMetadataSidecar;
         }).catch((err) => {
             console.warn(`[NativeLibraryIndexer] hydrateMetadataFromTidal error for "${artist} - ${title}": ${err}`);
+            tidalHydrationCache.delete(cacheKey);
             return null;
         }));
     }
 
     return await tidalHydrationCache.get(cacheKey)!;
+}
+
+function artworkCacheKey(title: string, artist: string): string {
+    return `artwork:${normalizeMatchValue(artist)}|${normalizeMatchValue(title)}`;
 }
 
 /**
@@ -503,7 +510,7 @@ async function fetchArtworkFromTidal(title: string, artist: string, album?: stri
     if (!title || UNKNOWN_TITLES.has(normalizeValue(title))) return null;
     if (!artist || UNKNOWN_ARTISTS.has(normalizeValue(artist))) return null;
 
-    const cacheKey = `artwork:${normalizeMatchValue(artist)}|${normalizeMatchValue(title)}`;
+    const cacheKey = artworkCacheKey(title, artist);
     if (!tidalHydrationCache.has(cacheKey)) {
         tidalHydrationCache.set(cacheKey, withTidalHydrationSlot(async () => {
             console.log(`[NativeLibraryIndexer] fetchArtworkFromTidal: searching artwork for "${artist} - ${title}"`);
@@ -513,6 +520,7 @@ async function fetchArtworkFromTidal(title: string, artist: string, album?: stri
             const match = findBestTidalMatch(results, title, artist, album, 10);
             if (!match?.artworkUrl) {
                 console.log(`[NativeLibraryIndexer] fetchArtworkFromTidal: NO artwork match for "${artist} - ${title}"`);
+                tidalArtworkMisses.add(cacheKey);
                 return null;
             }
             console.log(`[NativeLibraryIndexer] fetchArtworkFromTidal: artwork found for "${artist} - ${title}" → ${match.artworkUrl}`);
@@ -520,6 +528,8 @@ async function fetchArtworkFromTidal(title: string, artist: string, album?: stri
             return { artwork: normalizeArtworkUri(match.artworkUrl) } as TidalMetadataSidecar;
         }).catch((err) => {
             console.warn(`[NativeLibraryIndexer] fetchArtworkFromTidal error for "${artist} - ${title}": ${err}`);
+            // A failed search is retried on the next pass instead of reading as "no cover".
+            tidalHydrationCache.delete(cacheKey);
             return null;
         }));
     }
@@ -718,6 +728,7 @@ export async function hydrateArtworkForLocalTracks(
         // Must have a meaningful title and artist for searching
         if (isWeakTitleValue(track.title, track._filename)) return false;
         if (isWeakArtistValue(track.artist)) return false;
+        if (tidalArtworkMisses.has(artworkCacheKey(track.title, track.artist))) return false;
         // Target tracks with NO artwork OR tracks with only a low-quality
         // MediaStore albumart URI (content://media/external/audio/albumart/...).
         // These URIs often point to empty/missing album art; Tidal provides
