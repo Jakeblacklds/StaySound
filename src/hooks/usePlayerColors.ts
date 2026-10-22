@@ -5,14 +5,14 @@ import { useMemo } from 'react';
 export const LYRICS_BACKDROP_BLUR_RADIUS = 64;
 export const LYRICS_BACKDROP_SCALE = 2.75;
 export const LYRICS_BASE_MIX_COLOR = '#05070D';
+// Match Tauri's warm white lyrics, independently of the artwork accent.
+const LYRICS_HIGHLIGHT_COLOR = '#e6dfd2';
 
 const PLAYER_ACCENT_SPREAD_MIN = 28;
 const PLAYER_ACCENT_PROTECTION_BLEND = 0.42;
 
 const LYRICS_TEXT_MIN_RATIO = 7;
 const LYRICS_ACCENT_MIN_RATIO = 4.8;
-const LYRICS_HIGHLIGHT_MIN_RATIO = 5.1;
-const LYRICS_GLOW_MIN_RATIO = 5.4;
 const SPECTRUM_CHROMA_SATURATION_MIN = 0.18;
 const SPECTRUM_CHROMA_SPREAD_MIN = 30;
 const SPECTRUM_MIN_SURFACE_CONTRAST = 1.5;
@@ -246,23 +246,8 @@ export function usePlayerColors(args: {
     [accentColor, themePrimary, lyricsBaseSurface, lyricsTextColor]
   );
 
-  const lyricsHighlightColor = useMemo(
-    () => ensureColorContrast(
-      mixHexColors(protectedAccentColor, lyricsTextColor, 0.1),
-      lyricsBaseSurface,
-      { minRatio: LYRICS_HIGHLIGHT_MIN_RATIO, targetColor: lyricsTextColor }
-    ),
-    [lyricsBaseSurface, lyricsTextColor, protectedAccentColor]
-  );
-
-  const protectedGlowColor = useMemo(
-    () => ensureColorContrast(
-      mixHexColors(lyricsHighlightColor, lyricsTextColor, 0.28),
-      lyricsBaseSurface,
-      { minRatio: LYRICS_GLOW_MIN_RATIO, targetColor: lyricsTextColor }
-    ),
-    [lyricsBaseSurface, lyricsHighlightColor, lyricsTextColor]
-  );
+  const lyricsHighlightColor = LYRICS_HIGHLIGHT_COLOR;
+  const protectedGlowColor = LYRICS_HIGHLIGHT_COLOR;
 
   const protectedSpectrumGlowColor = useMemo(
     () => pickSpectrumGlowColor(playerColors, lyricsBaseSurface, protectedGlowColor),
