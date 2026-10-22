@@ -421,7 +421,7 @@
     "id": 2,
     "name": "B",
     "picture": "aa-bb-cc",
-    "artworkUrl": "https://resources.tidal.com/images/aa/bb/cc/640x640.jpg"
+    "artworkUrl": "https://resources.tidal.com/images/aa/bb/cc/750x750.jpg"
    }
   },
   {
@@ -451,6 +451,39 @@
    "expected": {
     "id": 4,
     "name": "D"
+   }
+  },
+  {
+   "fn": "normalizeArtist",
+   "input": [
+    {
+     "id": 5,
+     "name": "E",
+     "picture": null,
+     "selectedAlbumCoverFallback": "dd-ee-ff"
+    }
+   ],
+   "expected": {
+    "id": 5,
+    "name": "E",
+    "artworkUrl": "https://resources.tidal.com/images/dd/ee/ff/640x640.jpg"
+   }
+  },
+  {
+   "fn": "normalizeArtist",
+   "input": [
+    {
+     "id": 6,
+     "name": "F",
+     "picture": "aa-bb",
+     "selectedAlbumCoverFallback": "dd-ee"
+    }
+   ],
+   "expected": {
+    "id": 6,
+    "name": "F",
+    "picture": "aa-bb",
+    "artworkUrl": "https://resources.tidal.com/images/aa/bb/750x750.jpg"
    }
   },
   {

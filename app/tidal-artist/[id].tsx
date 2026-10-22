@@ -11,7 +11,7 @@ import {
     TidalAtmosphereColors,
 } from '@/src/components/tidal';
 import { Ionicons } from '@expo/vector-icons';
-import { useTidalDownload } from '@/src/hooks';
+import { useArtistInfo, useTidalDownload } from '@/src/hooks';
 import { SoulseekCompressedFallbackError } from '@/src/services/soulseekDownloadService';
 import { createRng, fisherYates } from '@/src/services/shuffle';
 import { createTidalStreamTrack, getTidalArtistDetail, getTidalSimilarArtists, isValidAudioFile } from '@/src/services/tidalService';
@@ -72,6 +72,8 @@ function TidalArtistController() {
     const [isPreparing, setIsPreparing] = useState<null | 'play' | 'shuffle'>(null);
     const [atmos, setAtmos] = useState<TidalAtmosphereColors | null>(null);
     const accentColor = atmos?.colors.primary ?? theme.colors.primary;
+    // Biography (Wikipedia) and a Deezer portrait for artists TIDAL has no picture for.
+    const { info: artistInfo, isLoading: isArtistInfoLoading } = useArtistInfo(artistDetail?.artist.name || name);
 
     const showNotification = useNotificationStore(s => s.showNotification);
 
@@ -368,7 +370,8 @@ function TidalArtistController() {
     if (hasNativeTidalDetails) return <NativeTidalDetail
         kind="artist" id={id} source={source} loading={isLoading} error={error}
         title={artistDetail?.artist.name || name || 'Artista'} kicker="ARTISTA"
-        artwork={artistDetail?.artist.artworkUrl} quality={qualityLabel}
+        artwork={artistDetail?.artist.artworkUrl || artistInfo?.photo_url || undefined} quality={qualityLabel}
+        about={{ photo: artistInfo?.photo_url || undefined, biography: artistInfo?.biography || undefined, loading: isArtistInfoLoading }}
         meta={[
             sortedAlbums.length ? `${sortedAlbums.length} ${sortedAlbums.length === 1 ? 'álbum' : 'álbumes'}` : '',
             sortedSingles.length ? `${sortedSingles.length} ${sortedSingles.length === 1 ? 'sencillo o EP' : 'sencillos y EP'}` : '',

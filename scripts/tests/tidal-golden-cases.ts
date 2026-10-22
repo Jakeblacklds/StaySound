@@ -51,7 +51,8 @@ const fixtures: Record<string, { run: (...args: any[]) => unknown; inputs: any[]
         [{ id: 5, title: 'T', duration: 2.5, mediaMetadata: { tags: [] }, audioQuality: 'HIGH' }],
         [{ id: 123456789012, title: 'Big id', duration: 3 }]] },
     normalizeArtist: { run: normalizeArtistItem, inputs: [
-        [{ id: 1, name: 'A', picture: '', popularity: 5 }], [{ id: 2, name: 'B', picture: 'aa-bb-cc' }], [{ id: 3, name: 'C', picture: 'https://x/y.jpg' }], [{ id: 4, name: 'D' }]] },
+        [{ id: 1, name: 'A', picture: '', popularity: 5 }], [{ id: 2, name: 'B', picture: 'aa-bb-cc' }], [{ id: 3, name: 'C', picture: 'https://x/y.jpg' }], [{ id: 4, name: 'D' }],
+        [{ id: 5, name: 'E', picture: null, selectedAlbumCoverFallback: 'dd-ee-ff' }], [{ id: 6, name: 'F', picture: 'aa-bb', selectedAlbumCoverFallback: 'dd-ee' }]] },
     normalizeAlbum: { run: normalizeAlbumItem, inputs: [
         [{ id: 4, title: 'X', version: 'Deluxe', releaseDate: '2020-05-01', artists: [{ id: 8, name: 'B' }], cover: 'c-d', numberOfTracks: 12, explicit: false, type: 'ALBUM', popularity: 3 }],
         [{ id: 5, title: 'Y' }],

@@ -180,6 +180,10 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
                     model.sections.filter { it.items.isNotEmpty() }.forEachIndexed { index, section ->
                         rows.add(Row("sectionTitle:$index", 4, section.title to section.kicker)); rows.add(Row("rail:$index", 6, section))
                     }
+                    state.about(model)?.let { about ->
+                        rows.add(Row("aboutTitle", 4, "Acerca de" to "Conoce al artista"))
+                        rows.add(Row("about", 11, about to state.aboutExpanded))
+                    }
                 }
                 if (state.phase(model) == "empty") rows.add(Row("empty", 10))
             }
@@ -363,6 +367,25 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
         }
         layoutParams = FrameLayout.LayoutParams(-1, s.dp(section.size + 88))
     }
+    private fun about(about: DetailAbout, expanded: Boolean) = column().apply {
+        background = s.shape(s.alpha(s.surface, if (s.dark) 208 else 224), 28); clipToOutline = true
+        val photo = about.photo.ifEmpty { model.artwork }
+        if (photo.isNotEmpty()) addView(TidalArtwork(s, 0).apply { bind(photo) }, LinearLayout.LayoutParams(-1, s.dp(220)))
+        addView(column().apply {
+            setPadding(s.dp(20), s.dp(18), s.dp(20), s.dp(10))
+            addView(label(model.title, 20f, 800, lines = 2))
+            addView(label(about.biography, 14f, 500, s.subtle, if (expanded) Int.MAX_VALUE else 4).apply { setLineSpacing(s.dp(4).toFloat(), 1f) },
+                LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(10) })
+            addView(line().apply {
+                minimumHeight = s.dp(48)
+                addView(label(if (expanded) "Leer menos" else "Leer más", 14f, 800, s.primary), LinearLayout.LayoutParams(0, -2, 1f))
+                addView(label("Wikipedia", 11f, 600, s.subtle).apply { letterSpacing = .06f })
+            })
+        }, LinearLayout.LayoutParams(-1, -2))
+        foreground = s.ripple(28); isFocusable = true
+        contentDescription = "Acerca de ${model.title}. ${about.biography}"
+        setOnClickListener { state.toggleAbout(); render() }
+    }
     private fun loading() = column().apply {
         setPadding(s.dp(20), s.dp(topInset + 64), s.dp(20), 0)
         contentDescription = "Cargando detalle"
@@ -405,6 +428,7 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
                     card(link as DetailLink, 150, false, height).apply { layoutParams = FrameLayout.LayoutParams(-1, s.dp(height)) }
                 }
                 8 -> textButton("Cargar más", "Mostrando ${state.grid(model).size} de ${model.grid.size}") { state.loadMore(model.grid.size); render() }
+                11 -> { val (about, expanded) = row.data as Pair<*, *>; container.setPadding(s.dp(16), 0, s.dp(16), s.dp(8)); about(about as DetailAbout, expanded as Boolean) }
                 9 -> textButton(if (state.expanded) "Mostrar menos" else "Ver ${model.tracks.size - 8} más") { state.toggleTracks(); render() }.also { container.setPadding(s.dp(16), 0, s.dp(16), 0) }
                 else -> label(if (model.kind == DetailKind.genre) "No hay resultados disponibles" else "No hay canciones disponibles", 14f, 500, s.subtle, 3).apply { setPadding(s.dp(20), s.dp(30), s.dp(20), s.dp(30)) }
             }

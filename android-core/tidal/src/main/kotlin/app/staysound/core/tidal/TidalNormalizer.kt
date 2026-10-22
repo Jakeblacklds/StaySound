@@ -56,8 +56,15 @@ object TidalNormalizer {
 
     fun artist(item: JSONObject): TidalArtist {
         val picture = item.text("picture").orElse(null)
+        // Without a portrait TIDAL names an album cover to stand in for the artist.
         return TidalArtist(id = item.long("id") ?: 0, name = item.text("name").orEmpty(), picture = picture,
-            artworkUrl = artworkUrl(picture), popularity = item.double("popularity"))
+            artworkUrl = artistPictureUrl(picture) ?: artworkUrl(item.text("selectedAlbumCoverFallback")), popularity = item.double("popularity"))
+    }
+
+    /** Artist portraits come in 160, 320, 480 and 750 px; the 640 px album size is a 404 for them. */
+    fun artistPictureUrl(picture: String?): String? {
+        val url = artworkUrl(picture) ?: return null
+        return if (url.startsWith(ARTWORK_BASE) && url.endsWith("/640x640.jpg")) url.removeSuffix("640x640.jpg") + "750x750.jpg" else url
     }
 
     fun album(item: JSONObject): TidalAlbum {

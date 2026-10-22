@@ -11,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export type TidalDetailKind = 'artist' | 'album' | 'playlist' | 'genre';
 export type DetailLink = { kind: TidalDetailKind; id: string; title: string; subtitle?: string; artwork?: string; name?: string };
+export type DetailAbout = { photo?: string; biography?: string; loading?: boolean };
 export type DetailSection = { title: string; kicker: string; size: number; circle?: boolean; items: DetailLink[] };
 type Action = { screenKey: string; action: 'back' | 'play' | 'playAll' | 'shuffle' | 'queue' | 'download' | 'cancelDownload' | 'downloadAll' | 'navigate'; id?: string; kind?: TidalDetailKind };
 interface NativeProps extends ViewProps {
@@ -29,7 +30,7 @@ interface Props {
     kind: TidalDetailKind; id: string; source?: string; loading: boolean; error: string | null;
     title: string; kicker: string; artwork?: string; subtitle?: string; description?: string;
     meta?: string; quality?: string | null; explicit?: boolean; artistLink?: DetailLink;
-    tracks?: TidalTrack[]; sections?: DetailSection[]; grid?: DetailLink[];
+    tracks?: TidalTrack[]; sections?: DetailSection[]; grid?: DetailLink[]; about?: DetailAbout;
     downloads?: Map<number, DownloadState>; isDownloaded?: (id: number) => boolean;
     activeId?: number | null; playing?: boolean; preparing?: string | null; downloadingAll?: boolean;
     onPlay?: (track: TidalTrack) => Promise<void>; onPlayAll?: (shuffle: boolean) => Promise<void>;
@@ -56,7 +57,7 @@ export function NativeTidalDetail(props: Props) {
         meta: props.meta, quality: props.quality, explicit: props.explicit, artistLink: props.artistLink,
         loading: props.loading, error: props.error, preparing: props.preparing,
         downloadingAll: props.downloadingAll || batchDownload,
-        sections: props.sections ?? [], grid: props.grid ?? [],
+        sections: props.sections ?? [], grid: props.grid ?? [], about: props.about,
         tracks: tracks.map(track => {
             const state = props.downloads?.get(track.id);
             return { id: String(track.id), title: track.title || 'Unknown Title', artist: track.artist || 'Unknown Artist',

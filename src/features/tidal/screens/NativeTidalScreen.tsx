@@ -5,6 +5,7 @@ import { recentItemKey, useTidalRecentItems, type TidalRecentItem } from '../hoo
 import { formatMirrorCapabilities, formatMirrorStatus, normalizeCardImageUri } from '../model/tidalScreenUtils';
 import type { TidalSourceTab } from '../model/tidalScreenTypes';
 import { router } from '@/src/navigation/navigation';
+import { getArtistInfo } from '@/src/services/artistApi';
 import { searchTidal, searchTidalCatalogAll, TIDAL_MIRROR_NAMES } from '@/src/services/tidalService';
 import { useLibraryStore, useNotificationStore, usePlayerStore, useSettingsStore } from '@/src/stores';
 import { useTheme } from '@/src/theme';
@@ -61,6 +62,39 @@ function displayTop(top: TidalCatalogSearch['top']) {
     if (top.kind === 'album') return { ...displayAlbum(top.album), label: albumKindLabel(top.album), subtitle: top.album.artistName };
     return { kind: 'track', id: String(top.track.id), title: top.track.title, subtitle: top.track.artist,
         label: 'Canción', artwork: normalizeCardImageUri(top.track.artworkUrl) || '', track: displayTrack(top.track) };
+}
+
+const searchResult = (found: TidalCatalogSearch, requestId: number, query: string, refresh = false) => JSON.stringify({
+    requestId, query, status: 'ready', refresh,
+    top: displayTop(found.top),
+    tracks: found.tracks.map(displayTrack),
+    artists: found.artists.slice(0, 24).map(displayArtist),
+    albums: found.albums.slice(0, 24).map(displayAlbum),
+});
+
+/**
+ * TIDAL has no portrait for some artists. Deezer fills the visible ones in,
+ * the same source onboarding uses; null when nothing was missing or found.
+ */
+async function withArtistPhotos(found: TidalCatalogSearch): Promise<TidalCatalogSearch | null> {
+    const visible = [...(found.top?.kind === 'artist' ? [found.top.artist] : []), ...found.artists.slice(0, 12)];
+    const missing = Array.from(new Map(visible.filter(artist => !artist.artworkUrl).map(artist => [artist.id, artist])).values());
+    if (!missing.length) return null;
+    const photos = new Map<number, string>();
+    await Promise.all(missing.map(async artist => {
+        const info = await getArtistInfo(artist.name, { includeBiography: false }).catch(() => null);
+        if (info?.photo_url) photos.set(artist.id, info.photo_url);
+    }));
+    if (!photos.size) return null;
+    const fill = (artist: TidalArtist): TidalArtist => {
+        const photo = photos.get(artist.id);
+        return photo ? { ...artist, artworkUrl: photo } : artist;
+    };
+    return {
+        ...found,
+        top: found.top?.kind === 'artist' ? { kind: 'artist', artist: fill(found.top.artist) } : found.top,
+        artists: found.artists.map(fill),
+    };
 }
 
 /** Lo que Kotlin necesita para pintar un reciente: el objeto viaja como JSON en un string. */
@@ -146,11 +180,12 @@ export default function NativeTidalScreen() {
             const topTrack = found.top?.kind === 'track' ? [found.top.track] : [];
             setTracks([...topTrack, ...found.tracks]);
             setCatalog(found);
-            setResult(JSON.stringify({ requestId, query, status: 'ready',
-                top: displayTop(found.top),
-                tracks: found.tracks.map(displayTrack),
-                artists: found.artists.slice(0, 24).map(displayArtist),
-                albums: found.albums.slice(0, 24).map(displayAlbum) }));
+            setResult(searchResult(found, requestId, query));
+            // Results show at once; missing portraits land in place without replaying the entrance.
+            const filled = await withArtistPhotos(found);
+            if (!filled || !mounted.current || generation !== searchGeneration.current) return;
+            setCatalog(filled);
+            setResult(searchResult(filled, requestId, query, true));
         } catch (error) {
             if (!mounted.current || generation !== searchGeneration.current) return;
             setTracks([]);

@@ -254,12 +254,14 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
         top = parseEntity(data.optJSONObject("top"))
         artists = parseEntities(data.optJSONArray("artists"), "artist")
         albums = parseEntities(data.optJSONArray("albums"), "album")
+        // A refresh only fills in artwork for the results already on screen: keep the scroll and skip the entrance.
+        val refresh = data.optBoolean("refresh")
         // A filter with nothing to show for the new query falls back to "Todo".
         if (filter != "all" && count(filter) == 0) filter = "all"
         loading = false
-        armEntrance()
+        if (!refresh) armEntrance()
         error = if (data.optString("status") == "error") data.optString("error", "No se pudo consultar el catálogo.") else ""
-        render(resetScroll = true)
+        render(resetScroll = !refresh)
     }
     fun setRecommendations(value: String) {
         val data = runCatching { JSONObject(value) }.getOrNull() ?: return

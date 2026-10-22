@@ -7,6 +7,7 @@ internal enum class DetailKind { artist, album, playlist, genre }
 internal data class DetailLink(val kind: DetailKind, val id: String, val title: String, val subtitle: String, val artwork: String)
 internal data class DetailTrack(val id: String, val title: String, val artist: String, val artwork: String,
     val durationMs: Long, val status: String, val progress: Double, val active: Boolean, val playing: Boolean)
+internal data class DetailAbout(val photo: String, val biography: String, val loading: Boolean)
 internal data class DetailSection(val title: String, val kicker: String, val size: Int, val circle: Boolean, val items: List<DetailLink>)
 internal data class TidalDetailModel(
     val screenKey: String = "", val kind: DetailKind = DetailKind.album, val id: String = "",
@@ -15,6 +16,7 @@ internal data class TidalDetailModel(
     val artistLink: DetailLink? = null, val loading: Boolean = true, val error: String = "",
     val preparing: String = "", val downloadingAll: Boolean = false,
     val tracks: List<DetailTrack> = emptyList(), val sections: List<DetailSection> = emptyList(), val grid: List<DetailLink> = emptyList(),
+    val about: DetailAbout? = null,
 ) {
     val ready get() = !loading && error.isEmpty()
     fun links() = sections.flatMap { it.items } + grid + listOfNotNull(artistLink)
@@ -39,7 +41,8 @@ internal data class TidalDetailModel(
                 }, // Playlist order and repeated tracks are intentional; row keys include position.
                 o.optJSONArray("sections").objects().map { s -> DetailSection(s.string("title"), s.string("kicker"),
                     s.optInt("size", 150).coerceIn(80, 220), s.optBoolean("circle"), s.optJSONArray("items").objects().mapNotNull { it.link() }) },
-                o.optJSONArray("grid").objects().mapNotNull { it.link() }.distinctBy { "${it.kind}:${it.id}" }.take(96))
+                o.optJSONArray("grid").objects().mapNotNull { it.link() }.distinctBy { "${it.kind}:${it.id}" }.take(96),
+                about = o.optJSONObject("about")?.let { DetailAbout(it.string("photo"), it.string("biography").trim(), it.optBoolean("loading")) })
         } catch (_: Exception) { TidalDetailModel(loading = false, error = "No se pudo cargar el detalle") }
     }
 }
@@ -57,10 +60,14 @@ internal class DetailListState {
     private var screenKey = ""
     var expanded = false; private set
     var visibleCount = 16; private set
+    var aboutExpanded = false; private set
     fun accept(model: TidalDetailModel) {
-        if (screenKey != model.screenKey) { screenKey = model.screenKey; expanded = false; visibleCount = 16 }
+        if (screenKey != model.screenKey) { screenKey = model.screenKey; expanded = false; visibleCount = 16; aboutExpanded = false }
     }
     fun toggleTracks() { expanded = !expanded }
+    fun toggleAbout() { aboutExpanded = !aboutExpanded }
+    /** Only a biography earns the card; a lone photo would repeat the hero. */
+    fun about(model: TidalDetailModel) = model.about?.takeIf { model.kind == DetailKind.artist && it.biography.isNotEmpty() }
     fun loadMore(total: Int) { visibleCount = (visibleCount + 16).coerceAtMost(total.coerceAtMost(96)).coerceAtLeast(16) }
     fun tracks(model: TidalDetailModel) = if (model.kind == DetailKind.artist && !expanded) model.tracks.take(8) else model.tracks
     fun grid(model: TidalDetailModel) = model.grid.take(visibleCount)

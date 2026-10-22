@@ -5,7 +5,7 @@ import type { TidalAlbumApiResponse, TidalAlbumDetailApiResponse, TidalAlbumSear
 import { getTidalCacheScope, withTidalCache } from "./cache";
 import { DETAIL_CACHE_TTL_MS, SEARCH_CACHE_TTL_MS } from "./constants";
 import { fetchJson, searchTidalCatalog, tidalCatalogGet } from "./http";
-import { byReleaseDesc, extractAlbumsFromTracks, getArtworkUrl, normalizeAlbumItem, normalizeArtistItem, normalizeArtistMatchName, normalizeArtistTrack, normalizePlaylistItem, normalizeSearchItem, normalizeTopHit, uniqueById } from "./normalize";
+import { byReleaseDesc, extractAlbumsFromTracks, getArtistPictureUrl, normalizeAlbumItem, normalizeArtistItem, normalizeArtistMatchName, normalizeArtistTrack, normalizePlaylistItem, normalizeSearchItem, normalizeTopHit, uniqueById } from "./normalize";
 import { TidalPagedApiResponse, TidalUnifiedSearchApiResponse } from "./types";
 
 async function getSearchBackedArtistDetail(
@@ -388,7 +388,7 @@ export async function getTidalArtistInfo(
         artworkUrl:
           (typeof artworkCandidate === "string" && artworkCandidate.startsWith("http")) 
             ? artworkCandidate 
-            : getArtworkUrl(artworkCandidate || apiArtist.picture),
+            : getArtistPictureUrl(artworkCandidate || apiArtist.picture),
       };
     } catch (error) {
       const fallbackDetail = await getSearchBackedArtistDetail(
@@ -435,7 +435,7 @@ export async function getTidalArtistDetail(
         ...normalizeArtistItem(apiArtist),
         artworkUrl:
           artistResponse.cover?.["750"] ??
-          getArtworkUrl(apiArtist.picture ?? undefined),
+          getArtistPictureUrl(apiArtist.picture ?? undefined),
       };
 
       const queryTerm = artistNameHint?.trim() || artist.name;
