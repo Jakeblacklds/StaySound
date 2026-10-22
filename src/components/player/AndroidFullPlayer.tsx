@@ -20,7 +20,8 @@ import { buildPhraseLyricsLines } from './parts/PlayerLyricsLayer';
 import { LYRICS_FONT_OPTIONS } from './lyricsFonts';
 import { LYRICS_MOTION_OPTIONS } from './lyricsMotionProfiles';
 import { getQualityBadge, getTrackTechLabel } from './playerUtils';
-import { androidDockSides, androidMiniBottom, ANDROID_MINI_RADIUS, DETAIL_HEIGHT, MINI_HEIGHT, isPlayerDetailRoute } from './playerLayout';
+import { androidStripMini, ANDROID_DOCK_INSET, ANDROID_MINI_OFFSET, ANDROID_MINI_RADIUS, ANDROID_TAB_PATHS, DETAIL_HEIGHT, MINI_HEIGHT,
+    TAB_BAR_HEIGHT, isPlayerDetailRoute, usesAndroidRail } from './playerLayout';
 
 /** Data/service adapter only. The complete Android player scene is rendered by Kotlin. */
 export function AndroidFullPlayer() {
@@ -52,13 +53,7 @@ export function AndroidFullPlayer() {
     const backRequest = 0; // Back is handled by the Kotlin navigation container.
     const artistNavigation = useRef(false);
     const expansion = useSharedValue(0);
-    const routeProgress = useSharedValue(isPlayerDetailRoute(pathname) ? 1 : 0);
     useEffect(() => { usePlayerStore.getState().setExpansion(expansion); }, [expansion]);
-    useEffect(() => {
-        routeProgress.value = withTiming(isPlayerDetailRoute(pathname) ? 1 : 0, {
-            duration: 360, easing: Easing.bezier(0.05, 0.7, 0.1, 1),
-        });
-    }, [pathname, routeProgress]);
     useEffect(() => { if (!visible) setLyricsVisible(false); }, [visible]);
 
     const artwork = track?.artwork || track?.artworkThumb;
@@ -149,29 +144,59 @@ export function AndroidFullPlayer() {
             upcoming: queue.slice(index + 1).map((_, offset) => item(index + offset + 1)) };
     }, [queue, queueIndex, track?.id]);
     const queueJson = useMemo(() => JSON.stringify(queueSnapshot), [queueSnapshot]);
-    const detail = isPlayerDetailRoute(pathname);
-    const dockBottom = androidMiniBottom(window.width, insets.bottom);
-    const miniBottom = detail ? insets.bottom : dockBottom;
+    // Phones and the folded cover: the mini rests on the bottom dock. Unfolded (wide window, switched live as
+    // the device opens or closes) tab pages put the compact mini in the right-edge strip. Details always get a
+    // bottom bar; other unfolded pages without tabs (settings, equalizer) a floating card.
+    const wide = usesAndroidRail(window.width);
+    const mode = isPlayerDetailRoute(pathname) ? 'detail' : !wide ? 'dock' : ANDROID_TAB_PATHS.has(pathname) ? 'strip' : 'floating';
+    const rect = useMemo(() => {
+        if (mode === 'strip') {
+            const mini = androidStripMini(insets);
+            return { left: window.width - mini.right - mini.width, width: mini.width, bottom: mini.bottom, height: mini.height, radius: 20 };
+        }
+        if (mode === 'detail') return { left: 0, width: window.width, bottom: insets.bottom, height: DETAIL_HEIGHT, radius: 0 };
+        const left = Math.max(ANDROID_DOCK_INSET, insets.left + 8); const right = Math.max(ANDROID_DOCK_INSET, insets.right + 8);
+        // The dock is 62dp tall, 4dp above the gesture inset (NavigationHostView); the mini clears it by 8dp.
+        const bottom = mode === 'dock' ? TAB_BAR_HEIGHT + insets.bottom + ANDROID_MINI_OFFSET : insets.bottom + 16;
+        return { left, width: window.width - left - right, bottom, height: MINI_HEIGHT, radius: ANDROID_MINI_RADIUS };
+    }, [mode, window.width, insets]);
     const geometry = useMemo(() => ({ width: window.width, height: window.height, top: insets.top, bottom: insets.bottom,
-        miniHeight: detail ? DETAIL_HEIGHT : MINI_HEIGHT, miniBottom, miniRadius: detail ? 0 : ANDROID_MINI_RADIUS,
-    }), [window.width, window.height, insets.top, insets.bottom, detail, miniBottom]);
+        miniHeight: rect.height, miniBottom: rect.bottom, miniRadius: rect.radius, miniWidth: rect.width, compact: mode === 'strip' ? 1 : 0,
+    }), [window.width, window.height, insets.top, insets.bottom, rect, mode]);
     const onTransition = useEvent<NativeSyntheticEvent<{ progress: number }>>(event => {
         'worklet'; expansion.value = event.progress;
     }, ['onTransition']);
     const animatedProps = useAnimatedProps(() => ({ positionMs: position.value }));
-    // Plain numbers: the worklet below cannot call the JS helper.
-    const { left: dockLeft, right: dockRight } = androidDockSides(window.width, insets);
+    // The collapsed rect glides between route modes; the first one is placed without motion.
+    const collapsedLeft = useSharedValue(rect.left); const collapsedWidth = useSharedValue(rect.width);
+    const collapsedBottom = useSharedValue(rect.bottom); const collapsedHeight = useSharedValue(rect.height);
+    useEffect(() => {
+        const glide = { duration: 360, easing: Easing.bezier(0.05, 0.7, 0.1, 1) };
+        collapsedLeft.value = withTiming(rect.left, glide); collapsedWidth.value = withTiming(rect.width, glide);
+        collapsedBottom.value = withTiming(rect.bottom, glide); collapsedHeight.value = withTiming(rect.height, glide);
+    }, [rect, collapsedLeft, collapsedWidth, collapsedBottom, collapsedHeight]);
+    const liquid = mode === 'strip';
     const frame = useAnimatedStyle(() => {
-        const p = expansion.value; const r = routeProgress.value;
-        const left = dockLeft * (1 - r);
-        const right = dockRight * (1 - r);
-        const bottom = interpolate(r, [0, 1], [dockBottom, insets.bottom]);
-        return {
-            left: left * (1 - p), width: interpolate(p, [0, 1], [window.width - left - right, window.width]),
-            height: interpolate(p, [0, 1], [interpolate(r, [0, 1], [MINI_HEIGHT, DETAIL_HEIGHT]), window.height]),
-            bottom: interpolate(p, [0, 0.32, 1], [bottom, 0, 0], Extrapolation.CLAMP),
-        };
-    }, [window.width, window.height, dockLeft, dockRight, dockBottom, insets.bottom]);
+        const p = expansion.value; const w = window.width; const h = window.height;
+        const fromLeft = collapsedLeft.value; const fromRight = w - fromLeft - collapsedWidth.value;
+        const fromBottom = collapsedBottom.value; const fromTop = h - fromBottom - collapsedHeight.value;
+        if (!liquid) {
+            // The dock's slide: the bar rises and widens, its bottom edge reaching the screen's by 32%.
+            return {
+                left: fromLeft * (1 - p), width: interpolate(p, [0, 1], [collapsedWidth.value, w]),
+                height: interpolate(p, [0, 1], [collapsedHeight.value, h]),
+                bottom: interpolate(p, [0, 0.32, 1], [fromBottom, 0, 0], Extrapolation.CLAMP),
+            };
+        }
+        // Liquid expansion from the strip: the left edge pours out first, the right edge lets go of the
+        // strip later and the height fills in last, so the drop spreads sideways before it takes the screen.
+        const lead = p;
+        const trail = interpolate(p, [0, 0.45, 1], [0, 0.2, 1], Extrapolation.CLAMP);
+        const fill = interpolate(p, [0, 0.3, 1], [0, 0.12, 1], Extrapolation.CLAMP);
+        const left = fromLeft * (1 - lead); const right = fromRight * (1 - trail);
+        const top = fromTop * (1 - fill); const bottom = fromBottom * (1 - fill);
+        return { left, width: Math.max(0, w - left - right), bottom, height: Math.max(0, h - top - bottom) };
+    }, [window.width, window.height, liquid]);
 
     const openArtist = useCallback(async () => {
         const current = usePlayerStore.getState().currentTrack;

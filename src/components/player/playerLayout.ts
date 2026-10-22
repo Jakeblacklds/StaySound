@@ -29,6 +29,27 @@ export function androidDockSides(width: number, insets: SideInsets) {
 export function androidMiniBottom(width: number, bottomInset: number) {
     return usesAndroidRail(width) ? bottomInset + 16 : TAB_BAR_HEIGHT + bottomInset + ANDROID_MINI_OFFSET;
 }
+// Unfolded Android tab pages (usesAndroidRail): a strip on the right edge, icon tabs at the bottom, the compact mini right above
+// them. Mirrors StripGeometry.kt in modules/player-chrome.
+export const ANDROID_STRIP_WIDTH = 64;
+export const ANDROID_STRIP_EDGE = 8;
+export const ANDROID_STRIP_TAB = 56;
+export const ANDROID_STRIP_PAD = 8;
+export const ANDROID_STRIP_MINI_HEIGHT = 116;
+export const ANDROID_STRIP_GAP = 6;
+export const ANDROID_STRIP_TABS = 4;
+export const ANDROID_TAB_PATHS: ReadonlySet<string> = new Set(['/', '/library', '/tidal', '/playlists']);
+/** Width tab pages give up on the right so the strip never covers them. */
+export function androidStripReserve(rightInset: number) {
+    return rightInset + ANDROID_STRIP_EDGE + ANDROID_STRIP_WIDTH + ANDROID_STRIP_GAP;
+}
+/** The collapsed mini inside the strip, 4dp above the stacked tabs. */
+export function androidStripMini(insets: { right: number; bottom: number }) {
+    return {
+        right: insets.right + ANDROID_STRIP_EDGE, width: ANDROID_STRIP_WIDTH, height: ANDROID_STRIP_MINI_HEIGHT,
+        bottom: insets.bottom + ANDROID_STRIP_EDGE + ANDROID_STRIP_PAD + ANDROID_STRIP_TABS * ANDROID_STRIP_TAB + 4,
+    };
+}
 export const TAB_BAR_FLOAT_OFFSET = 12;
 export const MINI_GAP_FROM_TAB = 6;
 export const DETAIL_HEIGHT = 78;

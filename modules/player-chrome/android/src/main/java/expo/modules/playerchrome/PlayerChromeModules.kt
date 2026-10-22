@@ -31,6 +31,7 @@ class NavigationBarModule : Module() {
             Prop("shadeOpacity") { view: NavigationBarView, value: Float -> view.setShadeOpacity(value) }
             Prop("dark") { view: NavigationBarView, value: Boolean -> view.setDark(value) }
             Prop("vertical") { view: NavigationBarView, value: Boolean -> view.setVertical(value) }
+            Prop("iconOnly") { view: NavigationBarView, value: Boolean -> view.setIconOnly(value) }
         }
     }
 }

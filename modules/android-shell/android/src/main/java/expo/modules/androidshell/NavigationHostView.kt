@@ -16,6 +16,7 @@ import expo.modules.kotlin.views.ExpoView
 import expo.modules.playerchrome.AppearanceTween
 import expo.modules.playerchrome.NavigationBarView
 import expo.modules.playerchrome.FullPlayerView
+import expo.modules.playerchrome.StripGeometry
 
 /** Android owns visibility, tab selection, Back and saved state; children only bind service data. */
 class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
@@ -37,6 +38,12 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
     private var ready = false
     private var required = false
     private var bottomInset = 0
+    private var topInset = 0
+    private var leftInset = 0f
+    private var rightInset = 0f
+    private var barShown = false
+    /** Unfolded (wide window): tabs stand as a strip on the right. Phones and the folded cover keep the bottom dock. */
+    private var strip = false
     private var playerExpanded = false
     private var previewKey: String? = null
     private var pageColor = Color.BLACK
@@ -62,12 +69,10 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
     init {
         addView(stage, LayoutParams(-1, -1))
         stage.addView(content, FrameLayout.LayoutParams(-1, -1))
-        stage.addView(bar, FrameLayout.LayoutParams(-1, dp(62), android.view.Gravity.BOTTOM).apply {
-            leftMargin = dp(20); rightMargin = dp(20); bottomMargin = dp(4)
-        })
-        stage.addView(settings, FrameLayout.LayoutParams(dp(48), dp(48), android.view.Gravity.TOP or android.view.Gravity.END).apply {
-            rightMargin = dp(20)
-        })
+        stage.addView(bar, FrameLayout.LayoutParams(-1, dp(62), android.view.Gravity.BOTTOM))
+        bar.visibility = GONE
+        stage.addView(settings, FrameLayout.LayoutParams(dp(48), dp(48), android.view.Gravity.TOP or android.view.Gravity.END))
+        placeChrome()
         bar.nativeAction = { key -> Destination.parse(key)?.let { target -> mutate { navigate(target, "navigate") } } }
         setLabels(mapOf("/" to "Inicio", "/library" to "Biblioteca", "/tidal" to "Buscar", "/playlists" to "Playlists"))
     }
@@ -88,18 +93,58 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
         runCatching { settings.imageTintList = ColorStateList.valueOf(Color.parseColor(value["onSurface"])) }
     }
     fun setSideInsets(value: Map<String, Double>) {
-        val left = maxOf(dp(20), dp((value["left"] ?: 0.0).toInt()) + dp(8))
-        val right = maxOf(dp(20), dp((value["right"] ?: 0.0).toInt()) + dp(8))
-        (bar.layoutParams as FrameLayout.LayoutParams).apply { leftMargin = left; rightMargin = right }
-        (settings.layoutParams as FrameLayout.LayoutParams).apply {
-            topMargin = dp((value["top"] ?: 0.0).toInt()) + dp(8); rightMargin = right
-        }
-        stage.requestLayout()
+        topInset = dp((value["top"] ?: 0.0).toInt())
+        leftInset = (value["left"] ?: 0.0).toFloat()
+        rightInset = (value["right"] ?: 0.0).toFloat()
+        placeChrome()
     }
     fun setBottomInset(value: Double) {
         bottomInset = dp(value.toInt())
-        (bar.layoutParams as FrameLayout.LayoutParams).apply { bottomMargin = bottomInset + dp(4) }
-        bar.requestLayout()
+        placeChrome()
+    }
+    /** Opening or closing a foldable resizes the window; the tabs switch between dock and strip live. */
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val wide = StripGeometry.active(w / resources.displayMetrics.density)
+        if (wide != strip) { strip = wide; post { placeChrome() } }
+    }
+    private fun placeChrome() {
+        val edge = dpf(StripGeometry.EDGE)
+        bar.setVertical(strip); bar.setIconOnly(strip)
+        val side = maxOf(dp(20), dpf(rightInset) + dp(8))
+        bar.layoutParams = if (strip) FrameLayout.LayoutParams(dpf(StripGeometry.WIDTH), -1, android.view.Gravity.END).apply {
+            topMargin = topInset + edge; bottomMargin = bottomInset + edge; rightMargin = dpf(rightInset) + edge
+        } else FrameLayout.LayoutParams(-1, dp(62), android.view.Gravity.BOTTOM).apply {
+            leftMargin = maxOf(dp(20), dpf(leftInset) + dp(8)); rightMargin = side; bottomMargin = bottomInset + dp(4)
+        }
+        bar.animate().cancel(); bar.translationX = 0f; bar.alpha = 1f
+        // Settings stays in the page's own top-right corner, beside the strip when there is one.
+        (settings.layoutParams as FrameLayout.LayoutParams).apply {
+            topMargin = topInset + dp(8); rightMargin = if (strip) stripReserve() + dp(4) else side
+        }
+        stage.requestLayout(); updateVisibility()
+    }
+    /** Tab pages give the strip its width; pushed pages, and every page on a phone, keep the full screen. */
+    private fun stripReserve() = dpf(StripGeometry.reserve(rightInset))
+    /** The strip pours into the opening player and slides back out of the edge when it closes. */
+    private fun showStrip(value: Boolean, intoPlayer: Boolean) {
+        if (barShown == value) return
+        barShown = value
+        bar.animate().cancel()
+        val away = (stripReserve() + dp(8)).toFloat()
+        // The bottom dock keeps its existing behaviour: it simply leaves under the sliding player.
+        if (!strip || !motionEnabled || !isAttachedToWindow || (!value && !intoPlayer)) {
+            bar.alpha = 1f; bar.translationX = 0f; bar.visibility = if (value) VISIBLE else GONE; return
+        }
+        if (value) {
+            if (bar.visibility != VISIBLE) { bar.translationX = away; bar.alpha = 0f; bar.visibility = VISIBLE }
+            bar.animate().translationX(0f).alpha(1f).setStartDelay(120).setDuration(300)
+                .setInterpolator(android.view.animation.PathInterpolator(.05f, .7f, .1f, 1f)).start()
+        } else {
+            bar.animate().translationX(away).alpha(0f).setStartDelay(60).setDuration(240)
+                .setInterpolator(android.view.animation.PathInterpolator(.3f, 0f, .8f, .15f))
+                .withEndAction { bar.visibility = GONE; bar.translationX = 0f; bar.alpha = 1f }.start()
+        }
     }
     fun setReady(value: Boolean) { ready = value; if (value) mutate { setOnboarding(required) }; updateVisibility() }
     fun setOnboarding(value: Boolean) { required = value; if (ready) mutate { setOnboarding(value) } }
@@ -142,9 +187,12 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
             slot.elevation = transitions.elevation(slot.entryKey, active)
             // Opaque pages: a back-gesture preview sits behind the active screen, not through it.
             slot.setBackgroundColor(pageColor)
+            val right = if (strip && depth(slot.entryKey) == 0) stripReserve() else 0
+            (slot.layoutParams as? FrameLayout.LayoutParams)?.takeIf { it.rightMargin != right }?.let { it.rightMargin = right; slot.layoutParams = it }
             slot.importantForAccessibility = if (active) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        bar.visibility = if (ready && current?.showBar == true && !playerExpanded) VISIBLE else GONE
+        showStrip(ready && current?.showBar == true && !playerExpanded,
+            intoPlayer = playerExpanded || current?.current?.destination?.path == "/player")
         current?.let { bar.setActiveKey(it.activeTab) }
         settings.visibility = if (ready && current?.current?.destination?.path == "/" && !playerExpanded) VISIBLE else GONE
         // At the root leave Back to the activity rather than consume it as a route pop.
@@ -179,6 +227,7 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
         super.onDetachedFromWindow()
     }
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+    private fun dpf(value: Float) = (value * resources.displayMetrics.density).toInt()
     companion object {
         private fun findPlayer(view: View?): FullPlayerView? {
             if (view is FullPlayerView && view.isShown) return view

@@ -52,4 +52,6 @@ internal object FullPlayerMotion {
     private const val WORDS_MARGIN = 28f
     fun dismiss(distance: Float, velocity: Float) = distance > 180f || velocity > 1200f
     fun expand(distance: Float, velocity: Float) = distance < -120f || velocity < -800f
+    /** Unfolded: a rightward drag (dp, dp/s) that sends the expanded player back into the strip. */
+    fun dismissToStrip(distance: Float, velocity: Float) = distance > 140f || velocity > 1000f
 }

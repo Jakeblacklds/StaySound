@@ -25,6 +25,10 @@ internal class PlayerArtwork(context: Context) : FrameLayout(context) {
     /** The layer that should spin: the incoming cover as soon as a swap starts. */
     val image: ImageView get() = layers[front]
     private val rings = DiscRings(context)
+    /** Sits under the cover layers: a missing or failed cover still leaves a tinted tile, never an empty card. */
+    private val blank = ImageView(context).apply {
+        scaleType = ImageView.ScaleType.CENTER; setImageDrawable(context.stayIcon("music", 22f, false))
+    }
     private var uri = ""
     var discAmount = 0f
         set(value) { if (field == value) return; field = value; rings.alpha = value; invalidateOutline() }
@@ -36,6 +40,7 @@ internal class PlayerArtwork(context: Context) : FrameLayout(context) {
                 outline.setRoundRect(0, 0, width, height, radius)
             }
         }
+        addView(blank, LayoutParams(-1, -1))
         layers.forEach { addView(it, LayoutParams(-1, -1)) }
         addView(rings, LayoutParams(-1, -1)); rings.alpha = 0f; rings.z = 2f
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -84,7 +89,11 @@ internal class PlayerArtwork(context: Context) : FrameLayout(context) {
         request.into(target)
     }
     fun lyricsStyle(surface: Int) { discAmount = 1f; rings.lyrics=true; rings.hole=surface; rings.invalidate() }
-    fun colors(accent: Int, ink: Int) { rings.accent = accent; rings.ink = ink; rings.invalidate() }
+    fun colors(accent: Int, ink: Int) {
+        rings.accent = accent; rings.ink = ink; rings.invalidate()
+        blank.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 40))
+        blank.imageTintList = android.content.res.ColorStateList.valueOf(accent)
+    }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); invalidateOutline() }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (uri.isNotEmpty()) loadInto(image, null) }
     override fun onDetachedFromWindow() { finishSwap(); layers.forEach { Glide.with(context).clear(it) }; super.onDetachedFromWindow() }

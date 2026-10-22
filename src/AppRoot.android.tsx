@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
-import { StyleSheet, View, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type NativeSyntheticEvent, type ViewProps } from 'react-native';
 import { requireNativeViewManager } from 'expo-modules-core';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +12,7 @@ import { ThemeProvider, useTheme, createPaperFonts } from './theme';
 import { useLibraryStore, useOnboardingStore, usePlayerStore, useSettingsStore } from './stores';
 import { NativeGlobalOverlays } from './features/shell/NativeGlobalOverlays';
 import { AndroidFullPlayer } from './components/player/AndroidFullPlayer';
+import { androidStripReserve, ANDROID_TAB_PATHS, usesAndroidRail } from './components/player/playerLayout';
 import NativeHome from './features/home/NativeHomeScreen';
 import NativeLibrary from './features/library/NativeLibraryScreen';
 import NativeSearch from './features/tidal/screens/NativeTidalScreen';
@@ -94,13 +95,17 @@ function AndroidContent() {
     const paper = useMemo(() => ({ ...base, colors: { ...base.colors, ...theme.colors }, fonts: createPaperFonts(base.fonts) }), [base, theme.colors]);
     const appearance = useMemo(() => ({ ...theme.colors, dark: String(isDark), motion: config.lightweightMode ? 'off' : 'on' }), [theme.colors, isDark, config.lightweightMode]);
     const path = state?.current.path;
+    // Unfolded, tab pages end where the right-edge strip begins (the Kotlin host applies the same margin).
+    const { width } = useWindowDimensions();
+    const tabSlot = useMemo(() => usesAndroidRail(width) ? [styles.fill, { marginRight: androidStripReserve(insets.right) }] : styles.fill,
+        [width, insets.right]);
     return <PaperProvider theme={paper}>
         <View style={styles.fill}>
             <AppBootstraps isAppReady={ready} />
             <Host style={styles.fill} ready={ready} onboardingRequired={!completed} playerExpanded={visible}
                 appearance={appearance} bottomInset={insets.bottom} sideInsets={{ top: insets.top, left: insets.left, right: insets.right }}
                 labels={{ '/': t('tabs.home'), '/library': t('tabs.library'), '/tidal': 'Buscar', '/playlists': t('tabs.playlists'), '/settings': t('tabs.settings') }} onState={onState}>
-                {ready ? state?.entries.filter(entry => entry.path !== '/player').map(entry => <Slot key={entry.key} entryKey={entry.key} style={styles.fill}>
+                {ready ? state?.entries.filter(entry => entry.path !== '/player').map(entry => <Slot key={entry.key} entryKey={entry.key} style={ANDROID_TAB_PATHS.has(entry.path) ? tabSlot : styles.fill}>
                     <RouteContext.Provider value={{ entry, focused: entry.key === state.current.key }}>
                         <ServiceAdapter entry={entry} />
                     </RouteContext.Provider>

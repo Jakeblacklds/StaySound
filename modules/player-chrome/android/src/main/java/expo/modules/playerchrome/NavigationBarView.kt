@@ -28,6 +28,7 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
     private var appearance = emptyMap<String, String>()
     private var motionEnabled = true
     private var vertical = false
+    private var iconOnly = false
 
     init {
         clipChildren = false; clipToPadding = false
@@ -63,6 +64,7 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
             tab.motionEnabled = motionEnabled
             tab.setColors(color(appearance["muted"]), color(appearance["accent"]))
             tab.select(key == activeKey, false)
+            tab.showLabel(!iconOnly)
         }
         row.post { if (isAttachedToWindow) moveIndicator(false) }
     }
@@ -86,18 +88,31 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
         // Palette tweens call this every frame; only re-seat the indicator when motion changes.
         if (motionChanged) moveIndicator(false)
     }
-    /** Unfolded, the dock stands up as a rail along the left edge; the same tabs stack, centred for the thumb. */
+    /** Stood up as a vertical strip, the same tabs stack; centred for the rail, sunk to the bottom when icon-only. */
     fun setVertical(value: Boolean) {
         if (vertical == value) return
         vertical = value
-        row.orientation = if (value) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
-        row.gravity = Gravity.CENTER
-        row.setPadding(if (value) 0 else px(8), if (value) px(8) else 0, if (value) 0 else px(8), if (value) px(8) else 0)
+        relayoutTabs()
+    }
+    /** The right-edge strip: icons without labels, stacked at the bottom under the compact mini player. */
+    fun setIconOnly(value: Boolean) {
+        if (iconOnly == value) return
+        iconOnly = value
+        tabs.values.forEach { it.showLabel(!value) }
+        relayoutTabs()
+    }
+    private fun relayoutTabs() {
+        surface.vertical = vertical
+        row.orientation = if (vertical) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        row.gravity = if (vertical && iconOnly) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL else Gravity.CENTER
+        val pad = if (iconOnly) px(StripGeometry.PAD.toInt()) else px(8)
+        row.setPadding(if (vertical) 0 else px(8), if (vertical) pad else 0, if (vertical) 0 else px(8), if (vertical) pad else 0)
         for (i in 0 until row.childCount) row.getChildAt(i).layoutParams = tabParams()
         surface.resetIndicator()
         row.post { if (isAttachedToWindow) moveIndicator(false) }
     }
-    private fun tabParams() = if (vertical) LinearLayout.LayoutParams(-1, px(RAIL_TAB_HEIGHT)) else LinearLayout.LayoutParams(0, -1, 1f)
+    private fun tabParams() = if (vertical) LinearLayout.LayoutParams(-1, px(if (iconOnly) StripGeometry.TAB.toInt() else RAIL_TAB_HEIGHT))
+        else LinearLayout.LayoutParams(0, -1, 1f)
     fun setSurfaceColor(value: Int) { surface.ink = value }
     fun setShadeOpacity(value: Float) { surface.shadeOpacity = value }
     fun setDark(value: Boolean) { surface.dark = value }
@@ -144,19 +159,25 @@ private class DockSurface(context: Context) : View(context) {
         set(value) { field = value; invalidate() }
     var dark = true
         set(value) { field = value; updateShade(); invalidate() }
+    /** The grounding shade belongs to the bottom dock; standing up, it would band the strip. */
+    var vertical = false
+        set(value) { field = value; updateShade(); invalidate() }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         bounds.set(0f, 0f, w.toFloat(), h.toFloat()); updateShade()
     }
     private fun updateShade() {
         if (height <= 0) return
+        if (vertical) { shade = null; return }
         shade = LinearGradient(0f, height * 0.25f, 0f, height.toFloat(),
             Color.TRANSPARENT, if (dark) 0x0F000000 else 0x08000000, Shader.TileMode.CLAMP)
     }
     override fun onDraw(canvas: Canvas) {
         paint.shader = null; paint.color = ink
         canvas.drawRoundRect(bounds, dp(24f), dp(24f), paint)
-        paint.shader = shade; paint.alpha = (255 * shadeOpacity.coerceIn(0f, 1f)).toInt()
-        canvas.drawRoundRect(bounds, dp(24f), dp(24f), paint)
+        if (shade != null) {
+            paint.shader = shade; paint.alpha = (255 * shadeOpacity.coerceIn(0f, 1f)).toInt()
+            canvas.drawRoundRect(bounds, dp(24f), dp(24f), paint)
+        }
         paint.shader = null
         if (indicatorReady) {
             paint.color = ColorUtils.setAlphaComponent(accent, if (dark) 38 else 26)
@@ -202,6 +223,8 @@ private class NativeTab(context: Context, name: String, label: String) {
         })
         update()
     }
+    /** Hidden labels stay as the button's contentDescription for TalkBack. */
+    fun showLabel(value: Boolean) { text.visibility = if (value) View.VISIBLE else View.GONE }
     fun setColors(muted: Int, accent: Int) {
         this.muted = muted; this.accent = accent
         glyph.muted = muted; glyph.accent = accent; update()

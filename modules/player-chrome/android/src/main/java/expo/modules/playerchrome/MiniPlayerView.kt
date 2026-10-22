@@ -52,6 +52,7 @@ class MiniPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     private var skipDirection = 1f
     private var trackShift = 0f
     private var swapping = false
+    private var compact = false
 
     init {
         content.setPadding(px(10), 0, px(4), 0)
@@ -122,7 +123,27 @@ class MiniPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
             settleTrack(); settleGlyphs()
         }
     }
+    /**
+     * In the right-edge strip the mini stands upright: the shared cover on top opens the player and
+     * play/pause sits below it. Title and artist stay in the open button's TalkBack label.
+     */
+    fun setCompact(value: Boolean) {
+        if (compact == value) return
+        compact = value
+        content.orientation = if (value) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        content.gravity = if (value) Gravity.CENTER_HORIZONTAL or Gravity.TOP else Gravity.CENTER_VERTICAL
+        if (value) content.setPadding(0, 0, 0, px(8)) else content.setPadding(px(10), 0, px(4), 0)
+        // 8dp + 48dp cover + 4dp: the cover itself is the open target.
+        open.layoutParams = if (value) LinearLayout.LayoutParams(-1, px(60)) else LinearLayout.LayoutParams(0, -1, 1f)
+        metadata.visibility = if (value) GONE else VISIBLE
+        next.visibility = if (value) GONE else VISIBLE
+        requestLayout()
+    }
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        if (compact) {
+            previous.visibility = GONE
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec); return
+        }
         // At compact widths and large type, prioritise the title and primary controls.
         previous.visibility = if (View.MeasureSpec.getSize(widthMeasureSpec) >= dp(350f) &&
             resources.configuration.fontScale < 1.3f) VISIBLE else GONE
