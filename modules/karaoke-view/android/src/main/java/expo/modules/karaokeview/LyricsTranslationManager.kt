@@ -51,7 +51,7 @@ internal object LyricsTranslationManager {
         paint: Paint,
         marginLeft: Float,
         lineHeight: Float,
-        isRtlLine: Boolean,
+        alignEnd: Boolean,
         maxWidth: Float
     ) {
         val yOffset = line.y + line.translationY
@@ -62,7 +62,7 @@ internal object LyricsTranslationManager {
         for (i in line.translationRows.indices) {
             val rowText = line.translationRows[i]
             val textWidth = paint.measureText(rowText)
-            val x = if (isRtlLine) {
+            val x = if (alignEnd) {
                 marginLeft + maxWidth - textWidth
             } else {
                 marginLeft
@@ -81,7 +81,7 @@ internal object LyricsTranslationManager {
         paint: Paint,
         marginLeft: Float,
         lineHeight: Float,
-        isRtlLine: Boolean,
+        alignEnd: Boolean,
         maxWidth: Float
     ) {
         val yOffset = line.y + line.romanizationY
@@ -91,7 +91,7 @@ internal object LyricsTranslationManager {
         for (i in line.romanizationRows.indices) {
             val rowText = line.romanizationRows[i]
             val textWidth = paint.measureText(rowText)
-            val x = if (isRtlLine) {
+            val x = if (alignEnd) {
                 marginLeft + maxWidth - textWidth
             } else {
                 marginLeft

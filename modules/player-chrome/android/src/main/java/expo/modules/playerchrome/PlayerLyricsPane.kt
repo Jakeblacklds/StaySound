@@ -110,6 +110,8 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         if (lastFont != font) { lastFont = font; karaoke.setLyricsFont(font) }
         // Lyrics timed per line have no word timing, so they light up whole instead of sweeping.
         karaoke.setIsLineByLine(state.optBoolean("lineSynced"))
+        // The source's own translation when it has one; the rest is machine-translated in Kotlin.
+        karaoke.setTranslationTarget(if (state.optBoolean("translate")) state.optString("translateTo", "es") else null)
         if (lastMotion != motion) { lastMotion = motion; karaoke.setMotionProfile(motion) }
         // One layer speaks at a time: a showy lyric animation turns the backdrop down.
         spectrum.setIntensity(if (motion in LOUD_MOTIONS) 0.55f else 1f)
@@ -160,7 +162,8 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     }
     private fun rebuildToolbar() {
         val choices = state.optJSONArray("choices")?.length() ?: 0
-        val key = listOf(state.optLong("offset"), state.optString("font"), state.optString("motionId"), state.optString("choiceId"), choices, state.optString("choiceLabel")).joinToString("|")
+        val translating = state.optBoolean("translate")
+        val key = listOf(state.optLong("offset"), state.optString("font"), state.optString("motionId"), state.optString("choiceId"), choices, state.optString("choiceLabel"), translating).joinToString("|")
         if (key == lastToolbar) { updateToolbar(); return }; lastToolbar = key
         toolbar.removeAllViews(); toolbarItems.clear()
         fun item(child: View) {
@@ -177,6 +180,10 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         // Every lyric found stays here, so the automatic pick can always be overridden.
         if (choices > 0) item(iconLabel("layers-outline", "Letras", "lyricsChoices") { openChoices() })
         item(iconLabel("format-font",state.optString("fontLabel", "Clásica"), "lyricsFont"))
+        item(label("Traducción", "lyricsTranslate").apply {
+            setTextColor(if (translating) c("lyricsAccent", "accent") else c("lyricsSecondary"))
+            contentDescription = if (translating) "Ocultar traducción" else "Mostrar traducción"
+        })
         val motions = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         listOf("stardust" to "star-four-points", "aurora" to "aurora", "neon" to "cricket", "ember" to "candle", "silk" to "water").forEach { (id, icon) ->
             val button = PlayerControl(context, icon, 18f, "Estilo de animación $id") { send("lyricsMotion", mapOf("id" to id)) }

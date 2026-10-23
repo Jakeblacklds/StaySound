@@ -21,6 +21,8 @@ export interface KaraokeWordRaw {
     sp?: boolean; // Preserve a trailing space after this fragment
     bg?: boolean; // Background vocal / harmony fragment
     p?: boolean;  // Continuation of previous visual word
+    t?: string;   // Line translation, carried on the line's first fragment
+    op?: boolean; // Line sung by the second voice of a duet (drawn on the right)
 }
 
 // Processed word with layout info

@@ -39,6 +39,11 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     }
 
     private val lyricsParser = LyricsParser()
+    private val machineTranslator = LyricsMachineTranslator()
+    /** Language translations are shown in, or null while translations are off. */
+    private var translationTarget: String? = null
+    /** Each line's translation as the source shipped it; machine translations only fill the gaps. */
+    private var sourceTranslations: List<String?> = emptyList()
     private val lyricsLayoutEngine = LyricsLayoutEngine()
     private val touchController = KaraokeTouchController(resources.displayMetrics.density)
     private val introRenderer = KaraokeIntroRenderer(resources.displayMetrics.density)
@@ -292,6 +297,47 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         invalidate()
     }
 
+    /** Shows each line's translation in [target] (a language code), or hides them for null. */
+    fun setTranslationTarget(target: String?) {
+        val next = target?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (translationTarget == next) return
+        translationTarget = next
+        val romanize = displayMode == "romanize" || displayMode == "both"
+        displayMode = when {
+            next != null && romanize -> "both"
+            next != null -> "translate"
+            romanize -> "romanize"
+            else -> "none"
+        }
+        requestMachineTranslations()
+        precomputePositions()
+        invalidate()
+    }
+
+    private fun requestMachineTranslations() {
+        for ((index, line) in lines.withIndex()) line.translatedText = sourceTranslations.getOrNull(index)
+        val target = translationTarget
+        if (target == null) { machineTranslator.cancel(); return }
+        val missing = lines.indices.filter { lines[it].translatedText == null && !lines[it].isGap && lines[it].words.isNotEmpty() }
+        if (missing.isEmpty()) return
+        val texts = missing.map { index ->
+            val words = lines[index].words
+            buildString {
+                words.forEachIndexed { i, word ->
+                    if (LyricsVisualWords.shouldInsertSpacing(words.getOrNull(i - 1), word)) append(' ')
+                    append(word.text)
+                }
+            }
+        }
+        val requested = lines
+        machineTranslator.translate("$lyricsSignature:${texts.hashCode()}", texts, target) { translated ->
+            if (lines !== requested || translationTarget != target) return@translate
+            missing.forEachIndexed { i, index -> translated.getOrNull(i)?.let { lines[index].translatedText = it } }
+            precomputePositions()
+            invalidate()
+        }
+    }
+
     fun setEnableSpectralParticles(enabled: Boolean) {
         enableSpectralParticles = enabled
         if (!enabled) {
@@ -515,6 +561,8 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
 
         lines = nextLines
         lyricsSignature = nextSignature
+        sourceTranslations = nextLines.map { it.translatedText }
+        requestMachineTranslations()
         firstLineStartMs = lines.firstOrNull()?.startMs ?: 0L
         lookupTable = if (lines.isNotEmpty()) LyricsLookupTable(lines) else null
         lastEmittedLineIndex = -1
@@ -783,6 +831,8 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
                 config = KaraokeLineRenderConfig(
                     density = density,
                     marginLeft = marginLeft,
+                    marginRight = marginRight,
+                    viewWidth = width.toFloat(),
                     lineHeight = lineHeight,
                     backgroundLineHeight = backgroundLineHeight,
                     hierarchyTransitionWindowMs = hierarchyTransitionWindowMs,

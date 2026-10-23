@@ -26,6 +26,10 @@ internal class LyricsLayoutEngine {
         if (config.width <= 0) return
 
         val maxWidth = config.width - config.marginLeft - config.marginRight
+        // In a duet every voiced line wraps a little short of the full measure, so the second
+        // voice, pushed to the right edge, never reads as just another left-aligned line.
+        val isDuet = lines.any { it.oppositeTurn }
+        val voiceWidth = if (isDuet) maxWidth * DUET_MEASURE else maxWidth
         var currentY = 0f
 
         val showTranslation = displayMode == "translate" || displayMode == "both"
@@ -45,7 +49,7 @@ internal class LyricsLayoutEngine {
                     words = line.words,
                     paint = mainPaint,
                     subtextPaint = backgroundPaint,
-                    maxWidth = maxWidth,
+                    maxWidth = voiceWidth,
                     topOffset = 0f,
                     rowHeight = config.lineHeight,
                     subtextRowHeight = config.backgroundLineHeight,
@@ -70,7 +74,7 @@ internal class LyricsLayoutEngine {
                     words = line.backgroundWords,
                     paint = backgroundPaint,
                     subtextPaint = backgroundPaint,
-                    maxWidth = maxWidth,
+                    maxWidth = voiceWidth,
                     topOffset = line.backgroundTopOffset,
                     rowHeight = config.backgroundLineHeight,
                     subtextRowHeight = config.backgroundLineHeight,
@@ -94,6 +98,9 @@ internal class LyricsLayoutEngine {
                 for ((_, rowWords) in bgRows) {
                     LyricsBidiHelper.adjustOffsetsForRtl(rowWords, maxWidth)
                 }
+            } else if (line.oppositeTurn) {
+                alignRowsToEnd(line.words, maxWidth)
+                alignRowsToEnd(line.backgroundWords, maxWidth)
             }
             // Translation & Romanization block layouts
             var blockY = maxOf(
@@ -107,7 +114,7 @@ internal class LyricsLayoutEngine {
                 val (rows, offset, height) = LyricsTranslationManager.layoutBlockText(
                     text = line.translatedText!!,
                     paint = backgroundPaint,
-                    maxWidth = maxWidth,
+                    maxWidth = voiceWidth,
                     topOffset = blockY + gap,
                     lineHeight = config.backgroundLineHeight
                 )
@@ -127,7 +134,7 @@ internal class LyricsLayoutEngine {
                 val (rows, offset, height) = LyricsTranslationManager.layoutBlockText(
                     text = line.romanizedText!!,
                     paint = backgroundPaint,
-                    maxWidth = maxWidth,
+                    maxWidth = voiceWidth,
                     topOffset = blockY + gap,
                     lineHeight = config.backgroundLineHeight
                 )
@@ -150,6 +157,15 @@ internal class LyricsLayoutEngine {
             }
 
             currentY += line.totalHeight + config.lineSpacing
+        }
+    }
+
+    /** Slides each wrapped row right until it ends on the right edge, keeping reading order. */
+    private fun alignRowsToEnd(words: List<LyricWord>, maxWidth: Float) {
+        for ((_, rowWords) in words.groupBy { it.yOffset }) {
+            val rowRight = rowWords.maxOf { it.xOffset + it.width }
+            val shift = maxWidth - rowRight
+            for (word in rowWords) word.xOffset += shift
         }
     }
 
@@ -291,4 +307,9 @@ internal class LyricsLayoutEngine {
         val height: Float,
         val width: Float,
     )
+
+    private companion object {
+        /** Share of the measure a duet's lines may fill before wrapping. */
+        const val DUET_MEASURE = 0.84f
+    }
 }

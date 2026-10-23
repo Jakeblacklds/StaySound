@@ -65,6 +65,10 @@ type KpoeLine = {
     syllabus?: KpoeSyllable[];
     element?: {
         songPart?: string;
+        singer?: string;
+    };
+    translation?: {
+        text?: string;
     };
 };
 
@@ -72,6 +76,7 @@ type KpoePayload = {
     metadata?: {
         source?: string;
         totalDuration?: string;
+        agents?: Record<string, { type?: string; alias?: string }>;
     };
     lyrics?: KpoeLine[];
 };
@@ -631,11 +636,55 @@ class AppleWordLyricsService {
         };
     }
 
-    private finalizeLineFragments(target: KaraokeWordRaw[], mainWords: KaraokeWordRaw[], backgroundWords: KaraokeWordRaw[]) {
+    private finalizeLineFragments(
+        target: KaraokeWordRaw[],
+        mainWords: KaraokeWordRaw[],
+        backgroundWords: KaraokeWordRaw[],
+        line?: { translation?: string | null; opposite?: boolean }
+    ) {
         const lineWords = [...mainWords, ...backgroundWords];
         if (!lineWords.length) return;
         lineWords[lineWords.length - 1].n = true;
+        const translation = line?.translation?.replace(/\s+/g, ' ').trim();
+        if (translation) lineWords[0].t = translation;
+        if (line?.opposite) lineWords[0].op = true;
         target.push(...lineWords);
+    }
+
+    /**
+     * Which lines a duet's second voice sings, the way am-lyrics seats singers: groups stay
+     * left, each change of person swaps sides, and a song sung almost entirely on the right
+     * is mirrored so the lead keeps the left.
+     */
+    private oppositeTurns(lineSingers: Array<string | undefined>, agentTypes: Record<string, string>): boolean[] {
+        const sides: Array<'start' | 'end' | undefined> = [];
+        let left = true;
+        let lastPerson: string | null = null;
+        let right = 0;
+        let seated = 0;
+
+        for (const singer of lineSingers) {
+            let side: 'start' | 'end' | undefined;
+            if (singer) {
+                const type = agentTypes[singer] ?? (singer === 'v1000' ? 'group' : singer === 'v2000' ? 'other' : 'person');
+                if (type === 'group') {
+                    side = 'start';
+                } else {
+                    if (lastPerson === null) left = type !== 'other';
+                    else if (singer !== lastPerson) left = !left;
+                    side = left ? 'start' : 'end';
+                    lastPerson = singer;
+                }
+            }
+            if (side) {
+                seated += 1;
+                if (side === 'end') right += 1;
+            }
+            sides.push(side);
+        }
+
+        const mirror = seated > 0 && Math.round((right / seated) * 100) >= 85;
+        return sides.map(side => (mirror ? side === 'start' : side === 'end'));
     }
 
     private parseTTML(ttmlText: string, song: string, artist: string, fallbackDurationSec?: number): KaraokeLyricsJSON | null {
@@ -645,7 +694,27 @@ class AppleWordLyricsService {
             const paragraphs = this.getElementsByLocalName(xml, 'p');
             const lyrics: KaraokeWordRaw[] = [];
 
-            for (const paragraph of paragraphs) {
+            const agentTypes: Record<string, string> = {};
+            for (const agent of this.getElementsByLocalName(xml, 'agent')) {
+                const id = agent.getAttribute('xml:id');
+                const type = agent.getAttribute('type');
+                if (id && type) agentTypes[id] = type;
+            }
+            // Apple ships translations in the head, keyed to each line's itunes:key.
+            const translations: Record<string, string> = {};
+            for (const translation of this.getElementsByLocalName(xml, 'translation')) {
+                for (const text of this.getElementsByLocalName(translation, 'text')) {
+                    const key = text.getAttribute('for');
+                    const value = this.decodeXmlEntities(text.textContent ?? '').replace(/\s+/g, ' ').trim();
+                    if (key && value) translations[key] = value;
+                }
+            }
+            const opposite = this.oppositeTurns(
+                paragraphs.map(paragraph => paragraph.getAttribute('ttm:agent') || undefined),
+                agentTypes
+            );
+
+            for (const [paragraphIndex, paragraph] of paragraphs.entries()) {
                 const paragraphBegin = this.parseTtmlTimestamp(paragraph.getAttribute('begin'));
                 const paragraphEnd = this.parseTtmlTimestamp(paragraph.getAttribute('end'));
                 const mainWords: KaraokeWordRaw[] = [];
@@ -723,7 +792,11 @@ class AppleWordLyricsService {
                     });
                 }
 
-                this.finalizeLineFragments(lyrics, mainWords, backgroundWords);
+                const key = paragraph.getAttribute('itunes:key');
+                this.finalizeLineFragments(lyrics, mainWords, backgroundWords, {
+                    translation: key ? translations[key] : null,
+                    opposite: opposite[paragraphIndex],
+                });
             }
 
             return this.buildLyricsPayload(song, artist, lyrics, fallbackDurationSec);
@@ -733,10 +806,16 @@ class AppleWordLyricsService {
     }
 
     private convertKpoeLyrics(payload: KpoePayload, song: string, artist: string, fallbackDurationSec?: number): KaraokeLyricsJSON | null {
-        const lines = Array.isArray(payload.lyrics) ? payload.lyrics : [];
+        const lines = (Array.isArray(payload.lyrics) ? payload.lyrics : []).filter(Boolean);
         const lyrics: KaraokeWordRaw[] = [];
 
-        for (const line of lines) {
+        const agentTypes: Record<string, string> = {};
+        for (const [key, agent] of Object.entries(payload.metadata?.agents ?? {})) {
+            if (agent?.type) agentTypes[agent.alias || key] = agent.type;
+        }
+        const opposite = this.oppositeTurns(lines.map(line => line.element?.singer), agentTypes);
+
+        for (const [lineIndex, line] of lines.entries()) {
             const mainWords: KaraokeWordRaw[] = [];
             const backgroundWords: KaraokeWordRaw[] = [];
             const syllabus = Array.isArray(line.syllabus) ? line.syllabus : [];
@@ -771,7 +850,10 @@ class AppleWordLyricsService {
                 });
             }
 
-            this.finalizeLineFragments(lyrics, mainWords, backgroundWords);
+            this.finalizeLineFragments(lyrics, mainWords, backgroundWords, {
+                translation: line.translation?.text,
+                opposite: opposite[lineIndex],
+            });
         }
 
         const metadataDuration = this.parseDurationString(payload.metadata?.totalDuration);

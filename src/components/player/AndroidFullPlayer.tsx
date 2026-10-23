@@ -47,6 +47,8 @@ export function AndroidFullPlayer() {
     const spectrumDelay = useSettingsStore(s => s.spectrumDelayMs);
     const sources = useSettingsStore(s => s.lyricsSources);
     const lyricsFont = useSettingsStore(s => s.lyricsFont);
+    const lyricsTranslate = useSettingsStore(s => s.lyricsTranslate);
+    const language = useSettingsStore(s => s.language);
     const blocked = useUIStore(s => s.actionSheetVisible || s.confirmModalVisible);
     const [lyricsVisible, setLyricsVisible] = useState(false);
     const [refreshNonce, setRefreshNonce] = useState(0);
@@ -94,6 +96,8 @@ export function AndroidFullPlayer() {
         choiceLabel: lyricsState.activeSyncedLyricsOption
             ? `${lyricsState.activeSyncedLyricsOption.providerLabel} · ${lineSynced ? 'línea' : 'palabra'}` : '',
         lineSynced,
+        // Kotlin shows the source's own translations and machine-translates the rest into the app language.
+        translate: lyricsTranslate, translateTo: language,
         choices: lyricsState.trackLyricsOptions.map(option => ({
             id: option.id, title: option.trackName ?? option.label, artist: option.artistName ?? track?.artist ?? '',
             album: option.albumName, duration: option.durationSec, provider: option.providerLabel,
@@ -102,7 +106,8 @@ export function AndroidFullPlayer() {
     }), [lyricsState.isLyricsLoading, lyricsState.isDownloadingLrc, lyricsState.hasResolvedLyricsAttempt,
         lyricsState.displayLyrics, lyricsState.lyricsControlsExpanded, lyricsState.lyricsTimingOffsetMs,
         lyricsState.appliedMotionProfile, lyricsState.selectedMotionOptionId, lyricsState.activeMotionOption,
-        lyricsFont, lyricsState.activeSyncedLyricsOption, lyricsState.trackLyricsOptions, lineSynced, track?.artist]);
+        lyricsFont, lyricsState.activeSyncedLyricsOption, lyricsState.trackLyricsOptions, lineSynced, track?.artist,
+        lyricsTranslate, language]);
     const miniCanPreview = !!pending && (!track || track.id === pending.id ||
         track.source === 'tidal' || track.source === 'tidal_stream' || track.source === 'spotify' || !!track.cloudOnly);
     const miniTrack = miniCanPreview ? pending : track;
@@ -248,6 +253,7 @@ export function AndroidFullPlayer() {
                 case 'lyricsControls': lyricsState.setLyricsControlsExpanded(previous => !previous); break;
                 case 'lyricsChoice': if (event.id) lyricsState.handleSelectLyricsOption(event.id); break;
                 case 'lyricsMotion': if (LYRICS_MOTION_OPTIONS.some(o => o.id === event.id)) lyricsState.setSelectedMotionOptionId(event.id as typeof lyricsState.selectedMotionOptionId); break;
+                case 'lyricsTranslate': settings.setLyricsTranslate(!settings.lyricsTranslate); break;
                 case 'lyricsFont': { const i = LYRICS_FONT_OPTIONS.findIndex(f => f.id === settings.lyricsFont); settings.setLyricsFont(LYRICS_FONT_OPTIONS[(i + 1) % LYRICS_FONT_OPTIONS.length].id); break; }
                 case 'spectrumTheme': if (['aurora', 'columns', 'caustics', 'refractionVeil'].includes(String(event.value))) settings.setSpectrumTheme(event.value as SpectrumTheme); break;
                 case 'spectrumDelay': if (typeof event.value === 'number') settings.setSpectrumDelayMs(event.value); break;

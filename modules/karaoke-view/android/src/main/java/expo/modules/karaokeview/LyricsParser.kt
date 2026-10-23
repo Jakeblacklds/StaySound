@@ -8,6 +8,7 @@ internal class LyricsParser {
         
         var currentLineTranslatedText: String? = null
         var currentLineRomanizedText: String? = null
+        var currentLineOpposite = false
 
         for (wordMap in data) {
             val text = wordMap["w"] as? String ?: ""
@@ -34,6 +35,9 @@ internal class LyricsParser {
             }
             if (lineRomanized != null) {
                 currentLineRomanizedText = lineRomanized
+            }
+            if (wordMap["op"] as? Boolean == true) {
+                currentLineOpposite = true
             }
 
             if (hasSourceSpacing) {
@@ -95,15 +99,16 @@ internal class LyricsParser {
             }
 
             if (wordMap["n"] as? Boolean == true) {
-                finalizeParsedLine(result, currentMainWords, currentBackgroundWords, currentLineTranslatedText, currentLineRomanizedText)
+                finalizeParsedLine(result, currentMainWords, currentBackgroundWords, currentLineTranslatedText, currentLineRomanizedText, currentLineOpposite)
                 currentMainWords = mutableListOf()
                 currentBackgroundWords = mutableListOf()
                 currentLineTranslatedText = null
                 currentLineRomanizedText = null
+                currentLineOpposite = false
             }
         }
 
-        finalizeParsedLine(result, currentMainWords, currentBackgroundWords, currentLineTranslatedText, currentLineRomanizedText)
+        finalizeParsedLine(result, currentMainWords, currentBackgroundWords, currentLineTranslatedText, currentLineRomanizedText, currentLineOpposite)
         return result
     }
 
@@ -113,6 +118,7 @@ internal class LyricsParser {
         backgroundWords: MutableList<LyricWord>,
         lineTranslatedText: String?,
         lineRomanizedText: String?,
+        lineOpposite: Boolean,
     ) {
         val normalizedMainWords = if (mainWords.isNotEmpty()) {
             mainWords.toMutableList()
@@ -139,6 +145,7 @@ internal class LyricsParser {
             ).apply {
                 translatedText = lineTranslatedText
                 romanizedText = lineRomanizedText
+                oppositeTurn = lineOpposite
             }
         )
     }

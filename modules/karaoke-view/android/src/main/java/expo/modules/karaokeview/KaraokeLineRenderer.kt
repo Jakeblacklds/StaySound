@@ -16,6 +16,9 @@ private const val LINE_LIGHT_MS = 220f
 internal data class KaraokeLineRenderConfig(
     val density: Float,
     val marginLeft: Float,
+    val marginRight: Float,
+    /** The lyric view's own width; a canvas can be wider (a parent's bitmap, an offscreen layer). */
+    val viewWidth: Float,
     val lineHeight: Float,
     val backgroundLineHeight: Float,
     val hierarchyTransitionWindowMs: Float,
@@ -156,7 +159,7 @@ internal class KaraokeLineRenderer {
             else -> 180
         }.coerceIn(24, 255)
         canvas.save()
-        canvas.scale(scale, scale, config.marginLeft, line.y + line.focusCenterYOffset)
+        canvas.scale(scale, scale, scalePivotX(line, config), line.y + line.focusCenterYOffset)
 
         if (line.isGap) {
             config.basePaint.alpha = baseAlpha
@@ -245,6 +248,7 @@ internal class KaraokeLineRenderer {
                     callbacks = callbacks,
                 )
             }
+            drawLineTranslation(canvas, line, visualRelativeIndex == 0, blurRadius, config)
             canvas.restore()
             return
         }
@@ -383,19 +387,7 @@ internal class KaraokeLineRenderer {
             )
         }
 
-        // Draw Block Translation
-        if (line.translationRows.isNotEmpty()) {
-            val transPaint = if (visualRelativeIndex == 0) config.backgroundHighlightPaint else config.backgroundBasePaint
-            LyricsTranslationManager.drawTranslationBlock(
-                canvas = canvas,
-                line = line,
-                paint = transPaint,
-                marginLeft = config.marginLeft,
-                lineHeight = config.backgroundLineHeight,
-                isRtlLine = line.words.any { LyricsBidiHelper.isRtl(it.text) },
-                maxWidth = canvas.width.toFloat() - config.marginLeft * 2f
-            )
-        }
+        drawLineTranslation(canvas, line, visualRelativeIndex == 0, blurRadius, config)
 
         // Draw Block Romanization
         if (line.romanizationRows.isNotEmpty()) {
@@ -406,8 +398,8 @@ internal class KaraokeLineRenderer {
                 paint = romPaint,
                 marginLeft = config.marginLeft,
                 lineHeight = config.backgroundLineHeight,
-                isRtlLine = line.words.any { LyricsBidiHelper.isRtl(it.text) },
-                maxWidth = canvas.width.toFloat() - config.marginLeft * 2f
+                alignEnd = alignsToEnd(line),
+                maxWidth = config.viewWidth - config.marginLeft - config.marginRight
             )
         }
 
@@ -475,7 +467,7 @@ internal class KaraokeLineRenderer {
 
         canvas.save()
         canvas.translate(0f, rise)
-        canvas.scale(scale, scale, config.marginLeft, line.y + line.focusCenterYOffset)
+        canvas.scale(scale, scale, scalePivotX(line, config), line.y + line.focusCenterYOffset)
 
         config.basePaint.alpha = baseAlpha
         // Quantised so a continuously changing radius does not rebuild a filter every frame.
@@ -490,6 +482,17 @@ internal class KaraokeLineRenderer {
             config.highlightPaint.alpha = litAlpha.toInt().coerceIn(0, 255)
             for (word in line.words) callbacks.drawWord(canvas, line, word, config.highlightPaint)
             config.highlightPaint.alpha = 255
+        }
+        if (line.translationRows.isNotEmpty()) {
+            // The translation follows its line: resting tone, brightening while the line is sung.
+            val paint = config.backgroundHighlightPaint
+            val restoreAlpha = paint.alpha
+            val restoreFilter = paint.maskFilter
+            paint.alpha = maxOf(baseAlpha.toFloat(), litAlpha).toInt().coerceIn(0, 255)
+            paint.maskFilter = if (blurPx > 0.4f) BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL) else null
+            drawTranslation(canvas, line, paint, config)
+            paint.alpha = restoreAlpha
+            paint.maskFilter = restoreFilter
         }
         canvas.restore()
     }
@@ -552,6 +555,35 @@ internal class KaraokeLineRenderer {
             isBackground = true,
             dimAlpha = (188f * layerVisibility).toInt().coerceIn(0, 188),
             litAlpha = (255f * layerVisibility).toInt().coerceIn(0, 255),
+        )
+    }
+
+    private fun alignsToEnd(line: LyricLine): Boolean =
+        line.oppositeTurn || line.words.any { LyricsBidiHelper.isRtl(it.text) }
+
+    /** Lines grow and shrink from the edge they hang on, so the second voice anchors right. */
+    private fun scalePivotX(line: LyricLine, config: KaraokeLineRenderConfig): Float =
+        if (line.oppositeTurn) config.viewWidth - config.marginRight else config.marginLeft
+
+    /** The translation shares its line's focus: lit while sung, blurred as far as the line is. */
+    private fun drawLineTranslation(canvas: Canvas, line: LyricLine, isActive: Boolean, blurRadius: Float, config: KaraokeLineRenderConfig) {
+        if (line.translationRows.isEmpty()) return
+        val paint = if (isActive) config.backgroundHighlightPaint else config.backgroundBasePaint
+        val restoreFilter = paint.maskFilter
+        paint.maskFilter = if (blurRadius > 0f) BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL) else null
+        drawTranslation(canvas, line, paint, config)
+        paint.maskFilter = restoreFilter
+    }
+
+    private fun drawTranslation(canvas: Canvas, line: LyricLine, paint: Paint, config: KaraokeLineRenderConfig) {
+        LyricsTranslationManager.drawTranslationBlock(
+            canvas = canvas,
+            line = line,
+            paint = paint,
+            marginLeft = config.marginLeft,
+            lineHeight = config.backgroundLineHeight,
+            alignEnd = alignsToEnd(line),
+            maxWidth = config.viewWidth - config.marginLeft - config.marginRight
         )
     }
 

@@ -51,6 +51,8 @@ data class LyricLine(
     var focusCenterYOffset: Float = 0f,
     var backgroundPlacement: BackgroundPlacement = BackgroundPlacement.AFTER,
     var isGap: Boolean = false,
+    /** Sung by a duet's second voice: laid out against the right edge, like am-lyrics' singer-right. */
+    var oppositeTurn: Boolean = false,
     var translatedText: String? = null,
     var romanizedText: String? = null,
     var translationRows: List<String> = emptyList(),

@@ -36,6 +36,8 @@ interface SettingsState extends ThemeConfig {
     lyricsSources: LyricsSourceId[];
     /** Typography used by the native synchronized lyrics renderer. */
     lyricsFont: LyricsFontId;
+    /** Show each lyric line's translation under it (the source's own, else machine translated). */
+    lyricsTranslate: boolean;
     /** Other StaySounds nearby can find this phone and offer it songs (Android, while open). */
     nearbyReceive: boolean;
     _hasHydrated: boolean;
@@ -61,6 +63,7 @@ interface SettingsActions {
     setSpectrumTheme: (theme: SpectrumTheme) => void;
     setLyricsSourceEnabled: (sourceId: LyricsSourceId, enabled: boolean) => void;
     setLyricsFont: (font: LyricsFontId) => void;
+    setLyricsTranslate: (enabled: boolean) => void;
     setNearbyReceive: (enabled: boolean) => void;
     resetEqualizer: () => void;
     setHasHydrated: (hasHydrated: boolean) => void;
@@ -84,6 +87,7 @@ const initialState: SettingsState = {
     spectrumTheme: 'aurora',
     lyricsSources: [...DEFAULT_LYRICS_SOURCE_IDS],
     lyricsFont: 'classic',
+    lyricsTranslate: false,
     nearbyReceive: false,
     _hasHydrated: false,
 };
@@ -94,7 +98,7 @@ export const SPECTRUM_DELAY_STEP = 20;
 
 type PersistedSettingsState = Pick<
     SettingsState,
-    'language' | 'tidalDownloadQuality' | 'tidalMirror' | 'style' | 'mode' | 'accentColor' | 'dynamicColors' | 'lightweightMode' | 'schemeVariant' | 'equalizer' | 'spectrumDelayMs' | 'spectrumTheme' | 'lyricsSources' | 'lyricsFont' | 'nearbyReceive'
+    'language' | 'tidalDownloadQuality' | 'tidalMirror' | 'style' | 'mode' | 'accentColor' | 'dynamicColors' | 'lightweightMode' | 'schemeVariant' | 'equalizer' | 'spectrumDelayMs' | 'spectrumTheme' | 'lyricsSources' | 'lyricsFont' | 'lyricsTranslate' | 'nearbyReceive'
 >;
 
 export const useSettingsStore = create<SettingsStore>()(
@@ -155,6 +159,7 @@ export const useSettingsStore = create<SettingsStore>()(
             }),
             setSpectrumTheme: (spectrumTheme) => set({ spectrumTheme }),
             setLyricsFont: (lyricsFont) => set({ lyricsFont: sanitizeLyricsFont(lyricsFont) }),
+            setLyricsTranslate: (lyricsTranslate) => set({ lyricsTranslate }),
             setLyricsSourceEnabled: (sourceId, enabled) => set(state => {
                 const current = new Set(state.lyricsSources);
                 if (enabled) {
@@ -198,6 +203,7 @@ export const useSettingsStore = create<SettingsStore>()(
                 spectrumTheme: state.spectrumTheme,
                 lyricsSources: state.lyricsSources,
                 lyricsFont: state.lyricsFont,
+                lyricsTranslate: state.lyricsTranslate,
                 nearbyReceive: state.nearbyReceive,
             }),
             onRehydrateStorage: () => (state) => {

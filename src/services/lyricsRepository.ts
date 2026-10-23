@@ -49,9 +49,10 @@ type AppleWordLyricsCachePayload = {
 };
 
 class LyricsRepositoryService {
-  // v5/v3 invalidate line-only misses from lookups with all featured artists.
-  private readonly APPLE_CACHE_PREFIX = 'apple-word-cache-v5';
-  private readonly TRACK_APPLE_CACHE_PREFIX = 'apple-word-track-cache-v5';
+  // v5/v3 invalidate line-only misses from lookups with all featured artists;
+  // apple v6 re-reads word lyrics so they carry duet sides and translations.
+  private readonly APPLE_CACHE_PREFIX = 'apple-word-cache-v6';
+  private readonly TRACK_APPLE_CACHE_PREFIX = 'apple-word-track-cache-v6';
   private readonly LRC_CACHE_PREFIX = 'lrc-lib-cache-v3';
   private readonly TRACK_LRC_CACHE_PREFIX = 'lrc-lib-track-cache-v3';
   // How long a "we tried and Apple/KPoe had nothing" result is trusted before re-checking.

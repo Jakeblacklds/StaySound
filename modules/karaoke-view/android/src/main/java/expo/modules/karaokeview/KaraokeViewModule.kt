@@ -117,6 +117,10 @@ class KaraokeViewModule : Module() {
                 view.setDisplayMode(value)
             }
 
+            Prop("translationTarget") { view: KaraokeView, value: String? ->
+                view.setTranslationTarget(value)
+            }
+
             Prop("lyricsFont") { view: KaraokeView, value: String? ->
                 view.setLyricsFont(value)
             }
