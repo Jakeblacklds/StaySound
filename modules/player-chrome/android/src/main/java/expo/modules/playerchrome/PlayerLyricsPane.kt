@@ -32,7 +32,9 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     private val quality = context.playerText(10f, 800).apply { gravity = Gravity.CENTER; letterSpacing=.2f/10f }
     private val metadata = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL; isClickable = true; isFocusable = true; contentDescription = "Abrir álbum"; setOnClickListener { route("album") } }
     private val transport = PlayerTransport(context, route, true)
-    private val progress = PlayerProgressView(context) { send("seek", mapOf("position" to it)) }
+    private val progress = PlayerProgressView(context) { send("seek", mapOf("position" to it)) }.also { bar ->
+        bar.onScrub = { scrub(it) }; bar.onScrubEnd = { endScrub(it) }
+    }
     private val fallback = context.playerText(18f, 600).apply { gravity = Gravity.CENTER }
     private val toolbar = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
     private val toolbarItems = mutableListOf<View>()
@@ -142,6 +144,9 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         progress.position(value)
         if (active) karaoke.updateTime((value + offset).coerceAtLeast(0))
     }
+    /** A progress-bar drag, here or in the full player beside the docked words, sweeps the lyrics with it. */
+    fun scrub(positionMs: Long) { if (active) karaoke.scrubTo((positionMs + offset).coerceAtLeast(0)) }
+    fun endScrub(committed: Boolean) { karaoke.endScrub(committed) }
     fun setLyrics(data: JSONObject) {
         val raw = data.optJSONArray("lines")?.toString() ?: "[]"
         if (raw == lastLyrics) return

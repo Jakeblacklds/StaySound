@@ -25,6 +25,10 @@ import expo.modules.karaokeview.motionprofiles.VelvetProfileRenderer
  */
 class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
     private companion object {
+        /** How long a released drag keeps its spot while the player's seek catches up. */
+        private const val SCRUB_HOLD_NS = 1_500_000_000L
+        /** A player sample this close to the released spot means the seek has landed. */
+        private const val SCRUB_LANDING_MS = 1_200L
         private const val MONOCHROME_FONT_SIZE_MIN_DP = 28f
         private const val MONOCHROME_FONT_SIZE_MAX_DP = 37.6f
         private const val MONOCHROME_FONT_SIZE_VW = 0.07f
@@ -40,6 +44,11 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
 
     private val lyricsParser = LyricsParser()
     private val machineTranslator = LyricsMachineTranslator()
+    /** Position a progress-bar drag is showing, or null while the playback clock drives the words. */
+    private var scrubTimeMs: Long? = null
+    private var scrubHoldUntilNanos = 0L
+    /** 0 following the song, 1 browsing by hand: every line unblurs and brightens enough to read. */
+    private var browseFocus = 0f
     /** Language translations are shown in, or null while translations are off. */
     private var translationTarget: String? = null
     /** Each line's translation as the source shipped it; machine translations only fill the gaps. */
@@ -572,8 +581,45 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         invalidate()
     }
 
+    /** Drives the words from a progress-bar drag: they fill or empty and scroll with the thumb. */
+    fun scrubTo(timeMs: Long) {
+        if (scrubTimeMs == null) {
+            touchController.cancelManualScroll()
+            clearSpectralParticles()
+        }
+        scrubTimeMs = timeMs.coerceAtLeast(0L)
+        scrubHoldUntilNanos = 0L
+        invalidate()
+    }
+
+    /**
+     * Ends a drag. A committed one keeps the released spot until the player reports the seek
+     * landing; a cancelled one hands the words straight back to the playback clock.
+     */
+    fun endScrub(committed: Boolean) {
+        val released = scrubTimeMs ?: return
+        scrubTimeMs = null
+        if (committed) {
+            val now = System.nanoTime()
+            scrubHoldUntilNanos = now + SCRUB_HOLD_NS
+            renderBaseTimeMs = released.toDouble()
+            renderBaseNanos = now
+            hasTimeBase = true
+        }
+        invalidate()
+    }
+
     fun updateTime(timeMs: Long) {
         val now = System.nanoTime()
+        if (scrubTimeMs != null) return
+        if (scrubHoldUntilNanos != 0L) {
+            // Until the seek lands the player still reports where it was; those samples would yank the words back.
+            if (now < scrubHoldUntilNanos && Math.abs(timeMs - liveTimeMs()) > SCRUB_LANDING_MS) return
+            scrubHoldUntilNanos = 0L
+            renderBaseTimeMs = timeMs.toDouble()
+            renderBaseNanos = now
+            return
+        }
         if (!hasTimeBase || !isPlaying) {
             // First sample, or paused → authoritative time is exact; anchor directly.
             renderBaseTimeMs = timeMs.toDouble()
@@ -622,6 +668,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     }
 
     private fun liveTimeMs(): Double {
+        scrubTimeMs?.let { return it.toDouble() }
         if (!hasTimeBase) return 0.0
         if (!isPlaying) return renderBaseTimeMs
         return renderBaseTimeMs + (System.nanoTime() - renderBaseNanos) / 1_000_000.0
@@ -641,6 +688,14 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         if (!renderingActive || !isAttachedToWindow) return
         animator?.stop()
         animator = LyricsAnimator {
+            lines.firstOrNull()?.let { first ->
+                val last = lines.last()
+                val anchor = height * scrollAnchorRatio
+                touchController.setScrollBounds(
+                    min = -(last.y + last.focusCenterYOffset) + anchor,
+                    max = -(first.y + first.focusCenterYOffset) + anchor,
+                )
+            }
             touchController.onFrame(System.nanoTime())
             val diff = touchController.targetScrollY - touchController.scrollY
             val damping = getScrollDamping()
@@ -655,6 +710,11 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
             if (edgeFadeStrength != fadeTarget) {
                 edgeFadeStrength += (fadeTarget - edgeFadeStrength) * 0.12f
                 if (Math.abs(edgeFadeStrength - fadeTarget) < 0.004f) edgeFadeStrength = fadeTarget
+            }
+            val browseTarget = 1f - fadeTarget
+            if (browseFocus != browseTarget) {
+                browseFocus += (browseTarget - browseFocus) * 0.14f
+                if (Math.abs(browseFocus - browseTarget) < 0.004f) browseFocus = browseTarget
             }
 
             invalidate()
@@ -808,7 +868,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
             retainedAccents.drawRetainedProfileAccents(
                 canvas = canvas,
                 currentTimeMs = currentTimeMs,
-                enableSpectralParticles = enableSpectralParticles,
+                enableSpectralParticles = enableSpectralParticles && scrubTimeMs == null,
                 density = density,
                 particlePaint = particlePaint,
             )
@@ -833,6 +893,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
                     marginLeft = marginLeft,
                     marginRight = marginRight,
                     viewWidth = width.toFloat(),
+                    browseFocus = browseFocus,
                     lineHeight = lineHeight,
                     backgroundLineHeight = backgroundLineHeight,
                     hierarchyTransitionWindowMs = hierarchyTransitionWindowMs,
@@ -856,7 +917,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
             particleSystem.drawSuspendedSpectralParticles(
                 canvas = canvas,
                 currentTimeMs = currentTimeMs,
-                enableSpectralParticles = enableSpectralParticles,
+                enableSpectralParticles = enableSpectralParticles && scrubTimeMs == null,
                 particlePaint = particlePaint,
             )
         }
@@ -1025,7 +1086,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         currentTimeMs: Long,
     ) {
         retainedAccents.emitRetainedProfileAccent(
-            enableSpectralParticles = enableSpectralParticles,
+            enableSpectralParticles = enableSpectralParticles && scrubTimeMs == null,
             motionProfile = motionProfile,
             currentTimeMs = currentTimeMs,
             line = line,
@@ -1038,7 +1099,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
             glowColor = glowColor,
         )
         particleSystem.emitSpectralParticles(
-            enableSpectralParticles = enableSpectralParticles,
+            enableSpectralParticles = enableSpectralParticles && scrubTimeMs == null,
             motionProfile = motionProfile,
             currentTimeMs = currentTimeMs,
             line = line,

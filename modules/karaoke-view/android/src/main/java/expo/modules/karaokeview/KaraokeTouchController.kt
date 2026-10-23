@@ -31,6 +31,9 @@ internal class KaraokeTouchController {
     private var scrollVelocity = 0f
     private var isTap = true
     private var seekOnTapEnabled = false
+    // Scroll range that keeps the first and last line reachable at the anchor.
+    private var minScrollY = Float.NEGATIVE_INFINITY
+    private var maxScrollY = Float.POSITIVE_INFINITY
 
     // Fling physics — softer decay + higher cap so a flick coasts freely instead of
     // braking almost immediately (the old 0.88 decay made the list feel "stuck").
@@ -51,6 +54,23 @@ internal class KaraokeTouchController {
         seekOnTapEnabled = enabled
     }
 
+    fun setScrollBounds(min: Float, max: Float) {
+        minScrollY = minOf(min, max)
+        maxScrollY = max
+    }
+
+    /** Hands the scroll back to the song at once, e.g. when the progress bar takes over. */
+    fun cancelManualScroll() {
+        isManualScrolling = false
+        scrollVelocity = 0f
+    }
+
+    private fun overscroll(y: Float) = when {
+        y > maxScrollY -> y - maxScrollY
+        y < minScrollY -> y - minScrollY
+        else -> 0f
+    }
+
     fun onFrame(nowNanos: Long) {
         // Only allow the browse window to expire once the finger is lifted. While the
         // finger is down the timeout must not fire, or the spring fights the drag.
@@ -65,6 +85,12 @@ internal class KaraokeTouchController {
             targetScrollY = scrollY
             scrollVelocity *= flingDecay
             if (abs(scrollVelocity) < flingMinSpeed) scrollVelocity = 0f
+        }
+
+        // Past either end of the words, a lifted finger lets them ease back in instead of drifting off.
+        if (isManualScrolling && !isTouching && overscroll(scrollY) != 0f) {
+            scrollVelocity = 0f
+            targetScrollY = scrollY.coerceIn(minScrollY, maxScrollY)
         }
     }
 
@@ -111,7 +137,8 @@ internal class KaraokeTouchController {
                 if (!isTap) {
                     isManualScrolling = true
                     val deltaY = event.y - lastTouchY
-                    scrollY += deltaY
+                    // Beyond the first or last line the drag goes rubbery, like a list's edge.
+                    scrollY += if (overscroll(scrollY + deltaY) != 0f) deltaY * 0.35f else deltaY
                     targetScrollY = scrollY
                     lastTouchY = event.y
                     invalidate()

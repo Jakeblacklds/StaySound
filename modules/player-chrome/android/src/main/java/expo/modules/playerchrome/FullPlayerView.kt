@@ -41,7 +41,9 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     private val tech = context.playerText(11f, 400).apply { alpha = 0.46f; letterSpacing = 0.05f }
     private val favorite = PlayerControl(context, "heart-outline", 26f, "Añadir a favoritos") { action("favorite") }.apply { favoriteControl = true }
     private val preview = PlayerPreview(context) { openLyrics() }
-    private val progressView = PlayerProgressView(context) { action("seek", mapOf("position" to it)) }
+    private val progressView = PlayerProgressView(context) { action("seek", mapOf("position" to it)) }.also { bar ->
+        bar.onScrub = { lyrics.scrub(it) }; bar.onScrubEnd = { lyrics.endScrub(it) }
+    }
     private val transport = PlayerTransport(context, ::routeAction)
     private val footer = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
     private val footerButtons = listOf(

@@ -19,6 +19,10 @@ internal class PlayerProgressView(context: Context, private val seek: (Long) -> 
     private val thumb = ChromeMotion(1f) { invalidate() }
     var accent = Color.WHITE
     var ink = Color.WHITE
+    /** Every position the thumb passes while dragged, so the words can follow it live. */
+    var onScrub: ((Long) -> Unit)? = null
+    /** The drag ended: true when it seeked, false when it was cancelled. */
+    var onScrubEnd: ((Boolean) -> Unit)? = null
     var durationMs = 0L
         set(value) { field = value.coerceAtLeast(0); invalidate() }
     private var position = 0L
@@ -47,7 +51,7 @@ internal class PlayerProgressView(context: Context, private val seek: (Long) -> 
         paint.textAlign = Paint.Align.LEFT; canvas.drawText(time(shown()), 0f, dp(43f), paint)
         paint.textAlign = Paint.Align.RIGHT; canvas.drawText(time(durationMs), width.toFloat(), dp(43f), paint)
     }
-    private fun drag(x: Float) { dragged = (durationMs * (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)).roundToLong(); invalidate() }
+    private fun drag(x: Float) { dragged = (durationMs * (x / width.coerceAtLeast(1)).coerceIn(0f, 1f)).roundToLong(); onScrub?.invoke(dragged); invalidate() }
     override fun onTouchEvent(event: MotionEvent): Boolean {
         if (durationMs <= 0) return false
         when (event.actionMasked) {
@@ -56,10 +60,10 @@ internal class PlayerProgressView(context: Context, private val seek: (Long) -> 
             MotionEvent.ACTION_UP -> {
                 if (!dragging) { parent.requestDisallowInterceptTouchEvent(false); return true }
                 drag(event.x); dragging = false; holdUntil = SystemClock.uptimeMillis() + 150
-                thumb.spring(1f, 10f, 100f, 1f); seek(dragged); performClick()
+                thumb.spring(1f, 10f, 100f, 1f); seek(dragged); onScrubEnd?.invoke(true); performClick()
                 removeCallbacks(releaseHold); postDelayed(releaseHold, 150); parent.requestDisallowInterceptTouchEvent(false)
             }
-            MotionEvent.ACTION_CANCEL -> { dragging = false; thumb.spring(1f, 10f, 100f, 1f); parent.requestDisallowInterceptTouchEvent(false); invalidate() }
+            MotionEvent.ACTION_CANCEL -> { if (dragging) onScrubEnd?.invoke(false); dragging = false; thumb.spring(1f, 10f, 100f, 1f); parent.requestDisallowInterceptTouchEvent(false); invalidate() }
         }
         return true
     }

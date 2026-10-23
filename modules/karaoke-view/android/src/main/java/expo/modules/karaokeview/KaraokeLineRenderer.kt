@@ -12,6 +12,8 @@ import kotlin.math.abs
 
 /** How long a line-timed row takes to ease from dim to lit when its line starts. */
 private const val LINE_LIGHT_MS = 220f
+/** Tone every line reaches while the listener scrolls through the words. */
+private const val BROWSE_ALPHA = 168
 
 internal data class KaraokeLineRenderConfig(
     val density: Float,
@@ -19,6 +21,8 @@ internal data class KaraokeLineRenderConfig(
     val marginRight: Float,
     /** The lyric view's own width; a canvas can be wider (a parent's bitmap, an offscreen layer). */
     val viewWidth: Float,
+    /** 0 following the song, 1 browsing by hand: distant lines lose their blur and dimming. */
+    val browseFocus: Float,
     val lineHeight: Float,
     val backgroundLineHeight: Float,
     val hierarchyTransitionWindowMs: Float,
@@ -124,7 +128,7 @@ internal class KaraokeLineRenderer {
             isAboveActive && distance == 1 -> 1.0f - 0.06f * (1f - transitionEase)
             else -> 0.94f
         }
-        val baseAlpha = when {
+        val restBaseAlpha = when {
             visualRelativeIndex == 0  -> 210
             visualRelativeIndex == 1  -> (175 + 35 * transitionEase).toInt()
             isBelowActive && distance == 2 -> 130
@@ -136,7 +140,7 @@ internal class KaraokeLineRenderer {
             else                -> 140
         }.coerceIn(50, 255)
         // Soft BlurMaskFilter for lines far from active (both above and below)
-        val blurRadius = when {
+        val restBlurRadius = when {
             isBelowActive && distance == 2 -> 3.5f * config.density
             isBelowActive && distance >= 3 -> 5.5f * config.density
             // Past lines: progressive blur so they don't compete with song info header
@@ -145,7 +149,9 @@ internal class KaraokeLineRenderer {
             isAboveActive && distance >= 4 -> 6f * config.density
             else -> 0f
         }
-        val highlightAlpha = when {
+        val blurRadius = restBlurRadius * (1f - config.browseFocus)
+        val baseAlpha = browseLift(restBaseAlpha, config.browseFocus)
+        val restHighlightAlpha = when {
             visualRelativeIndex == 0 -> 255
             // Line just above active (distance=1): transitionEase goes 1→0 as time passes since it ended.
             // So (1 - transitionEase) goes 0→1 → alpha fades from 255 down to 72 over the window.
@@ -158,6 +164,7 @@ internal class KaraokeLineRenderer {
             isBelowActive -> 68
             else -> 180
         }.coerceIn(24, 255)
+        val highlightAlpha = browseLift(restHighlightAlpha, config.browseFocus)
         canvas.save()
         canvas.scale(scale, scale, scalePivotX(line, config), line.y + line.focusCenterYOffset)
 
@@ -437,7 +444,7 @@ internal class KaraokeLineRenderer {
         val activeAlpha = 165
         val alphaBase = restAlpha + (activeAlpha - restAlpha) * present
         val scaleBase = restScale + (1f - restScale) * present
-        val blurDp = restBlurDp * (1f - present)
+        val blurDp = restBlurDp * (1f - present) * (1f - config.browseFocus)
 
         val started = timeMs >= line.startMs
         val finished = timeMs > line.endMs
@@ -453,7 +460,7 @@ internal class KaraokeLineRenderer {
         val anticipation = if (!started) {
             smoothStep(((timeMs - (line.startMs - 420L)) / 420f).coerceIn(0f, 1f)) * 42f * present
         } else 0f
-        val baseAlpha = (alphaBase + anticipation).toInt().coerceIn(30, 255)
+        val baseAlpha = browseLift((alphaBase + anticipation).toInt().coerceIn(30, 255), config.browseFocus)
 
         // The sung line lifts a hair; it relaxes when the next one starts.
         val lift = when {
@@ -556,6 +563,13 @@ internal class KaraokeLineRenderer {
             dimAlpha = (188f * layerVisibility).toInt().coerceIn(0, 188),
             litAlpha = (255f * layerVisibility).toInt().coerceIn(0, 255),
         )
+    }
+
+    /** Raises a line's tone toward a readable floor as browsing takes over. */
+    private fun browseLift(alpha: Int, browse: Float): Int {
+        if (browse <= 0f) return alpha
+        val floor = maxOf(alpha, BROWSE_ALPHA)
+        return (alpha + (floor - alpha) * browse).toInt()
     }
 
     private fun alignsToEnd(line: LyricLine): Boolean =
