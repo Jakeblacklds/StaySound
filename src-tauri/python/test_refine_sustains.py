@@ -110,6 +110,24 @@ class RefineSustainsTests(unittest.TestCase):
         # Voice runs on, but the pitch moves to the next word's note at frame 60.
         self.assertEqual(refine_sustains.held_note_end(midi, active, 30, 40, 99), 59)
 
+    def test_first_word_left_at_the_previous_line_end_moves_up(self):
+        lyrics = {"lines": [
+            {"startMs": 0, "endMs": 2_000, "words": [{"text": "behind", "startMs": 1_000, "endMs": 2_000}]},
+            {"startMs": 2_000, "endMs": 4_000, "words": [
+                {"text": "but", "startMs": 2_010, "endMs": 2_200,
+                 "syllables": [{"text": "but", "startMs": 2_010, "endMs": 2_200}]},
+                {"text": "you", "startMs": 3_100, "endMs": 3_400}]},
+        ]}
+        refine_sustains.settle_line_starts(lyrics)
+        first = lyrics["lines"][1]["words"][0]
+        self.assertEqual((first["startMs"], first["endMs"]), (2_850, 3_100))
+        self.assertEqual(first["syllables"][0]["startMs"], 2_850)
+
+        # A first word sung after a real pause is left alone.
+        lyrics["lines"][1]["words"][0].update(startMs=2_400, endMs=2_600)
+        refine_sustains.settle_line_starts(lyrics)
+        self.assertEqual(lyrics["lines"][1]["words"][0]["startMs"], 2_400)
+
 
 if __name__ == "__main__":
     unittest.main()

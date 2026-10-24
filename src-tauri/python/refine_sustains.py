@@ -9,6 +9,7 @@ moves a trusted onset and never guesses through an acoustic gap.
 import bisect
 import json
 import math
+import re
 import sys
 
 import librosa
@@ -44,6 +45,14 @@ OFFSET_DROP_DB = 18
 OFFSET_HOLD_FRAMES = 15
 SNAP_EXTEND_MS = 700
 SNAP_SHORTEN_MS = 250
+
+# A line's first word pinned to where the previous line stopped.
+SETTLE_SYLLABLE_MS = 250
+SETTLE_MIN_MS = 200
+SETTLE_MAX_MS = 700
+SETTLE_DETACHED_MS = 300
+SETTLE_STRETCHED_MS = 800
+SETTLE_PINNED_MS = 150
 
 
 def ms_to_frame(milliseconds, frame_count):
@@ -246,6 +255,43 @@ def snap_line_ends(lyrics, offsets):
         line["endMs"] = max(snapped, max(int(other["endMs"]) for other in words))
 
 
+def syllable_count(word):
+    if word.get("syllables"):
+        return len(word["syllables"])
+    return max(1, len(re.findall(r"[aeiouyáéíóúü]+", str(word.get("text", "")).lower())))
+
+
+def settle_line_starts(lyrics):
+    """Move a line's first word up to the second when it was left at the previous line's end.
+
+    Synced-lyric providers often give lines back to back, so the window every
+    aligner (and Whisper) sees starts where the last line stopped, and the
+    first word stays pinned there while the rest of the line is sung a second
+    later. Pinned, then either cut off from the next word or stretched far
+    past what its syllables need, it belongs just before the next word.
+    """
+    previous_end = None
+    for line in lyrics.get("lines", []):
+        words = line.get("words") or []
+        if len(words) >= 2 and previous_end is not None:
+            first, second = words[0], words[1]
+            start, end, following = int(first["startMs"]), int(first["endMs"]), int(second["startMs"])
+            expected = clamp(SETTLE_SYLLABLE_MS * syllable_count(first), SETTLE_MIN_MS, SETTLE_MAX_MS)
+            pinned = start - previous_end < SETTLE_PINNED_MS
+            detached = following - end > SETTLE_DETACHED_MS
+            stretched = end - start > max(SETTLE_STRETCHED_MS, 2.5 * expected)
+            settled = max(start, following - expected)
+            if pinned and (detached or stretched) and settled > start + 40:
+                span = max(1, end - start)
+                for syllable in first.get("syllables") or []:
+                    place = lambda ms: round(settled + (min(int(ms), end) - start) * (following - settled) / span)
+                    syllable["startMs"], syllable["endMs"] = place(syllable["startMs"]), place(syllable["endMs"])
+                first["startMs"], first["endMs"] = settled, following
+                line["startMs"] = settled
+        if words:
+            previous_end = int(words[-1]["endMs"])
+
+
 def next_onset_after(sorted_onsets, word_start):
     position = bisect.bisect_right(sorted_onsets, word_start)
     return sorted_onsets[position] if position < len(sorted_onsets) else None
@@ -288,6 +334,7 @@ def analyse(vocals_path):
 
 def refine(lyrics, rms_db, f0, voiced, voiced_probability, offsets=()):
     """Extend held final syllables in place from the vocal tracks, then settle line ends on voice-offs."""
+    settle_line_starts(lyrics)
     frame_count = len(rms_db)
     midi = np.full(frame_count, np.nan)
     finite_pitch = np.isfinite(f0) & (f0 > 0)
