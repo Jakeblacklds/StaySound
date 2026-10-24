@@ -55,6 +55,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     private var lastMotion = ""
     private val choiceSheet = LyricsChoiceSheet(context) { send("lyricsChoice", mapOf("id" to it)) }
     private var controlsExpanded = false
+    private var translationStatus = ""
     private var docked = false
     private val toolbarMotion = ChromeMotion(0f) { updateToolbar() }
     private val trackFade = ChromeMotion(1f) { lyricStage.alpha = it; lyricStage.translationY = dp(24f) * (1f - it); lyricStage.scaleX = 0.96f + it * 0.04f; lyricStage.scaleY = lyricStage.scaleX }
@@ -73,6 +74,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         karaoke.setFontSize(26f); karaoke.setIsLineByLine(false); karaoke.setSeekOnTapEnabled(true)
         karaoke.setEnableAmbientBackground(false); karaoke.setIntroTitle(""); karaoke.setIntroSubtitle("")
         karaoke.nativeSeekListener = { send("seek", mapOf("position" to it)) }
+        karaoke.translationStatusListener = { translationStatus = it; updateCaption() }
         // The player's themes, shrunk onto the header disc so the words keep the room.
         spectrum.setAnchorMode("artwork"); spectrum.setCompact(true); spectrum.setArtworkSize(ART_SIZE)
         spectrum.setSpectrumTheme("aurora"); spectrum.setParticleIntensity(0.42f); lens.setBeatSource(spectrum)
@@ -199,8 +201,20 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         }; item(motions)
         toolbar.addView(toggle, LinearLayout.LayoutParams(px(52), px(52)))
         toggle.background = roundSurface(c("lyricsRail", "background"), dp(26f)).apply { setStroke(px(1), c("lyricsBorder", "text")) }
-        caption.text = state.optString("choiceLabel")
+        updateCaption()
         updateToolbar(); requestLayout()
+    }
+    /** The lyric source, plus what the translation toggle is doing so a tap never looks ignored. */
+    private fun updateCaption() {
+        val translation = when {
+            translationStatus == "loading" -> "Traduciendo…"
+            translationStatus == "failed" -> "No se pudo traducir"
+            translationStatus == "none" -> "Sin traducción disponible"
+            translationStatus.startsWith("ready:") -> translationStatus.removePrefix("ready:").takeIf { it.isNotEmpty() }
+                ?.let { "Traducción al ${java.util.Locale(it).getDisplayLanguage(java.util.Locale("es"))}" } ?: "Traducción de la fuente"
+            else -> ""
+        }
+        caption.text = listOf(state.optString("choiceLabel"), translation).filter { it.isNotEmpty() }.joinToString(" · ")
     }
     private fun updateToolbar() {
         for ((index, view) in toolbarItems.withIndex()) {

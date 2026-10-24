@@ -9,45 +9,57 @@ import java.net.URL
 import java.util.Locale
 import java.util.concurrent.Executors
 
+/** What a translation request produced: one entry per line (null where nothing shows) and the language used. */
+internal data class LyricsTranslation(val lines: List<String?>, val language: String?)
+
 /**
  * Translates lyric lines the source did not translate itself, through the same keyless Google
- * endpoint am-lyrics uses. Lines go in batches joined by newlines; a batch whose detected language
- * already is the target comes back empty, so a song in the listener's language gains no echo.
+ * endpoint am-lyrics uses. Lines go in batches joined by newlines. A batch already in the target
+ * language is translated into the fallback instead (English, am-lyrics' default), so the toggle
+ * always shows something rather than echoing the song back.
  */
 internal class LyricsMachineTranslator {
     private val executor = Executors.newSingleThreadExecutor { Thread(it, "lyrics-translate").apply { isDaemon = true } }
     private val main = Handler(Looper.getMainLooper())
-    private val cache = object : LinkedHashMap<String, List<String?>>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<String?>>) = size > CACHE_SIZE
+    private val cache = object : LinkedHashMap<String, LyricsTranslation>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LyricsTranslation>) = size > CACHE_SIZE
     }
     private var generation = 0
 
     /**
-     * Translates [texts] into [target] and hands back one entry per input, null where nothing
-     * should be shown. [onResult] runs on the main thread, and only for the newest request.
+     * Translates [texts] into [target] (or [fallback] for lyrics already in [target]). [onResult]
+     * runs on the main thread, only for the newest request, with null when the network failed.
      */
-    fun translate(key: String, texts: List<String>, target: String, onResult: (List<String?>) -> Unit) {
+    fun translate(key: String, texts: List<String>, target: String, fallback: String, onResult: (LyricsTranslation?) -> Unit) {
         val request = ++generation
-        val cacheKey = "$target|$key"
+        val cacheKey = "$target|$fallback|$key"
         cache[cacheKey]?.let { onResult(it); return }
         executor.execute {
-            val result = translateAll(texts, target)
+            val result = translateAll(texts, target, fallback)
             main.post {
                 if (result != null) cache[cacheKey] = result
-                if (request == generation && result != null) onResult(result)
+                if (request == generation) onResult(result)
             }
         }
     }
 
     fun cancel() { generation++ }
 
-    private fun translateAll(texts: List<String>, target: String): List<String?>? {
+    private fun translateAll(texts: List<String>, target: String, fallback: String): LyricsTranslation? {
         val out = arrayOfNulls<String>(texts.size)
         val batch = mutableListOf<Int>()
         var batchChars = 0
+        var language: String? = null
         fun flush(): Boolean {
             if (batch.isEmpty()) return true
-            val translated = translateBatch(batch.map { texts[it] }, target) ?: return false
+            val lines = batch.map { texts[it] }
+            var used = target
+            var translated = translateBatch(lines, target) ?: return false
+            if (translated.all { it == null } && !sameLanguage(fallback, target)) {
+                used = fallback
+                translated = translateBatch(lines, fallback) ?: return false
+            }
+            if (translated.any { it != null }) language = language ?: used
             batch.forEachIndexed { i, index -> out[index] = translated.getOrNull(i) }
             batch.clear(); batchChars = 0
             return true
@@ -58,10 +70,13 @@ internal class LyricsMachineTranslator {
             batch += index; batchChars += text.length
         }
         if (!flush()) return null
-        return texts.indices.map { index ->
+        val lines = texts.indices.map { index ->
             out[index]?.trim()?.takeIf { it.isNotEmpty() && normalize(it) != normalize(texts[index]) }
         }
+        return LyricsTranslation(lines, language.takeIf { lines.any { it != null } })
     }
+
+    private fun sameLanguage(a: String, b: String) = a.substringBefore('-').equals(b.substringBefore('-'), ignoreCase = true)
 
     private fun translateBatch(lines: List<String>, target: String): List<String?>? {
         val url = "$ENDPOINT?client=gtx&sl=auto&tl=${Uri.encode(target)}&dt=t&q=${Uri.encode(lines.joinToString("\n"))}"
@@ -76,7 +91,7 @@ internal class LyricsMachineTranslator {
                 if (connection.responseCode in 200..299) {
                     val data = JSONArray(connection.inputStream.bufferedReader().use { it.readText() })
                     // Nothing to translate when the lyric is already in the listener's language.
-                    if (data.optString(2).substringBefore('-').equals(target.substringBefore('-'), ignoreCase = true)) {
+                    if (sameLanguage(data.optString(2), target)) {
                         return lines.map { null }
                     }
                     val segments = data.optJSONArray(0) ?: return lines.map { null }

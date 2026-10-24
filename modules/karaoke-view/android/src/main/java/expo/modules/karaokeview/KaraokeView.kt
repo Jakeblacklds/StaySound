@@ -51,6 +51,13 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     private var browseFocus = 0f
     /** Language translations are shown in, or null while translations are off. */
     private var translationTarget: String? = null
+    /**
+     * What the translation toggle is doing, for the host's caption: "loading", "ready:<language>"
+     * (empty language for the source's own), "none" (nothing to translate), "failed", or "" while off.
+     */
+    var translationStatusListener: ((String) -> Unit)? = null
+    private var translationStatus = ""
+        set(value) { if (field != value) { field = value; translationStatusListener?.invoke(value) } }
     /** Each line's translation as the source shipped it; machine translations only fill the gaps. */
     private var sourceTranslations: List<String?> = emptyList()
     private val lyricsLayoutEngine = LyricsLayoutEngine()
@@ -326,9 +333,10 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     private fun requestMachineTranslations() {
         for ((index, line) in lines.withIndex()) line.translatedText = sourceTranslations.getOrNull(index)
         val target = translationTarget
-        if (target == null) { machineTranslator.cancel(); return }
+        if (target == null) { machineTranslator.cancel(); translationStatus = ""; return }
         val missing = lines.indices.filter { lines[it].translatedText == null && !lines[it].isGap && lines[it].words.isNotEmpty() }
-        if (missing.isEmpty()) return
+        if (missing.isEmpty()) { translationStatus = if (lines.isEmpty()) "" else "ready:"; return }
+        translationStatus = "loading"
         val texts = missing.map { index ->
             val words = lines[index].words
             buildString {
@@ -339,9 +347,16 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
             }
         }
         val requested = lines
-        machineTranslator.translate("$lyricsSignature:${texts.hashCode()}", texts, target) { translated ->
+        val fallback = if (target.startsWith("en")) "es" else "en"
+        machineTranslator.translate("$lyricsSignature:${texts.hashCode()}", texts, target, fallback) { result ->
             if (lines !== requested || translationTarget != target) return@translate
-            missing.forEachIndexed { i, index -> translated.getOrNull(i)?.let { lines[index].translatedText = it } }
+            translationStatus = when {
+                result == null -> "failed"
+                result.language == null -> "none"
+                else -> "ready:${result.language}"
+            }
+            if (result == null) return@translate
+            missing.forEachIndexed { i, index -> result.lines.getOrNull(i)?.let { lines[index].translatedText = it } }
             precomputePositions()
             invalidate()
         }
