@@ -84,6 +84,10 @@ internal class LyricsMachineTranslator {
             val connection = try {
                 (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = TIMEOUT_MS; readTimeout = TIMEOUT_MS
+                    // Google answers Android's default "Dalvik/…" agent with a redirect to its bot
+                    // check (google.com/sorry); a browser agent gets the JSON.
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    instanceFollowRedirects = false
                     setRequestProperty("Connection", "close")
                 }
             } catch (_: Exception) { return null }
@@ -114,6 +118,7 @@ internal class LyricsMachineTranslator {
 
     private companion object {
         const val ENDPOINT = "https://translate.googleapis.com/translate_a/single"
+        const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36"
         const val BATCH_CHARS = 1500
         const val MAX_ATTEMPTS = 3
         const val RETRY_MS = 1000L
