@@ -19,11 +19,12 @@ from scipy.signal import medfilt
 TARGET_SR = 8_000
 HOP_LENGTH = 80  # 10 ms
 FRAME_LENGTH = 512  # 64 ms: stable enough for low sung fundamentals
-MAX_EXTENSION_MS = 3_500
+MAX_EXTENSION_MS = 6000
 MAX_UNVOICED_GAP_FRAMES = 14  # bridge vibrato/aspiration, not a real breath
 MIN_EXTENSION_MS = 120
 MIN_SUSTAIN_MS = 850
 MIN_NOTE_MS = 80
+MIN_ANCHOR_MS = 400
 
 
 def ms_to_frame(milliseconds, frame_count):
@@ -198,7 +199,12 @@ def main(vocals_path, lyrics_path):
                 continue
             syllables = word.get("syllables") or []
             if not syllables:
-                continue
+                # A word an aligner re-timed loses its syllables until phones
+                # agree with it again; it can still hold a note. Measure it as
+                # one syllable rather than leave its sustain unmeasured.
+                syllables = [{"text": word.get("text", ""), "startMs": int(word["startMs"]),
+                              "endMs": int(word["endMs"]), "phones": []}]
+                word["syllables"] = syllables
             syllable = syllables[-1]
             syllable_start = int(syllable.get("startMs", word.get("startMs", 0)))
             baseline_end = int(word.get("endMs", syllable.get("endMs", syllable_start + 1)))
@@ -217,7 +223,11 @@ def main(vocals_path, lyrics_path):
             baseline_frame = ms_to_frame(baseline_end, frame_count)
             limit_frame = ms_to_frame(hard_limit, frame_count)
             anchor_first = max(start_frame, baseline_frame - 80)  # inspect up to 800 ms back
-            anchor_slice = slice(anchor_first, min(frame_count, baseline_frame + 11))
+            # Qwen can hand a held word a single 80 ms frame, all consonant;
+            # its vowel only gets a stable pitch after that. Look for the note
+            # over the syllable's first MIN_ANCHOR_MS, never past the next word.
+            anchor_last = min(limit_frame, max(baseline_frame, ms_to_frame(syllable_start + MIN_ANCHOR_MS, frame_count)))
+            anchor_slice = slice(anchor_first, min(frame_count, anchor_last + 11))
             anchor_voiced = voiced_probability[anchor_slice] >= 0.30
             anchor_energy = rms_db[anchor_slice]
             if np.any(anchor_voiced):
@@ -231,7 +241,7 @@ def main(vocals_path, lyrics_path):
                 & (finite_pitch | voiced)
             )
 
-            seed_candidates = np.flatnonzero(active[anchor_first : baseline_frame + 1]) + anchor_first
+            seed_candidates = np.flatnonzero(active[anchor_first : anchor_last + 1]) + anchor_first
             if len(seed_candidates) < 3:
                 syllable["sustained"] = False
                 syllable["timingConfidence"] = 0.0

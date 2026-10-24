@@ -253,6 +253,28 @@
 }
 .lte-wave path { fill: color-mix(in srgb, var(--fp-primary) 30%, rgba(255, 255, 255, 0.08)); }
 
+/* Detected boundaries, in the gutter above the words: a tick where a new
+   sound starts, a hook where the voice dies away. Edges snap to them. */
+.lte-marks {
+  position: absolute;
+  top: 1px;
+  left: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.lte-marks .onset { stroke: rgba(255, 255, 255, 0.42); stroke-width: 1; }
+.lte-marks .offset { fill: none; stroke: color-mix(in srgb, var(--fp-primary) 75%, #fff); stroke-width: 1.25; }
+.lte-snap-guide {
+  position: absolute;
+  z-index: 3;
+  top: 44px;
+  bottom: 0;
+  width: 1px;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--fp-primary) 85%, #fff);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--fp-primary) 60%, transparent);
+}
+
 .lte-word {
   position: absolute;
   top: 12px;

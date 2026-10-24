@@ -9,11 +9,16 @@
  *
  * Never starts a separation. Without cached stems it reads the mix instead,
  * which still shows phrases and breaths even if it hides consonants.
+ *
+ * On the isolated voice it also finds where words can begin and end
+ * (vocalBoundaries), which the editor marks and snaps to. On the mix the
+ * drums would put a boundary on every beat, so there it does not try.
  */
 import type { Track } from '@staysound/types/audio';
 import { decodeAudio } from '../audio/trackWaveform';
 import { webAudioEngine } from '../audio/webAudioEngine';
 import { getCachedKaraokeStems, karaokeStemUrl } from './karaokeDesktop';
+import { BOUNDARY_SAMPLE_RATE, detectVocalBoundaries, type VocalBoundaries } from './vocalBoundaries';
 
 export interface VocalEnvelope {
   /** Width of one bin, in milliseconds. */
@@ -21,11 +26,13 @@ export interface VocalEnvelope {
   /** Loudness per bin, 0..1, on a decibel scale. */
   levels: Float32Array;
   source: 'vocals' | 'mix';
+  /** Likely word starts and voice-offs; only read from the isolated voice. */
+  boundaries: VocalBoundaries | null;
 }
 
 const BIN_MS = 10;
-/** 4 kHz Nyquist is plenty for loudness, and keeps a 5-minute stem near 5 MB. */
-const DECODE_SAMPLE_RATE = 8000;
+/** Consonants sit up to ~8 kHz, so boundaries need 16 kHz; a 5-minute stem is ~19 MB. */
+const DECODE_SAMPLE_RATE = BOUNDARY_SAMPLE_RATE;
 /** Loudness shown across the lane's height, below the song's own peak. */
 const RANGE_DB = 48;
 const MAX_SOURCE_BYTES = 200 * 1024 * 1024;
@@ -82,7 +89,20 @@ async function envelopeFromBuffer(buffer: AudioBuffer, source: VocalEnvelope['so
   for (let bin = 0; bin < bins; bin += 1) {
     levels[bin] = Math.min(1, Math.max(0, (decibels[bin] - floor) / RANGE_DB));
   }
-  return { binMs: BIN_MS, levels, source };
+  let boundaries: VocalBoundaries | null = null;
+  // The detector's clock assumes its own rate; never mark the wrong place.
+  if (source === 'vocals' && buffer.sampleRate === BOUNDARY_SAMPLE_RATE) {
+    const mono = channels.length === 1 ? channels[0] : new Float32Array(buffer.length);
+    if (channels.length > 1) {
+      for (let frame = 0; frame < buffer.length; frame += 1) {
+        let sample = 0;
+        for (const channel of channels) sample += channel[frame];
+        mono[frame] = sample / channels.length;
+      }
+    }
+    boundaries = await detectVocalBoundaries(mono, yieldToBrowser);
+  }
+  return { binMs: BIN_MS, levels, source, boundaries };
 }
 
 async function analyse(nativePath: string, track: Track): Promise<VocalEnvelope | null> {

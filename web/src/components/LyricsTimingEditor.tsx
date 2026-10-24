@@ -47,6 +47,7 @@ import {
   type WordEdge,
   type WordRef,
 } from '../karaoke/lyricsTimingEdit';
+import { nearestBoundary } from '../karaoke/vocalBoundaries';
 import { loadVocalEnvelope, type VocalEnvelope } from '../karaoke/vocalEnvelope';
 import {
   NextIcon,
@@ -1458,7 +1459,13 @@ interface DragState {
   fromBacking: boolean;
   /** A plain click inside a multi-selection narrows it on release, not on press. */
   collapseOnClick: boolean;
+  /** The dragged word's edges when the drag began, for snapping. */
+  originStartMs: number;
+  originEndMs: number;
 }
+
+/** How close, on screen, an edge must come to a detected boundary to stick to it. */
+const SNAP_PX = 8;
 
 interface Marquee {
   x0: number;
@@ -1534,6 +1541,8 @@ const Timeline = memo(function Timeline({
   /** How far the dragged words hang below or above their lane, and where they would land. */
   const [dragLift, setDragLift] = useState<{ group: number[]; dy: number; drop: boolean | null } | null>(null);
   const [marquee, setMarquee] = useState<Marquee | null>(null);
+  /** The boundary the dragged edge is stuck to, drawn as a guide. */
+  const [snapGuide, setSnapGuide] = useState<number | null>(null);
   const selectedSet = useMemo(() => new Set(selection), [selection]);
 
   const liveWindow = useMemo(() => lineWindow(line), [line]);
@@ -1593,6 +1602,13 @@ const Timeline = memo(function Timeline({
     [envelope, view, trackWidth],
   );
 
+  const marks = useMemo(() => {
+    const boundaries = envelope?.boundaries;
+    if (!boundaries) return null;
+    const inView = (times: Float64Array) => Array.from(times).filter(ms => ms >= view.startMs && ms <= view.endMs);
+    return { onsets: inView(boundaries.onsets), offsets: inView(boundaries.offsets) };
+  }, [envelope, view.startMs, view.endMs]);
+
   const ticks = useMemo(() => {
     const minor = pxPerMs * 100 >= 14 ? 100 : 250;
     const result: Array<{ ms: number; major: boolean }> = [];
@@ -1649,6 +1665,8 @@ const Timeline = memo(function Timeline({
       moved: false,
       fromBacking: isBackingWord(line.words[wordIndex]),
       collapseOnClick: inSelection,
+      originStartMs: line.words[wordIndex].startMs,
+      originEndMs: line.words[wordIndex].endMs,
     };
     setFrozenWindow(view);
     if (!inSelection) onSelectWord(wordIndex, 'replace', syllable);
@@ -1662,7 +1680,10 @@ const Timeline = memo(function Timeline({
     const dy = event.clientY - current.startY;
     if (!current.moved && Math.abs(dx) < 3 && Math.abs(dy) < 6) return;
     current.moved = true;
-    onDrag(current.kind, current.word, dx / pxPerMs, current.syllable);
+    const deltaMs = dx / pxPerMs;
+    const snap = event.altKey || current.syllable != null ? null : snapTarget(current, deltaMs);
+    setSnapGuide(snap);
+    onDrag(current.kind, current.word, snap == null ? deltaMs : snap - (current.kind === 'end' ? current.originEndMs : current.originStartMs), current.syllable);
     // A syllable stays in its word; only whole words change voice.
     if (current.kind !== 'move' || current.syllable != null) return;
     const { y } = trackPoint(event.clientX, event.clientY);
@@ -1674,10 +1695,27 @@ const Timeline = memo(function Timeline({
     });
   };
 
+  /**
+   * The boundary a dragged edge sticks to: a start (or a moved word's start)
+   * to a detected onset, an end to where the voice dies away — or, mid-phrase
+   * where legato words touch, to the next onset. Option/Alt drags freely.
+   */
+  const snapTarget = (current: DragState, deltaMs: number): number | null => {
+    const boundaries = envelope?.boundaries;
+    if (!boundaries) return null;
+    const radiusMs = SNAP_PX / pxPerMs;
+    if (current.kind === 'end') {
+      const timeMs = current.originEndMs + deltaMs;
+      return nearestBoundary(boundaries.offsets, timeMs, radiusMs) ?? nearestBoundary(boundaries.onsets, timeMs, radiusMs);
+    }
+    return nearestBoundary(boundaries.onsets, current.originStartMs + deltaMs, radiusMs);
+  };
+
   const handleWordPointerUp = () => {
     const current = dragRef.current;
     if (!current) return;
     dragRef.current = null;
+    setSnapGuide(null);
     const drop = current.moved ? dragLift?.drop ?? null : null;
     setDragLift(null);
     setFrozenWindow(null);
@@ -1853,6 +1891,12 @@ const Timeline = memo(function Timeline({
             <svg className="lte-wave" width={trackWidth} height={64} viewBox={`0 0 ${trackWidth} 64`} preserveAspectRatio="none" aria-hidden="true">
               {wave ? <path d={wave} /> : null}
             </svg>
+            {marks ? (
+              <svg className="lte-marks" width={trackWidth} height={10} aria-hidden="true">
+                {marks.onsets.map(ms => <line key={`on-${ms}`} className="onset" x1={toX(ms)} x2={toX(ms)} y1={2} y2={10} />)}
+                {marks.offsets.map(ms => <path key={`off-${ms}`} className="offset" d={`M${toX(ms) - 4},2 L${toX(ms)},2 L${toX(ms)},10`} />)}
+              </svg>
+            ) : null}
             {line.words.map((word, index) => (isBackingWord(word) ? null : renderWord(word, index)))}
           </div>
 
@@ -1899,6 +1943,7 @@ const Timeline = memo(function Timeline({
             />
           ) : null}
 
+          {snapGuide != null ? <div className="lte-snap-guide" aria-hidden="true" style={{ left: toX(snapGuide) }} /> : null}
           <div className="lte-playhead" ref={playheadRef} aria-hidden="true" />
         </div>
       </div>
@@ -1909,7 +1954,7 @@ const Timeline = memo(function Timeline({
         {envelopeState === 'loading'
           ? 'Analizando audio…'
           : envelope?.source === 'vocals'
-            ? 'Voz aislada'
+            ? envelope.boundaries ? 'Voz aislada · imán a inicios y finales (⌥ lo suelta)' : 'Voz aislada'
             : envelope
               ? 'Mezcla completa'
               : 'Sin forma de onda'}
