@@ -68,6 +68,48 @@ class RefineSustainsTests(unittest.TestCase):
         self.assertTrue(syllable["notes"])
         self.assertTrue(all(note["endMs"] <= word["endMs"] for note in syllable["notes"]))
 
+    def test_voice_offsets_mark_where_a_note_dies_away(self):
+        sample_rate = refine_sustains.OFFSET_SR
+        time = np.arange(int(sample_rate * 3.0)) / sample_rate
+        audio = 0.3 * np.sin(2 * np.pi * 220 * time)
+        audio[time >= 1.2] = 0.0
+        offsets = refine_sustains.voice_offsets(audio)
+        self.assertEqual(len(offsets), 1)
+        self.assertAlmostEqual(offsets[0], 1_200, delta=30)
+
+    def test_line_end_snaps_to_a_nearby_voice_off(self):
+        def lyrics(end):
+            return {"lines": [
+                {"startMs": 0, "endMs": end, "words": [
+                    {"text": "home", "startMs": 400, "endMs": end,
+                     "syllables": [{"text": "home", "startMs": 400, "endMs": end, "notes": []}]}]},
+                {"startMs": 3_000, "endMs": 3_400, "words": [{"text": "now", "startMs": 3_000, "endMs": 3_400}]},
+            ]}
+
+        grown = lyrics(1_000)
+        refine_sustains.snap_line_ends(grown, [1_500])
+        self.assertEqual(grown["lines"][0]["words"][0]["endMs"], 1_500)
+        self.assertEqual(grown["lines"][0]["words"][0]["syllables"][0]["endMs"], 1_500)
+        self.assertEqual(grown["lines"][0]["endMs"], 1_500)
+
+        # Shortening is held to a tighter radius, and never crosses the next line.
+        kept = lyrics(1_000)
+        refine_sustains.snap_line_ends(kept, [600, 2_990])
+        self.assertEqual(kept["lines"][0]["words"][0]["endMs"], 1_000)
+
+    def test_held_note_reclaims_a_stretched_line_start(self):
+        following = {"text": "la", "startMs": 1_000, "endMs": 2_500,
+                     "syllables": [{"text": "la", "startMs": 1_000, "endMs": 2_500}]}
+        refine_sustains.claim_from_following(following, 2_000)
+        self.assertEqual(following["startMs"], 2_000)
+        self.assertEqual(following["syllables"][0]["startMs"], 2_000)
+
+        midi = np.full(100, 60.0)
+        midi[60:] = 64.0
+        active = np.ones(100, dtype=bool)
+        # Voice runs on, but the pitch moves to the next word's note at frame 60.
+        self.assertEqual(refine_sustains.held_note_end(midi, active, 30, 40, 99), 59)
+
 
 if __name__ == "__main__":
     unittest.main()
