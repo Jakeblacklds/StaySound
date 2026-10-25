@@ -841,12 +841,15 @@ export function LocalLyricsGenerator({ track, initialLyrics, onClose }: LocalLyr
         {phase === 'review' && draft ? (
           <div className="local-lyrics-review">
             <div className="local-lyrics-toolbar">
+              {/* Timing has its own line count and clock; the rest is noise there. */}
+              {editorMode === 'timing' ? <span /> : (
               <div className="local-lyrics-editor-meta" aria-label="Información de la letra">
                 <span>{editedText.split(/\r?\n/).filter(line => line.trim()).length} líneas</span>
                 <span>{draft.textSource ?? 'Transcripción'}</span>
                 {draft.textMatch != null ? <span>{Math.round(draft.textMatch * 100)}% coincidencia de texto</span> : null}
                 {savedAligned && sustainedCount > 0 ? <span>{sustainedCount} sostenidas</span> : null}
               </div>
+              )}
               <div className="local-lyrics-editor-tabs" role="tablist" aria-label="Vista del editor">
                 <button type="button" role="tab" aria-selected={editorMode === 'lyrics'} className={editorMode === 'lyrics' ? 'active' : ''} onClick={() => selectEditorMode('lyrics')}>Texto</button>
                 <button

@@ -395,73 +395,109 @@
 
 /* ------------------------------------------------------------- inspector */
 
+/* One quiet row under the timeline: what is selected and where it sits on
+   the left, the few things you can do to it on the right. */
 .lte-inspector {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
-  gap: 10px 16px;
-  padding: 11px 13px;
-  border-radius: var(--radius-md, 14px);
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid rgba(255, 255, 255, 0.06);
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-height: 34px;
 }
-.lte-word-name {
-  min-width: 110px;
-  max-width: 200px;
-  display: grid;
-  gap: 2px;
+.lte-readout {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
 }
-.lte-word-name span,
-.lte-stepper > span {
-  color: var(--fp-muted, rgba(255, 255, 255, 0.58));
-  font-size: 0.6rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-.lte-word-name strong {
+.lte-readout strong {
+  max-width: 220px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
   overflow: hidden;
-  font-size: 1rem;
+  font-size: 0.95rem;
   font-weight: 800;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.lte-word-name small {
+.lte-readout strong small {
   color: var(--fp-muted, rgba(255, 255, 255, 0.58));
-  font-size: 0.66rem;
+  font-size: 0.68rem;
+  font-weight: 650;
+}
+.lte-duration {
+  color: var(--fp-muted, rgba(255, 255, 255, 0.58));
+  font-size: 0.7rem;
   font-variant-numeric: tabular-nums;
 }
-.lte-stepper { display: grid; gap: 5px; }
-.lte-stepper > div {
+/* A time reads as text; its − + only show up when the pointer is on it. */
+.lte-stepper {
   display: inline-flex;
   align-items: center;
-  border-radius: 10px;
-  background: rgba(0, 0, 0, 0.26);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  gap: 2px;
 }
-.lte-stepper button {
-  width: 30px;
-  height: 30px;
+.lte-stepper > span {
+  margin-right: 4px;
   color: var(--fp-muted, rgba(255, 255, 255, 0.58));
-  font-size: 1rem;
-  font-weight: 700;
-  border-radius: 9px;
+  font-size: 0.7rem;
 }
-.lte-stepper button:hover { color: var(--fp-text, #fff); background: rgba(255, 255, 255, 0.07); }
 .lte-stepper output {
-  min-width: 62px;
+  min-width: 56px;
   color: var(--fp-text, #fff);
-  font-size: 0.78rem;
+  font-size: 0.8rem;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
-.lte-inspector-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
+.lte-stepper button {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--fp-muted, rgba(255, 255, 255, 0.58));
+  font-size: 0.9rem;
+  font-weight: 700;
+  opacity: 0;
+  transition: opacity var(--dur-fast, 0.15s) ease, background var(--dur-fast, 0.15s) ease;
 }
+.lte-stepper:hover button,
+.lte-stepper:focus-within button { opacity: 1; }
+.lte-stepper button:hover { color: var(--fp-text, #fff); background: rgba(255, 255, 255, 0.08); }
+@media (hover: none) { .lte-stepper button { opacity: 1; } }
+
+.lte-word-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.lte-word-actions button {
+  min-width: 28px;
+  height: 26px;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: var(--fp-muted, rgba(255, 255, 255, 0.58));
+  font-size: 0.7rem;
+  font-weight: 750;
+  white-space: nowrap;
+  transition: color var(--dur-fast, 0.15s) ease, background var(--dur-fast, 0.15s) ease;
+}
+.lte-word-actions button:hover:not(:disabled) { color: var(--fp-text, #fff); background: rgba(255, 255, 255, 0.08); }
+.lte-word-actions button:disabled { opacity: 0.35; cursor: default; }
+.lte-word-actions button.active {
+  color: #071018;
+  background: var(--fp-primary);
+}
+.lte-word-actions .lte-backing-toggle { font-style: italic; }
 
 .lte-chip {
   display: inline-flex;
@@ -484,29 +520,6 @@
   background: var(--fp-primary);
   border-color: transparent;
 }
-.lte-line-shift {
-  display: inline-flex;
-  align-items: center;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-}
-.lte-line-shift button {
-  min-height: 30px;
-  padding: 0 10px;
-  border-radius: 999px;
-  color: var(--fp-muted, rgba(255, 255, 255, 0.58));
-  font-size: 0.68rem;
-  font-weight: 750;
-  font-variant-numeric: tabular-nums;
-}
-.lte-line-shift button:hover { color: var(--fp-text, #fff); background: rgba(255, 255, 255, 0.08); }
-.lte-line-shift span {
-  color: var(--fp-muted, rgba(255, 255, 255, 0.58));
-  font-size: 0.62rem;
-  opacity: 0.75;
-}
-
 /* ------------------------------------------------------- tap to rhythm */
 
 .lte-tap {
@@ -598,14 +611,6 @@
 }
 .lte-chip.lte-tap-toggle.active .lte-rec-dot { animation: lte-blink 1s steps(2, jump-none) infinite; }
 
-.lte-hints {
-  margin: 0;
-  color: var(--fp-muted, rgba(255, 255, 255, 0.58));
-  font-size: 0.64rem;
-  line-height: 1.45;
-  opacity: 0.75;
-}
-
 @keyframes lte-pulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(255, 91, 91, 0); }
   50% { box-shadow: 0 0 0 3px rgba(255, 91, 91, 0.45); }
@@ -626,8 +631,6 @@
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 128px minmax(0, 1fr);
   }
-  .lte-inspector-actions { margin-left: 0; }
-  .lte-hints { display: none; }
 }
 
 .local-lyrics-discard-note {
@@ -653,9 +656,8 @@
 }
 .lte-chip:disabled { opacity: 0.35; cursor: default; }
 .lte-chip:disabled:hover { color: var(--fp-muted, rgba(255, 255, 255, 0.58)); background: rgba(255, 255, 255, 0.06); }
-.lte-chip.lte-backing-toggle { font-style: italic; }
 
-/* Adding lines: a quiet "+" on the row being pointed at, and one at the end. */
+/* Adding lines: a quiet "+" on the row being pointed at. */
 .lte-line-add {
   position: absolute;
   z-index: 1;
@@ -678,31 +680,8 @@
   opacity: 1;
   transform: scale(1);
 }
-.lte-add-line {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 34px;
-  border-radius: 11px;
-  color: var(--fp-muted, rgba(255, 255, 255, 0.58));
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px dashed rgba(255, 255, 255, 0.14);
-  font-size: 0.7rem;
-  font-weight: 750;
-}
-.lte-add-line:hover { color: var(--fp-text, #fff); background: rgba(255, 255, 255, 0.08); }
-
 .lte-stage-head { align-items: center; flex-wrap: wrap; }
 .lte-stage-title { display: inline-flex; gap: 6px; }
-.lte-stage-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
 .lte-voice {
   display: inline-flex;
   gap: 2px;
@@ -809,7 +788,7 @@
 .lte-shortcuts {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px 18px;
   padding: 13px 14px 12px;
   border-radius: var(--radius-md, 14px);
@@ -828,7 +807,7 @@
 .lte-shortcuts dl { display: grid; gap: 4px; margin: 0; }
 .lte-shortcuts dl > div {
   display: grid;
-  grid-template-columns: 78px minmax(0, 1fr);
+  grid-template-columns: 112px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
 }
@@ -915,24 +894,6 @@
 .lte-lane-backing .lte-syllable-block { top: 2px; bottom: 2px; }
 .lte-lane-backing .lte-syllable-text { font-size: 0.6rem; font-style: italic; }
 
-.lte-fuse {
-  position: absolute;
-  z-index: 6;
-  top: 26px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  color: #071018;
-  background: var(--fp-primary);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
-  font-size: 0.64rem;
-  font-weight: 800;
-  white-space: nowrap;
-  transform: translateX(-50%);
-  animation: fadeIn var(--dur-fast, 0.15s) ease;
-}
-.lte-fuse:hover { filter: brightness(1.08); }
-.lte-fuse.backing { top: 100px; }
-
 .lte-rename.syllables { min-width: 150px; letter-spacing: 0.02em; }
 .lte-rename-hint {
   position: absolute;
@@ -948,4 +909,83 @@
   white-space: nowrap;
   pointer-events: none;
 }
-.lte-join { align-self: center; }
+
+/* The line as a whole: a bar over its words that moves it, and a menu. */
+.lte-line-bar {
+  position: absolute;
+  z-index: 2;
+  top: 24px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  cursor: grab;
+  touch-action: none;
+  background: color-mix(in srgb, var(--fp-primary) 26%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--fp-primary) 45%, transparent);
+  transition: background var(--dur-fast, 0.15s) ease;
+}
+.lte-line-bar:hover { background: color-mix(in srgb, var(--fp-primary) 40%, transparent); }
+.lte-line-bar:active { cursor: grabbing; }
+.lte-line-bar.idle { pointer-events: none; opacity: 0.5; }
+.lte-line-bar span {
+  color: color-mix(in srgb, var(--fp-primary) 35%, #fff);
+  font-size: 0.56rem;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  opacity: 0;
+  transition: opacity var(--dur-fast, 0.15s) ease;
+  pointer-events: none;
+}
+.lte-line-bar:hover span { opacity: 1; }
+
+.lte-icon-button.active { color: var(--fp-text, #fff); background: rgba(255, 255, 255, 0.16); }
+
+.lte-line-menu { position: relative; }
+.lte-line-menu .lte-icon-button { width: 28px; height: 28px; }
+.lte-dots { display: inline-flex; gap: 3px; }
+.lte-dots i {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.lte-menu {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 236px;
+  display: grid;
+  padding: 5px;
+  border-radius: 14px;
+  background: rgba(18, 18, 20, 0.98);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  animation: fadeIn var(--dur-fast, 0.15s) ease;
+}
+.lte-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  color: var(--fp-text, #fff);
+  font-size: 0.76rem;
+  font-weight: 650;
+  text-align: left;
+}
+.lte-menu button:hover { background: rgba(255, 255, 255, 0.07); }
+.lte-menu button span { display: grid; gap: 2px; }
+.lte-menu small { color: var(--fp-muted, rgba(255, 255, 255, 0.58)); font-size: 0.64rem; font-weight: 500; }
+.lte-menu button.danger { color: #ff8a80; }
+.lte-menu kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  color: var(--fp-muted, rgba(255, 255, 255, 0.58));
+  background: rgba(255, 255, 255, 0.07);
+  font: inherit;
+  font-size: 0.62rem;
+}
