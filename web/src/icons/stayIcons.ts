@@ -77,6 +77,10 @@ const outCubic = (u: number) => 1 - (1 - u) ** 3;
 function outBack(u: number) { const c = 1.7; const v = u - 1; return 1 + (c + 1) * v * v * v + c * v * v; }
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
+/** 0 at both ends of a state change and 1 halfway: motion that only exists while an icon changes pose. */
+const between = (s: number) => { const t = clamp01(s); return 4 * t * (1 - t); };
+/** Pulls back before it goes: a dip below zero, then the hop. Zero outside its beat. */
+const windup = (f: number, start: number, duration: number) => hop(f, start + duration * 0.3, duration * 0.7) - 0.35 * hop(f, start, duration * 0.3);
 
 // ── catalogue ───────────────────────────────────────────────────────────────────────────
 const ALIASES: Record<string, string> = {
@@ -172,9 +176,12 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
     } break;
     case 'more': case 'more-vertical':
       if (kind === 'more-vertical') pen.rotate(90, 12, 12);
+      // A wave runs through the dots: each squashes, jumps and lands in turn.
       for (let i = 0; i <= 2; i++) {
-        const y = -2 * hop(f, i * 0.1, 0.35);
-        pen.begin(); pen.circle(5 + i * 7, 12 + y, 2.3); pen.fill();
+        const jump = hop(f, 0.08 + i * 0.1, 0.32); const land = hop(f, 0.32 + i * 0.1, 0.16);
+        const y = -3.6 * jump; const sq = 0.3 * land - 0.18 * jump;
+        pen.begin(); pen.roundRect(5 + i * 7 - 2.3 * (1 + sq), 12 + y - 2.3 * (1 - sq), 5 + i * 7 + 2.3 * (1 + sq), 12 + y + 2.3 * (1 - sq), 2.3 * (1 - Math.abs(sq)));
+        pen.fill();
       } break;
     case 'check': {
       pen.begin(); pen.moveTo(4.6, 12.8); pen.lineTo(9.8, 18); pen.lineTo(19.8, 6.4);
@@ -229,17 +236,19 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
       pen.begin(); pen.circle(20.2, 12, 1.6); pen.fill();
     } break;
     case 'download': {
-      // The arrow drops onto its slab, which takes the landing, and both return.
-      const drop = 1.2 * p + 3.2 * hop(f, 0, 0.36);
-      const land = hop(f, 0.26, 0.26);
-      pen.begin(); pen.roundRect(10.4, 2.8 + drop * 0.4, 13.6, 11.2 + drop, 0.8); pen.fill();
-      wedge(pen, 5.8, 10.2 + drop, 18.2, 10.2 + drop, 12, 17 + drop);
-      slab(pen, 3 - land, 21 + land, 18.6 + 0.7 * land, 2.8 - 0.5 * land, true, true); pen.fill();
+      // Lifts, then drops hard onto its slab, which squashes under the landing and springs back.
+      const drop = 1.2 * p + 4.2 * windup(f, 0, 0.42);
+      const land = hop(f, 0.3, 0.3);
+      const stretch = 1 + 0.25 * Math.max(0, windup(f, 0, 0.42));
+      pen.begin(); pen.roundRect(10.4, 11.2 + drop - 8.4 * stretch, 13.6, 11.2 + drop, 0.8); pen.fill();
+      wedge(pen, 5.8 - land, 10.2 + drop, 18.2 + land, 10.2 + drop, 12, 17 + drop - 0.8 * land);
+      slab(pen, 3 - 1.6 * land, 21 + 1.6 * land, 18.6 + 1.1 * land, 2.8 - 0.9 * land, true, true); pen.fill();
     } break;
     case 'heart': {
-      // Loved: the outline fills and the heart grows a size; it stays that way.
-      const t = clamp01(s);
-      const beat = 0.92 + 0.08 * s;
+      // Loved: it swells past full, beats once on the way and settles filled, a size larger; it stays.
+      const t = clamp01(s); const mid = between(s);
+      const beat = 0.92 + 0.08 * s + 0.16 * mid;
+      pen.rotate(-8 * mid, 12, 20.4);
       pen.scale(beat, beat, 12, 12.4);
       pen.begin(); heart(pen);
       if (t > 0) pen.fill(t);
@@ -258,13 +267,14 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
       pen.begin(); pen.roundRect(4.4, 7.6, 19.6, 10.2, 1.3); pen.roundRect(4.4, 13.8, 19.6, 16.4, 1.3); pen.fill();
     } break;
     case 'queue': {
-      // "This one, then these": the play wedge nudges on and the next row slides up to meet it.
-      const nudge = 2 * hop(f, 0, 0.42) - 0.8 * p;
-      const rise = hop(f, 0.12, 0.45);
-      wedge(pen, 2.6 + nudge, 4, 2.6 + nudge, 11.4, 9.6 + nudge, 7.7);
-      pen.begin(); pen.roundRect(12, 6.1, 21.6, 9.3, 1.6); pen.fill();
-      pen.begin(); pen.roundRect(2.4, 13 - 1.4 * rise, 21.6, 16.2 - 1.4 * rise, 1.6); pen.fill(0.55 + 0.45 * rise);
-      pen.begin(); pen.roundRect(2.4, 18.6, 21.6, 21.8, 1.6); pen.fill(0.55);
+      // "This one, then these": the wedge kicks forward and the rows cascade up behind it.
+      const kick = 3 * windup(f, 0, 0.4) - 0.8 * p;
+      wedge(pen, 2.6 + kick, 4, 2.6 + kick, 11.4, 9.6 + kick * 1.25, 7.7);
+      const rows = [[12, 6.1, 9.3, 1], [2.4, 13, 16.2, 0.55], [2.4, 18.6, 21.8, 0.55]];
+      rows.forEach(([x0, y0, y1, o], i) => {
+        const up = hop(f, 0.12 + i * 0.09, 0.36); const dx = i === 0 ? 1.6 * hop(f, 0.08, 0.3) : 0;
+        pen.begin(); pen.roundRect(x0 + dx, y0 - 2 * up, 21.6, y1 - 2 * up, 1.6); pen.fill(o + (1 - o) * up);
+      });
     } break;
     case 'playlist': case 'playlist-add': {
       // The S's slabs, cut on the logo's angle, with the record they belong to.
@@ -281,13 +291,15 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
       }
     } break;
     case 'lyrics': {
-      // The karaoke line: the sung part is lit and ends on the logo's cut; a tap sings it on.
-      const sweep = 14.4 + 4.4 * hop(f, 0, 0.6) - 0.8 * p;
+      // The karaoke line: the sung part is lit and ends on a slice; a tap sings the line through and
+      // the next lines light up after it, then the verse settles back.
+      const sweep = 14.4 + 4.4 * hop(f, 0, 0.55) - 0.8 * p;
       pen.begin(); pen.roundRect(2.4, 4.2, 21.6, 9.6, 2.7); pen.fill(0.35);
       pen.begin(); pen.moveTo(5.1, 4.2); pen.lineTo(sweep, 4.2); pen.lineTo(sweep - 4.5, 9.6); pen.lineTo(5.1, 9.6);
       pen.arc(5.1, 6.9, 2.7, 90, 180); pen.close(); pen.fill();
-      pen.begin(); pen.roundRect(2.4, 12.8, 17.2, 15.8, 1.5); pen.fill(0.35);
-      pen.begin(); pen.roundRect(2.4, 18.4, 12.4, 21.4, 1.5); pen.fill(0.35);
+      const second = hop(f, 0.25, 0.4); const third = hop(f, 0.4, 0.4);
+      pen.begin(); pen.roundRect(2.4, 12.8 - 0.8 * second, 17.2 + 1.6 * second, 15.8 - 0.8 * second, 1.5); pen.fill(0.35 + 0.65 * second);
+      pen.begin(); pen.roundRect(2.4, 18.4 - 0.8 * third, 12.4 + 1.6 * third, 21.4 - 0.8 * third, 1.5); pen.fill(0.35 + 0.65 * third);
     } break;
     case 'disc': {
       pen.begin(); pen.circle(12, 12, 8.4); pen.stroke(2.6);
@@ -337,8 +349,9 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
       }
     } break;
     case 'play': case 'pause': {
-      const x = -p + 1.6 * hop(f, 0, 0.4);
-      pen.translate(x, 0);
+      const go = windup(f, 0, 0.4);
+      pen.translate(-p + 2 * go, 0);
+      pen.scale(1 + 0.1 * Math.max(0, go), 1 - 0.08 * Math.max(0, go), 12, 12);
       pen.begin();
       if (kind === 'play') { pen.moveTo(6, 4.2); pen.lineTo(20.2, 12); pen.lineTo(6, 19.8); pen.close(); pen.solid(2.4); }
       else { pen.roundRect(5.2, 4.4, 10.2, 19.6, 1.4); pen.roundRect(13.8, 4.4, 18.8, 19.6, 1.4); pen.fill(); }
@@ -346,7 +359,9 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
     case 'play-pause': {
       // The wedge splits into two slabs (state 0 = play, 1 = pause); the host's spring may overshoot.
       pen.save();
-      pen.scale(1 - 0.08 * p, 1 - 0.08 * p, 12, 12);
+      // Elastic on the way: it squashes wide mid-morph and springs back to size.
+      const mid = between(s);
+      pen.scale((1 - 0.08 * p) * (1 + 0.12 * mid), (1 - 0.08 * p) * (1 - 0.1 * mid), 12, 12);
       for (let half = 0; half <= 1; half++) {
         pen.begin();
         for (let corner = 0; corner <= 3; corner++) {
@@ -361,17 +376,21 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
     } break;
     case 'next': case 'previous': {
       if (kind === 'previous') pen.scale(-1, 1, 12, 12);
-      // Skip: the wedge runs out through the bar and a fresh one slides in behind it.
-      // At f = 0 only the leaving wedge shows, at rest only the arriving one: both poses match.
-      const out = 8 * outCubic(seg(f, 0, 0.4)) - 1.2 * p;
-      const leaving = 1 - seg(f, 0, 0.32);
-      if (leaving > 0.01) wedge(pen, 3.8 + out, 5, 3.8 + out, 19, 14.6 + out, 12, leaving);
-      const arriving = seg(f, 0.28, 0.2);
+      // Skip: the wedge winds back, then runs out through the bar stretched long, the bar takes the
+      // hit, and a fresh wedge slides in behind. At f = 0 only the leaving wedge shows, at rest only
+      // the arriving one: both poses match.
+      const run = seg(f, 0.08, 0.36);
+      const out = 6.4 * outCubic(run) - 1.6 * hop(f, 0, 0.12) - 1.2 * p;
+      const stretch = 1 + 0.32 * hop(f, 0.08, 0.36);
+      const leaving = 1 - seg(f, 0.12, 0.3);
+      if (leaving > 0.01) wedge(pen, 3.8 + out, 5 + 1.4 * (stretch - 1), 3.8 + out, 19 - 1.4 * (stretch - 1), 3.8 + out + 10.8 * stretch, 12, leaving);
+      const arriving = seg(f, 0.34, 0.2);
       if (arriving > 0.01) {
-        const x = -7 * (1 - outBack(seg(f, 0.28, 0.5))) - 1.2 * p;
+        const x = -7 * (1 - outBack(seg(f, 0.34, 0.5))) - 1.2 * p;
         wedge(pen, 3.8 + x, 5, 3.8 + x, 19, 14.6 + x, 12, arriving);
       }
-      pen.begin(); pen.roundRect(16.2, 4.6, 19.8, 19.4, 1.2); pen.fill();
+      const hit = hop(f, 0.2, 0.3);
+      pen.begin(); pen.roundRect(16.2 + 1.2 * hit, 4.6 - 1.4 * hit, 19.8 + 1.2 * hit, 19.4 + 1.4 * hit, 1.2); pen.fill();
     } break;
     case 'seek-back': case 'seek-forward': {
       // Ten seconds either way: a loop that kicks round with the digits riding inside.
@@ -387,16 +406,20 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
     } break;
     case 'shuffle': {
       // Off: two lanes run straight, in order. On: they cross, and stay crossed while it's on.
-      const t = s;
+      // While switching the lanes bow out and the arrowheads overshoot forward.
+      const mid = between(s);
       for (let lane = 0; lane <= 1; lane++) {
-        const from = lane === 0 ? 17 : 7; const to = mix(from, lane === 0 ? 7 : 17, t);
-        pen.begin(); pen.moveTo(2.6, from); pen.cubicTo(9.4, from, 11, to, 17.6, to); pen.stroke(2.8);
-        wedge(pen, 17.4, to - 3.4, 17.4, to + 3.4, 21.8, to);
+        const from = lane === 0 ? 17 : 7; const to = mix(from, lane === 0 ? 7 : 17, s);
+        const bow = (lane === 0 ? 3 : -3) * mid; const head = 17.6 + 1.4 * mid;
+        pen.begin(); pen.moveTo(2.6, from); pen.cubicTo(9.4, from + bow, 11, to + bow, head, to); pen.stroke(2.8);
+        wedge(pen, head - 0.2, to - 3.4, head - 0.2, to + 3.4, head + 4.2, to);
       }
     } break;
     case 'repeat': case 'repeat-one': {
-      // Off: the loop stands open. On: its arrow runs on round and closes the gap, and holds there.
+      // Off: the loop stands open. On: its arrow runs on round and closes the gap, and holds there;
+      // the whole loop swings round on the way.
       const t = clamp01(s);
+      pen.save(); pen.rotate(60 * between(s), 12, 12);
       pen.begin();
       const from = 0.22; const to = from + mix(0.7, 0.9, t);
       for (let i = 0; i <= LOOP_SAMPLES; i++) {
@@ -407,6 +430,7 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
       const [[hx, hy], angle] = loopPoint(to);
       pen.save(); pen.translate(hx, hy); pen.rotate(angle, 0, 0);
       pen.begin(); pen.moveTo(-1.4, -3.4); pen.lineTo(3.4, 0); pen.lineTo(-1.4, 3.4); pen.close(); pen.solid(1.4);
+      pen.restore();
       pen.restore();
       if (kind === 'repeat-one') { pen.begin(); pen.roundRect(10.8, 9.2, 13.2, 14.8, 0.9); pen.fill(); }
     } break;
@@ -478,42 +502,52 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
       }
     } break;
     case 'tab-home': {
-      // The S. At rest it stands back, a size smaller and upright-ish; selected it leans into the
-      // logo's full stride and holds it for as long as you're on Inicio.
-      const t = s;
+      // The S. At rest it stands back, a size smaller and upright-ish. Selected it lunges into the
+      // logo's full stride (stretching on the way) and a cut slab slides in under it like a floor;
+      // both hold for as long as you're on Inicio.
+      const t = s; const mid = between(s);
       pen.save();
-      pen.translate(12 + 0.8 * t - 0.6 * p, 12);
-      pen.skewX(Math.tan(((12 * (1 - t) + 8 * p) * Math.PI) / 180));
-      const k = mix(0.9, 1.04, t) * (1 - 0.06 * p);
-      pen.scale(k, k, 0, 0);
+      pen.translate(12 + 0.8 * t - 0.6 * p + 1.4 * mid, 12 - 0.6 * t);
+      pen.skewX(Math.tan(((12 * (1 - t) - 10 * mid + 8 * p) * Math.PI) / 180));
+      const k = mix(0.86, 1, t) * (1 - 0.06 * p);
+      pen.scale(k * (1 + 0.14 * mid), k * (1 - 0.1 * mid), 0, 0);
       pen.scale(S_SCALE, S_SCALE, 0, 0);
       pen.translate(-503, -511);
       pen.begin(); pen.svgPath(S_MARK); pen.fill();
       pen.restore();
+      const floor = clamp01(t * 1.3 - 0.3);
+      if (floor > 0.01) { slab(pen, 12 - 7 * floor, 12 + 6 * floor, 19.6, 2.2, true, true); pen.fill(0.55 * floor); }
     } break;
     case 'tab-library': {
-      // A record in its sleeve. At rest it barely peeks out; open, it slides out the side and stays.
-      const t = s;
-      disc(pen, 13.4 + 5 * t - 0.8 * p, 12.2, 5.2, 160 * t);
+      // A record in its sleeve. At rest it barely peeks out. Open, it spins out the side (the sleeve
+      // kicks back as it lets go) and stays out, turning to a stop.
+      const t = s; const mid = between(s);
+      disc(pen, 13.4 + 5 * t - 0.8 * p, 12.2 - 0.8 * mid, 5.2, 160 * t + 120 * mid);
+      pen.save(); pen.rotate(-7 * mid - 3 * t, 3.2, 18.8);
       pen.begin(); pen.roundRect(3.2, 5.6, 16.6, 18.8, 2.2); pen.fill();
+      pen.restore();
     } break;
     case 'tab-search': {
-      // The lens. Selected it leans in and its glass lights, held while you search.
-      const t = s;
-      pen.save(); pen.rotate(-12 * t, 19.6, 19.6);
-      lens(pen, 10.4 - 0.4 * p, 10.4 - 0.4 * p, 6.2 + 0.4 * t, 0.24 * clamp01(t));
+      // The lens. Selected it swoops in, tilts, and a glint lights its glass; held while you search.
+      const t = s; const mid = between(s);
+      pen.save(); pen.rotate(-12 * t - 10 * mid, 19.6, 19.6);
+      const cx = 10.4 - 0.4 * p - 1.2 * mid; const cy = 10.4 - 0.4 * p - 1.2 * mid;
+      const r = 6.2 + 0.4 * t + 0.8 * mid;
+      lens(pen, cx, cy, r, 0.24 * clamp01(t));
+      const glint = clamp01(t * 1.5 - 0.5);
+      if (glint > 0.01) { pen.begin(); pen.arc(cx, cy, r - 2.6, 200, 60 * glint); pen.stroke(1.8); }
       pen.restore();
     } break;
     case 'tab-playlists': {
-      // The slabs and their record. Selected, the slabs reach out in turn and the record turns,
-      // the list "playing", and they hold there.
-      const t = s;
+      // The slabs and their record. Selected, the slabs whip out in turn past their length and the
+      // record hops onto the list and turns, "playing"; they hold there.
+      const t = s; const mid = between(s);
       for (let i = 0; i <= 2; i++) {
         const reach = clamp01(t * 1.4 - i * 0.2);
-        const head = PLAYLIST_HEADS[i] - 2.4 + 2.4 * reach - 1.2 * p;
+        const head = PLAYLIST_HEADS[i] - 2.4 + 2.4 * reach + 1.8 * between(reach) - 1.2 * p;
         slab(pen, 2.4, head, 4.6 + i * 5.8, 3.2, false, true); pen.fill();
       }
-      disc(pen, 17.6, 17.6, 3.9, 150 * t);
+      disc(pen, 17.6, 17.6 - 2.6 * mid, 3.9, 150 * t + 90 * mid);
     } break;
     case 'stardust': {
       const tw = 1 + 0.3 * hop(f, 0, 0.35); const tw2 = 1 + 0.5 * hop(f, 0.18, 0.35);
@@ -565,10 +599,13 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
 const S_SCALE = 21 / 610;
 const LOOP_SAMPLES = 72;
 
-/** A chevron that steps the way it points and recoils a touch before settling. */
+/** A chevron: winds back, dashes forward stretched thin, then recoils a touch before settling. */
 function chevron(pen: IconPen, p: number, f: number) {
-  const x = -1.2 * p + 2.4 * hop(f, 0, 0.4) - 0.6 * hop(f, 0.4, 0.25);
-  pen.begin(); pen.moveTo(9 + x, 4.8); pen.lineTo(16.2 + x, 12); pen.lineTo(9 + x, 19.2); pen.stroke(2.7);
+  const go = windup(f, 0, 0.45);
+  const x = -1.2 * p + 3.4 * go - 0.7 * hop(f, 0.45, 0.25);
+  const reach = 1.6 * Math.max(0, go);
+  pen.begin(); pen.moveTo(9 + x - reach, 4.8 + reach * 0.6); pen.lineTo(16.2 + x, 12); pen.lineTo(9 + x - reach, 19.2 - reach * 0.6);
+  pen.stroke(2.7);
 }
 /** The lens: a heavy ring (washed by `glass`) and its handle. */
 function lens(pen: IconPen, cx: number, cy: number, r: number, glass: number) {

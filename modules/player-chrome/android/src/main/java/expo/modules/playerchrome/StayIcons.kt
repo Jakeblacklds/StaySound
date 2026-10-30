@@ -131,9 +131,12 @@ object StayIcons {
             }
             "more", "more-vertical" -> {
                 if (kind == "more-vertical") pen.rotate(90f, 12f, 12f)
+                // A wave runs through the dots: each squashes, jumps and lands in turn.
                 for (i in 0..2) {
-                    val y = -2f * hop(f, i * .1f, .35f)
-                    pen.begin(); pen.circle(5f + i * 7f, 12f + y, 2.3f); pen.fill()
+                    val jump = hop(f, .08f + i * .1f, .32f); val land = hop(f, .32f + i * .1f, .16f)
+                    val y = -3.6f * jump; val sq = .3f * land - .18f * jump
+                    pen.begin(); pen.roundRect(5f + i * 7f - 2.3f * (1f + sq), 12f + y - 2.3f * (1f - sq), 5f + i * 7f + 2.3f * (1f + sq), 12f + y + 2.3f * (1f - sq), 2.3f * (1f - kotlin.math.abs(sq)))
+                    pen.fill()
                 }
             }
             "check" -> {
@@ -189,17 +192,19 @@ object StayIcons {
                 pen.begin(); pen.circle(20.2f, 12f, 1.6f); pen.fill()
             }
             "download" -> {
-                // The arrow drops onto its slab, which takes the landing, and both return.
-                val drop = 1.2f * p + 3.2f * hop(f, 0f, .36f)
-                val land = hop(f, .26f, .26f)
-                pen.begin(); pen.roundRect(10.4f, 2.8f + drop * .4f, 13.6f, 11.2f + drop, .8f); pen.fill()
-                wedge(pen, 5.8f, 10.2f + drop, 18.2f, 10.2f + drop, 12f, 17f + drop)
-                slab(pen, 3f - land, 21f + land, 18.6f + .7f * land, 2.8f - .5f * land, true, true); pen.fill()
+                // Lifts, then drops hard onto its slab, which squashes under the landing and springs back.
+                val drop = 1.2f * p + 4.2f * windup(f, 0f, .42f)
+                val land = hop(f, .3f, .3f)
+                val stretch = 1f + .25f * maxOf(0f, windup(f, 0f, .42f))
+                pen.begin(); pen.roundRect(10.4f, 11.2f + drop - 8.4f * stretch, 13.6f, 11.2f + drop, .8f); pen.fill()
+                wedge(pen, 5.8f - land, 10.2f + drop, 18.2f + land, 10.2f + drop, 12f, 17f + drop - .8f * land)
+                slab(pen, 3f - 1.6f * land, 21f + 1.6f * land, 18.6f + 1.1f * land, 2.8f - .9f * land, true, true); pen.fill()
             }
             "heart" -> {
-                // Loved: the outline fills and the heart grows a size; it stays that way.
-                val t = clamp01(s)
-                val beat = .92f + .08f * s
+                // Loved: it swells past full, beats once on the way and settles filled, a size larger; it stays.
+                val t = clamp01(s); val mid = between(s)
+                val beat = .92f + .08f * s + .16f * mid
+                pen.rotate(-8f * mid, 12f, 20.4f)
                 pen.scale(beat, beat, 12f, 12.4f)
                 pen.begin(); heart(pen)
                 if (t > 0f) pen.fill(t)
@@ -218,13 +223,13 @@ object StayIcons {
                 pen.begin(); pen.roundRect(4.4f, 7.6f, 19.6f, 10.2f, 1.3f); pen.roundRect(4.4f, 13.8f, 19.6f, 16.4f, 1.3f); pen.fill()
             }
             "queue" -> {
-                // "This one, then these": the play wedge nudges on and the next row slides up to meet it.
-                val nudge = 2f * hop(f, 0f, .42f) - .8f * p
-                val rise = hop(f, .12f, .45f)
-                wedge(pen, 2.6f + nudge, 4f, 2.6f + nudge, 11.4f, 9.6f + nudge, 7.7f)
-                pen.begin(); pen.roundRect(12f, 6.1f, 21.6f, 9.3f, 1.6f); pen.fill()
-                pen.begin(); pen.roundRect(2.4f, 13f - 1.4f * rise, 21.6f, 16.2f - 1.4f * rise, 1.6f); pen.fill(.55f + .45f * rise)
-                pen.begin(); pen.roundRect(2.4f, 18.6f, 21.6f, 21.8f, 1.6f); pen.fill(.55f)
+                // "This one, then these": the wedge kicks forward and the rows cascade up behind it.
+                val kick = 3f * windup(f, 0f, .4f) - .8f * p
+                wedge(pen, 2.6f + kick, 4f, 2.6f + kick, 11.4f, 9.6f + kick * 1.25f, 7.7f)
+                QUEUE_ROWS.forEachIndexed { i, (x0, y0, y1, o) ->
+                    val up = hop(f, .12f + i * .09f, .36f); val dx = if (i == 0) 1.6f * hop(f, .08f, .3f) else 0f
+                    pen.begin(); pen.roundRect(x0 + dx, y0 - 2f * up, 21.6f, y1 - 2f * up, 1.6f); pen.fill(o + (1f - o) * up)
+                }
             }
             "playlist", "playlist-add" -> {
                 // The S's slabs, cut on the logo's angle, with the record they belong to.
@@ -241,13 +246,15 @@ object StayIcons {
                 }
             }
             "lyrics" -> {
-                // The karaoke line: the sung part is lit and ends on the logo's cut; a tap sings it on.
-                val sweep = 14.4f + 4.4f * hop(f, 0f, .6f) - .8f * p
+                // The karaoke line: the sung part is lit and ends on a slice; a tap sings the line through and
+                // the next lines light up after it, then the verse settles back.
+                val sweep = 14.4f + 4.4f * hop(f, 0f, .55f) - .8f * p
                 pen.begin(); pen.roundRect(2.4f, 4.2f, 21.6f, 9.6f, 2.7f); pen.fill(.35f)
                 pen.begin(); pen.moveTo(5.1f, 4.2f); pen.lineTo(sweep, 4.2f); pen.lineTo(sweep - 4.5f, 9.6f); pen.lineTo(5.1f, 9.6f)
                 pen.arc(5.1f, 6.9f, 2.7f, 90f, 180f); pen.close(); pen.fill()
-                pen.begin(); pen.roundRect(2.4f, 12.8f, 17.2f, 15.8f, 1.5f); pen.fill(.35f)
-                pen.begin(); pen.roundRect(2.4f, 18.4f, 12.4f, 21.4f, 1.5f); pen.fill(.35f)
+                val second = hop(f, .25f, .4f); val third = hop(f, .4f, .4f)
+                pen.begin(); pen.roundRect(2.4f, 12.8f - .8f * second, 17.2f + 1.6f * second, 15.8f - .8f * second, 1.5f); pen.fill(.35f + .65f * second)
+                pen.begin(); pen.roundRect(2.4f, 18.4f - .8f * third, 12.4f + 1.6f * third, 21.4f - .8f * third, 1.5f); pen.fill(.35f + .65f * third)
             }
             "disc" -> {
                 pen.begin(); pen.circle(12f, 12f, 8.4f); pen.stroke(2.6f)
@@ -297,8 +304,9 @@ object StayIcons {
                 }
             }
             "play", "pause" -> {
-                val x = -p + 1.6f * hop(f, 0f, .4f)
-                pen.translate(x, 0f)
+                val go = windup(f, 0f, .4f)
+                pen.translate(-p + 2f * go, 0f)
+                pen.scale(1f + .1f * maxOf(0f, go), 1f - .08f * maxOf(0f, go), 12f, 12f)
                 pen.begin()
                 if (kind == "play") { pen.moveTo(6f, 4.2f); pen.lineTo(20.2f, 12f); pen.lineTo(6f, 19.8f); pen.close(); pen.solid(2.4f) }
                 else { pen.roundRect(5.2f, 4.4f, 10.2f, 19.6f, 1.4f); pen.roundRect(13.8f, 4.4f, 18.8f, 19.6f, 1.4f); pen.fill() }
@@ -306,7 +314,9 @@ object StayIcons {
             "play-pause" -> {
                 // The wedge splits into two slabs (state 0 = play, 1 = pause); the host's spring may overshoot.
                 pen.save()
-                pen.scale(1f - .08f * p, 1f - .08f * p, 12f, 12f)
+                // Elastic on the way: it squashes wide mid-morph and springs back to size.
+                val mid = between(s)
+                pen.scale((1f - .08f * p) * (1f + .12f * mid), (1f - .08f * p) * (1f - .1f * mid), 12f, 12f)
                 for (half in 0..1) {
                     pen.begin()
                     for (corner in 0..3) {
@@ -321,17 +331,21 @@ object StayIcons {
             }
             "next", "previous" -> {
                 if (kind == "previous") pen.scale(-1f, 1f, 12f, 12f)
-                // Skip: the wedge runs out through the bar and a fresh one slides in behind it.
-                // At f = 0 only the leaving wedge shows, at rest only the arriving one: both poses match.
-                val out = 8f * outCubic(seg(f, 0f, .4f)) - 1.2f * p
-                val leaving = 1f - seg(f, 0f, .32f)
-                if (leaving > .01f) wedge(pen, 3.8f + out, 5f, 3.8f + out, 19f, 14.6f + out, 12f, leaving)
-                val arriving = seg(f, .28f, .2f)
+                // Skip: the wedge winds back, then runs out through the bar stretched long, the bar takes the
+                // hit, and a fresh wedge slides in behind. At f = 0 only the leaving wedge shows, at rest only
+                // the arriving one: both poses match.
+                val run = seg(f, .08f, .36f)
+                val out = 6.4f * outCubic(run) - 1.6f * hop(f, 0f, .12f) - 1.2f * p
+                val stretch = 1f + .32f * hop(f, .08f, .36f)
+                val leaving = 1f - seg(f, .12f, .3f)
+                if (leaving > .01f) wedge(pen, 3.8f + out, 5f + 1.4f * (stretch - 1f), 3.8f + out, 19f - 1.4f * (stretch - 1f), 3.8f + out + 10.8f * stretch, 12f, leaving)
+                val arriving = seg(f, .34f, .2f)
                 if (arriving > .01f) {
-                    val x = -7f * (1f - outBack(seg(f, .28f, .5f))) - 1.2f * p
+                    val x = -7f * (1f - outBack(seg(f, .34f, .5f))) - 1.2f * p
                     wedge(pen, 3.8f + x, 5f, 3.8f + x, 19f, 14.6f + x, 12f, arriving)
                 }
-                pen.begin(); pen.roundRect(16.2f, 4.6f, 19.8f, 19.4f, 1.2f); pen.fill()
+                val hit = hop(f, .2f, .3f)
+                pen.begin(); pen.roundRect(16.2f + 1.2f * hit, 4.6f - 1.4f * hit, 19.8f + 1.2f * hit, 19.4f + 1.4f * hit, 1.2f); pen.fill()
             }
             "seek-back", "seek-forward" -> {
                 // Ten seconds either way: a loop that kicks round with the digits riding inside.
@@ -347,15 +361,20 @@ object StayIcons {
             }
             "shuffle" -> {
                 // Off: two lanes run straight, in order. On: they cross, and stay crossed while it's on.
+                // While switching the lanes bow out and the arrowheads overshoot forward.
+                val mid = between(s)
                 for (lane in 0..1) {
                     val from = if (lane == 0) 17f else 7f; val to = mix(from, if (lane == 0) 7f else 17f, s)
-                    pen.begin(); pen.moveTo(2.6f, from); pen.cubicTo(9.4f, from, 11f, to, 17.6f, to); pen.stroke(2.8f)
-                    wedge(pen, 17.4f, to - 3.4f, 17.4f, to + 3.4f, 21.8f, to)
+                    val bow = (if (lane == 0) 3f else -3f) * mid; val head = 17.6f + 1.4f * mid
+                    pen.begin(); pen.moveTo(2.6f, from); pen.cubicTo(9.4f, from + bow, 11f, to + bow, head, to); pen.stroke(2.8f)
+                    wedge(pen, head - .2f, to - 3.4f, head - .2f, to + 3.4f, head + 4.2f, to)
                 }
             }
             "repeat", "repeat-one" -> {
-                // Off: the loop stands open. On: its arrow runs on round and closes the gap, and holds there.
+                // Off: the loop stands open. On: its arrow runs on round and closes the gap, and holds there;
+                // the whole loop swings round on the way.
                 val t = clamp01(s)
+                pen.save(); pen.rotate(60f * between(s), 12f, 12f)
                 pen.begin()
                 val from = .22f; val to = from + mix(.7f, .9f, t)
                 for (i in 0..LOOP_SAMPLES) {
@@ -366,6 +385,7 @@ object StayIcons {
                 val (hx, hy, angle) = loopPoint(to)
                 pen.save(); pen.translate(hx, hy); pen.rotate(angle, 0f, 0f)
                 pen.begin(); pen.moveTo(-1.4f, -3.4f); pen.lineTo(3.4f, 0f); pen.lineTo(-1.4f, 3.4f); pen.close(); pen.solid(1.4f)
+                pen.restore()
                 pen.restore()
                 if (kind == "repeat-one") { pen.begin(); pen.roundRect(10.8f, 9.2f, 13.2f, 14.8f, .9f); pen.fill() }
             }
@@ -439,42 +459,52 @@ object StayIcons {
                 }
             }
             "tab-home" -> {
-                // The S. At rest it stands back, a size smaller and upright-ish; selected it leans into the
-                // logo's full stride and holds it for as long as you're on Inicio.
-                val t = s
+                // The S. At rest it stands back, a size smaller and upright-ish. Selected it lunges into the
+                // logo's full stride (stretching on the way) and a cut slab slides in under it like a floor;
+                // both hold for as long as you're on Inicio.
+                val t = s; val mid = between(s)
                 pen.save()
-                pen.translate(12f + .8f * t - .6f * p, 12f)
-                pen.skewX(tan((12f * (1f - t) + 8f * p) * PI.toFloat() / 180f))
-                val k = mix(.9f, 1.04f, t) * (1f - .06f * p)
-                pen.scale(k, k, 0f, 0f)
+                pen.translate(12f + .8f * t - .6f * p + 1.4f * mid, 12f - .6f * t)
+                pen.skewX(tan((12f * (1f - t) - 10f * mid + 8f * p) * PI.toFloat() / 180f))
+                val k = mix(.86f, 1f, t) * (1f - .06f * p)
+                pen.scale(k * (1f + .14f * mid), k * (1f - .1f * mid), 0f, 0f)
                 pen.scale(S_SCALE, S_SCALE, 0f, 0f)
                 pen.translate(-503f, -511f)
                 pen.begin(); pen.svgPath(S_MARK); pen.fill()
                 pen.restore()
+                val floor = clamp01(t * 1.3f - .3f)
+                if (floor > .01f) { slab(pen, 12f - 7f * floor, 12f + 6f * floor, 19.6f, 2.2f, true, true); pen.fill(.55f * floor) }
             }
             "tab-library" -> {
-                // A record in its sleeve. At rest it barely peeks out; open, it slides out the side and stays.
-                val t = s
-                disc(pen, 13.4f + 5f * t - .8f * p, 12.2f, 5.2f, 160f * t)
+                // A record in its sleeve. At rest it barely peeks out. Open, it spins out the side (the sleeve
+                // kicks back as it lets go) and stays out, turning to a stop.
+                val t = s; val mid = between(s)
+                disc(pen, 13.4f + 5f * t - .8f * p, 12.2f - .8f * mid, 5.2f, 160f * t + 120f * mid)
+                pen.save(); pen.rotate(-7f * mid - 3f * t, 3.2f, 18.8f)
                 pen.begin(); pen.roundRect(3.2f, 5.6f, 16.6f, 18.8f, 2.2f); pen.fill()
+                pen.restore()
             }
             "tab-search" -> {
-                // The lens. Selected it leans in and its glass lights, held while you search.
-                val t = s
-                pen.save(); pen.rotate(-12f * t, 19.6f, 19.6f)
-                lens(pen, 10.4f - .4f * p, 10.4f - .4f * p, 6.2f + .4f * t, .24f * clamp01(t))
+                // The lens. Selected it swoops in, tilts, and a glint lights its glass; held while you search.
+                val t = s; val mid = between(s)
+                pen.save(); pen.rotate(-12f * t - 10f * mid, 19.6f, 19.6f)
+                val cx = 10.4f - .4f * p - 1.2f * mid; val cy = 10.4f - .4f * p - 1.2f * mid
+                val r = 6.2f + .4f * t + .8f * mid
+                lens(pen, cx, cy, r, .24f * clamp01(t))
+                val glint = clamp01(t * 1.5f - .5f)
+                if (glint > .01f) { pen.begin(); pen.arc(cx, cy, r - 2.6f, 200f, 60f * glint); pen.stroke(1.8f) }
                 pen.restore()
             }
             "tab-playlists" -> {
-                // The slabs and their record. Selected, the slabs reach out in turn and the record turns,
-                // the list "playing", and they hold there.
-                val t = s
+                // The slabs and their record. Selected, the slabs whip out in turn past their length and the
+                // record hops onto the list and turns, "playing"; they hold there.
+                val t = s; val mid = between(s)
                 for (i in 0..2) {
                     val reach = clamp01(t * 1.4f - i * .2f)
-                    val head = PLAYLIST_HEADS[i] - 2.4f + 2.4f * reach - 1.2f * p
+                    val head = PLAYLIST_HEADS[i] - 2.4f + 2.4f * reach + 1.8f * between(reach) - 1.2f * p
                     slab(pen, 2.4f, head, 4.6f + i * 5.8f, 3.2f, false, true); pen.fill()
                 }
-                disc(pen, 17.6f, 17.6f, 3.9f, 150f * t)
+                disc(pen, 17.6f, 17.6f - 2.6f * mid, 3.9f, 150f * t + 90f * mid)
             }
             "stardust" -> {
                 val tw = 1f + .3f * hop(f, 0f, .35f); val tw2 = 1f + .5f * hop(f, .18f, .35f)
@@ -532,6 +562,8 @@ object StayIcons {
     private val COLUMNS = floatArrayOf(11f, 16.4f, 8.2f)
     private val AURORA = floatArrayOf(1f, .72f, .45f)
     private val PLAYLIST_HEADS = floatArrayOf(21.4f, 15.8f, 10.6f)
+    /** Queue rows below the play wedge: left, top, bottom, resting opacity. */
+    private val QUEUE_ROWS = listOf(floatArrayOf(12f, 6.1f, 9.3f, 1f), floatArrayOf(2.4f, 13f, 16.2f, .55f), floatArrayOf(2.4f, 18.6f, 21.8f, .55f))
     private const val DIAGONAL = .70710677f
     private const val LOOP_SAMPLES = 72
     private const val S_SCALE = 21f / 610f
@@ -545,10 +577,13 @@ object StayIcons {
         "C574 522 560 512 540 512L198 512Z"
     private operator fun FloatArray.component5() = this[4]
 
-    /** A chevron that steps the way it points and recoils a touch before settling. */
+    /** A chevron: winds back, dashes forward stretched thin, then recoils a touch before settling. */
     private fun chevron(pen: IconPen, p: Float, f: Float) {
-        val x = -1.2f * p + 2.4f * hop(f, 0f, .4f) - .6f * hop(f, .4f, .25f)
-        pen.begin(); pen.moveTo(9f + x, 4.8f); pen.lineTo(16.2f + x, 12f); pen.lineTo(9f + x, 19.2f); pen.stroke(2.7f)
+        val go = windup(f, 0f, .45f)
+        val x = -1.2f * p + 3.4f * go - .7f * hop(f, .45f, .25f)
+        val reach = 1.6f * maxOf(0f, go)
+        pen.begin(); pen.moveTo(9f + x - reach, 4.8f + reach * .6f); pen.lineTo(16.2f + x, 12f); pen.lineTo(9f + x - reach, 19.2f - reach * .6f)
+        pen.stroke(2.7f)
     }
     /** The lens: a heavy ring (washed by [glass]) and its handle. */
     private fun lens(pen: IconPen, cx: Float, cy: Float, r: Float, glass: Float) {
@@ -622,4 +657,8 @@ object StayIcons {
     private fun outBack(u: Float): Float { val c = 1.7f; val v = u - 1f; return 1f + (c + 1f) * v * v * v + c * v * v }
     private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
     private fun clamp01(v: Float) = v.coerceIn(0f, 1f)
+    /** 0 at both ends of a state change and 1 halfway: motion that only exists while an icon changes pose. */
+    private fun between(s: Float): Float { val t = clamp01(s); return 4f * t * (1f - t) }
+    /** Pulls back before it goes: a dip below zero, then the hop. Zero outside its beat. */
+    private fun windup(f: Float, start: Float, duration: Float) = hop(f, start + duration * .3f, duration * .7f) - .35f * hop(f, start, duration * .3f)
 }
