@@ -57,3 +57,22 @@
     transition-duration: 1ms;
   }
 }
+
+/* Karaoke: the scene paints over a dark room instead of screening onto it, so
+   black stays black. The middle band, where the lyric sits, only gets a third
+   of the scene; it lives at full strength above, below and at the sides. */
+.karaoke-canvasui-stage {
+  background: #000;
+  -webkit-mask-image: linear-gradient(180deg,
+    #000 0%, #000 18%,
+    rgba(0, 0, 0, .3) 36%, rgba(0, 0, 0, .3) 64%,
+    #000 82%, #000 100%);
+  mask-image: linear-gradient(180deg,
+    #000 0%, #000 18%,
+    rgba(0, 0, 0, .3) 36%, rgba(0, 0, 0, .3) 64%,
+    #000 82%, #000 100%);
+}
+
+.karaoke-canvasui-stage .canvasui-effect-slot [data-canvasui-output] {
+  mix-blend-mode: normal;
+}
