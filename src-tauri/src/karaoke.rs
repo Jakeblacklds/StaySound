@@ -648,6 +648,46 @@ fn locate_stems(cache_root: &Path, source: &Path) -> Option<(PathBuf, PathBuf)> 
     })
 }
 
+/// The karaoke plays its stems in WKWebView, which seeks FLAC by bitrate
+/// estimate: starting mid-song, ±10 s or switching back from the original
+/// lands seconds away from what `currentTime` reports, so the lyrics run off
+/// the instrumental. An ALAC copy next to the FLAC seeks exactly (see
+/// playback.rs). The FLAC stays for the alignment tools, which read it
+/// directly and do not seek.
+fn seekable_stem(stem: &Path) -> PathBuf {
+    let is_flac = stem
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("flac"));
+    if !cfg!(target_os = "macos") || !is_flac {
+        return stem.to_path_buf();
+    }
+    let copy = stem.with_extension("m4a");
+    if copy.is_file() || crate::playback::convert(stem, &copy).is_ok() {
+        copy
+    } else {
+        stem.to_path_buf()
+    }
+}
+
+async fn playable_stems(
+    instrumental: PathBuf,
+    vocals: PathBuf,
+    cached: bool,
+) -> Result<KaraokeStems, String> {
+    let (instrumental, vocals) = tauri::async_runtime::spawn_blocking(move || {
+        (seekable_stem(&instrumental), seekable_stem(&vocals))
+    })
+    .await
+    .map_err(|error| error.to_string())?;
+    Ok(KaraokeStems {
+        instrumental_path: instrumental.to_string_lossy().into_owned(),
+        vocals_path: vocals.to_string_lossy().into_owned(),
+        cached,
+        model: DEMUCS_MODEL.into(),
+    })
+}
+
 fn lyrics_file_path(app: &AppHandle, source: &Path) -> Result<PathBuf, String> {
     let key = cache_key(source)?;
     app.path()
@@ -890,12 +930,7 @@ pub async fn cached_karaoke_stems(
     app.asset_protocol_scope()
         .allow_directory(&cache_root, true)
         .map_err(|error| error.to_string())?;
-    Ok(Some(KaraokeStems {
-        instrumental_path: instrumental.to_string_lossy().into_owned(),
-        vocals_path: vocals.to_string_lossy().into_owned(),
-        cached: true,
-        model: DEMUCS_MODEL.into(),
-    }))
+    Ok(Some(playable_stems(instrumental, vocals, true).await?))
 }
 
 #[tauri::command]
@@ -922,13 +957,9 @@ pub async fn prepare_karaoke_stems(
         .map_err(|error| error.to_string())?;
 
     if let Some((instrumental, vocals)) = locate_stems(&cache_root, &source) {
+        let stems = playable_stems(instrumental, vocals, true).await?;
         emit_progress(&app, "separation", 1.0, "Audio listo.");
-        return Ok(KaraokeStems {
-            instrumental_path: instrumental.to_string_lossy().into_owned(),
-            vocals_path: vocals.to_string_lossy().into_owned(),
-            cached: true,
-            model: DEMUCS_MODEL.into(),
-        });
+        return Ok(stems);
     }
 
     let app_for_task = app.clone();
@@ -1041,13 +1072,9 @@ pub async fn prepare_karaoke_stems(
 
     let (instrumental, vocals) = locate_stems(&cache_root, &source)
         .ok_or_else(|| "Demucs terminó, pero no encontré las pistas separadas.".to_string())?;
+    let stems = playable_stems(instrumental, vocals, false).await?;
     emit_progress(&app, "separation", 1.0, "Audio listo.");
-    Ok(KaraokeStems {
-        instrumental_path: instrumental.to_string_lossy().into_owned(),
-        vocals_path: vocals.to_string_lossy().into_owned(),
-        cached: false,
-        model: DEMUCS_MODEL.into(),
-    })
+    Ok(stems)
 }
 
 #[tauri::command]
