@@ -72,6 +72,49 @@ internal object LyricsTranslationManager {
         paint.alpha = originalAlpha
     }
 
+    private val sweepPaint = Paint()
+
+    /**
+     * The translation swept by the voice ([TranslationSweep]): one head travels the rows in
+     * reading order, lit behind it in [litColor], [dimColor] ahead, with a hot band at the head.
+     * [paint] only lends typeface, size and mask filter; colours carry their own alpha.
+     */
+    fun drawTranslationSweep(
+        canvas: Canvas,
+        line: LyricLine,
+        paint: Paint,
+        marginLeft: Float,
+        lineHeight: Float,
+        alignEnd: Boolean,
+        maxWidth: Float,
+        progress: Float,
+        glow: Float,
+        dimColor: Int,
+        litColor: Int,
+        hotColor: Int,
+    ) {
+        val rows = line.translationRows
+        if (rows.isEmpty()) return
+        sweepPaint.set(paint)
+        sweepPaint.clearShadowLayer()
+        sweepPaint.alpha = 255
+        val widths = FloatArray(rows.size) { sweepPaint.measureText(rows[it]) }
+        val total = widths.sum()
+        // Wide and soft: the voice places the head only roughly, so it shouldn't look exact.
+        val feather = sweepPaint.textSize * 1.6f
+        // Starts fully dim (head before the text) and ends fully lit (feather past it).
+        val head = progress.coerceIn(0f, 1f) * (total + feather) - feather
+        val yOffset = line.y + line.translationY
+        var before = 0f
+        for (i in rows.indices) {
+            val x = if (alignEnd) marginLeft + maxWidth - widths[i] else marginLeft
+            sweepPaint.shader = KaraokeWipeShader.echo(x + head - before, feather, dimColor, litColor, hotColor, glow)
+            canvas.drawText(rows[i], x, yOffset + i * lineHeight + lineHeight * 0.7f, sweepPaint)
+            before += widths[i]
+        }
+        sweepPaint.shader = null
+    }
+
     /**
      * Renders romanization block text below the main/background vocals.
      */

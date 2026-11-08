@@ -1,8 +1,9 @@
-/** Passing a song to another StaySound nearby: the bundle that leaves this phone and the import when one arrives. */
+/** Passing a song to another StaySound nearby or on the same Wi‑Fi (a phone or the desktop app): the bundle that leaves this phone and the import when one arrives. */
 import * as FileSystem from 'expo-file-system/legacy';
+import { Alert } from 'react-native';
 import {
-    finishNearbyReceive, hasNearbyPermissions, isNearbyShareAvailable, requestNearbyPermissions, sendNearby,
-    type NearbyReceivedEvent, type NearbySendResult,
+    finishNearbyReceive, hasNearbyPermissions, hasNearbyRadio, isNearbyShareAvailable, requestNearbyPermissions, sendManyNearby,
+    type NearbyReceivedEvent, type NearbySendBundle, type NearbySendResult,
 } from '@/modules/nearby-share/src';
 import type { Track } from '../types/audio';
 import { useLibraryStore } from '../stores/libraryStore';
@@ -34,11 +35,10 @@ export function canSendNearby(track: Track | null | undefined): boolean {
     return !!track && !track.cloudOnly && isLocalUri(track.uri);
 }
 
-export async function sendTrackNearby(track: Track, accent: string): Promise<NearbySendOutcome> {
-    if (!isNearbyShareAvailable()) return 'unavailable';
-    if (!canSendNearby(track)) return 'notLocal';
-    if (!hasNearbyPermissions() && !(await requestNearbyPermissions())) return 'denied';
+/** The most songs one batch carries; the native side and the desktop agree on it. */
+export const NEARBY_MAX_BATCH = 500;
 
+async function bundleFor(track: Track, accent: string, sender: string): Promise<NearbySendBundle> {
     const lyrics = await LyricsRepository.exportSharedLyrics(track.title, track.artist, track.id)
         .catch((): SharedLyrics => ({ options: [], attemptedSources: [], lrc: null }));
     const shared = Object.fromEntries(SHARED_FIELDS.filter(key => track[key] !== undefined).map(key => [key, track[key]])) as SharedTrack;
@@ -48,16 +48,49 @@ export async function sendTrackNearby(track: Track, accent: string): Promise<Nea
         artworkUrl: track.artwork && /^https?:/.test(track.artwork) ? track.artwork : undefined,
         lyrics,
     };
-    return sendNearby({
+    return {
         audioUri: track.uri,
         audioExtension: (/\.([a-z0-9]{2,5})$/i.exec(track.uri.split('?')[0].split('/').pop() ?? '')?.[1] ?? track.format ?? 'mp3').toLowerCase(),
         artworkUri: isLocalUri(track.artwork) ? track.artwork : undefined,
         manifest: JSON.stringify(manifest),
         title: track.title,
         artist: track.artist,
-        sender: useOnboardingStore.getState().userName.trim(),
+        sender,
         accent,
-    });
+    };
+}
+
+export async function sendTrackNearby(track: Track, accent: string): Promise<NearbySendOutcome> {
+    return sendTracksNearby([track], accent);
+}
+
+/** One or more songs to one person: they pick the device once and accept once. Cloud-only songs stay behind. */
+export async function sendTracksNearby(tracks: readonly Track[], accent: string): Promise<NearbySendOutcome> {
+    if (!isNearbyShareAvailable()) return 'unavailable';
+    const local = Array.from(new Map(tracks.filter(canSendNearby).map(track => [track.id, track])).values()).slice(0, NEARBY_MAX_BATCH);
+    if (local.length === 0) return 'notLocal';
+    // Without the Bluetooth/Wi‑Fi permissions only Nearby is lost: the sheet still lists the Wi‑Fi.
+    if (hasNearbyRadio() && !hasNearbyPermissions()) await requestNearbyPermissions().catch(() => false);
+    const sender = useOnboardingStore.getState().userName.trim();
+    const bundles: NearbySendBundle[] = [];
+    // A few at a time: each one reads its cached lyrics.
+    for (let i = 0; i < local.length; i += 8) {
+        bundles.push(...await Promise.all(local.slice(i, i + 8).map(track => bundleFor(track, accent, sender))));
+    }
+    return sendManyNearby(bundles);
+}
+
+/** Every "Pasar" button in the app: sends, and explains in plain words when it cannot. */
+export async function passTracksNearby(tracks: readonly Track[], accent: string): Promise<NearbySendOutcome> {
+    const outcome = await sendTracksNearby(tracks, accent);
+    const title = 'Pasar a alguien cerca';
+    if (outcome === 'denied') Alert.alert(title, 'StaySound necesita permiso para encontrar dispositivos cercanos.');
+    else if (outcome === 'unavailable') Alert.alert(title, 'No se pudo preparar el envío en este teléfono.');
+    else if (outcome === 'notLocal') Alert.alert(title, tracks.length === 1
+        ? 'Solo se pueden pasar canciones guardadas en este teléfono.'
+        : 'Ninguna de estas canciones está guardada en este teléfono.');
+    else if (outcome === 'busy') Alert.alert(title, 'Ya hay una canción pasando. Intenta cuando termine.');
+    return outcome;
 }
 
 function hash(value: string): string {

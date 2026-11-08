@@ -3,7 +3,7 @@ import { LYRICS_FONT_OPTIONS, type LyricsFontId } from '@/src/components/player/
 import { TIDAL_API_BASES, TIDAL_MIRROR_NAMES, getTidalMirrorOptions } from '@/src/services/tidalService';
 import { applyDownloadedOtaUpdate, checkForAppUpdates, downloadAndInstallBinaryUpdate, getAppUpdateConfig, getInstalledVersionLabel } from '@/src/services/appUpdateService';
 import { getSoulseekCredentials, setSoulseekCredentials } from '@/src/services/soulseekDownloadService';
-import { hasNearbyPermissions, isNearbyShareAvailable, requestNearbyPermissions } from '@/modules/nearby-share/src';
+import { hasNearbyPermissions, hasNearbyRadio, isNearbyShareAvailable, requestNearbyPermissions } from '@/modules/nearby-share/src';
 import { useAppUpdateStore, useLibraryStore, useNotificationStore, useSettingsStore } from '@/src/stores';
 import { useOnboardingStore } from '@/src/stores/onboardingStore';
 import { useTheme } from '@/src/theme';
@@ -88,8 +88,10 @@ export default function NativeSettingsScreen() {
                 case 'lightweightMode': settings.setLightweightMode(value === 'true'); break;
                 case 'nearbyReceive': {
                     if (value !== 'true') { settings.setNearbyReceive(false); break; }
-                    if (hasNearbyPermissions() || await requestNearbyPermissions()) settings.setNearbyReceive(true);
-                    else notify('Sin permiso para dispositivos cercanos no se puede recibir', 'error');
+                    // The Wi‑Fi path needs no permission; Nearby (phone to phone, no shared network) does.
+                    const nearby = !hasNearbyRadio() || hasNearbyPermissions() || await requestNearbyPermissions();
+                    settings.setNearbyReceive(true);
+                    if (!nearby) notify('Recibirás por tu Wi‑Fi; sin el permiso de dispositivos cercanos, no de teléfonos fuera de él', 'info');
                     break;
                 }
                 case 'spectrumTheme': if (['columns', 'aurora', 'caustics', 'waveformArc', 'refractionVeil'].includes(value)) settings.setSpectrumTheme(value as typeof settings.spectrumTheme); break;

@@ -39,6 +39,9 @@ class KaraokeSpectrumView(context: Context, appContext: AppContext) : ExpoView(c
     private var renderDelayMs = DEFAULT_RENDER_DELAY_MS
     private var intensity = 1f
     private var shownIntensity = 1f
+    private var shownTheme: KaraokeSpectrumRenderer.Theme? = null
+    private var pendingTheme: KaraokeSpectrumRenderer.Theme? = null
+    private var themeSwapStartNanos = 0L
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var bluetoothOutput = false
     private val deviceCallback = object : AudioDeviceCallback() {
@@ -103,8 +106,35 @@ class KaraokeSpectrumView(context: Context, appContext: AppContext) : ExpoView(c
             "refractionVeil" -> KaraokeSpectrumRenderer.Theme.REFRACTION_VEIL
             else -> KaraokeSpectrumRenderer.Theme.AURORA
         }
-        renderer.setTheme(t)
+        if (t == pendingTheme || (pendingTheme == null && t == shownTheme)) return
+        val now = System.nanoTime()
+        if (!enabled || shownTheme == null || width == 0) {
+            renderer.setTheme(t); shownTheme = t; pendingTheme = null; themeSwapStartNanos = 0L
+            invalidate()
+            return
+        }
+        // Mid fade-in, the outgoing half resumes from the current level instead of popping back to full.
+        if (themeSwapStartNanos != 0L && pendingTheme == null) {
+            themeSwapStartNanos = now - ((1f - themeFade(now)) * THEME_OUT_MS * 1_000_000L).toLong()
+        } else if (themeSwapStartNanos == 0L) {
+            themeSwapStartNanos = now
+        }
+        pendingTheme = t
         invalidate()
+    }
+
+    /** Theme swaps dip the layer out, change it in the dark and bring it back up. */
+    private fun themeFade(now: Long): Float {
+        if (themeSwapStartNanos == 0L) return 1f
+        val elapsed = (now - themeSwapStartNanos) / 1_000_000f
+        if (elapsed < THEME_OUT_MS) {
+            val x = elapsed / THEME_OUT_MS
+            return 1f - x * x
+        }
+        pendingTheme?.let { renderer.setTheme(it); shownTheme = it; pendingTheme = null }
+        val x = ((elapsed - THEME_OUT_MS) / THEME_IN_MS).coerceIn(0f, 1f)
+        if (x >= 1f) { themeSwapStartNanos = 0L; return 1f }
+        return x * x * (3f - 2f * x)
     }
 
     /** Overall presence, 0..1. Eases to the new value so a theme change never pops. */
@@ -201,7 +231,7 @@ class KaraokeSpectrumView(context: Context, appContext: AppContext) : ExpoView(c
             height = height,
             currentTimeMs = nowMs,
             isPlaying = isPlaying,
-            alphaScale = shownIntensity,
+            alphaScale = shownIntensity * themeFade(System.nanoTime()),
         )
     }
 
@@ -222,6 +252,8 @@ class KaraokeSpectrumView(context: Context, appContext: AppContext) : ExpoView(c
 
     companion object {
         private const val BANDS = 28
+        private const val THEME_OUT_MS = 200f
+        private const val THEME_IN_MS = 460f
         private const val DEFAULT_RENDER_DELAY_MS = 380L
         private const val MAX_RENDER_DELAY_MS = 650L
         // Bluetooth transport buffering varies by headset. The existing user adjustment

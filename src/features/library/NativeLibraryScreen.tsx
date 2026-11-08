@@ -2,17 +2,19 @@ import { useI18n } from '@/src/i18n';
 import { useLibraryStore, useNotificationStore, usePlayerStore } from '@/src/stores';
 import { getNativeLibraryPlayback } from '@/src/services/nativeLibraryPlayback';
 import { resolveRemoteTrackForPlayback } from '@/src/services/remotePlaybackService';
+import { passTracksNearby } from '@/src/services/nearbyShareService';
 import { useTheme, usePerformanceProfile } from '@/src/theme';
 import { Album, Artist, Playlist, Track } from '@/src/types';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import { router } from '@/src/navigation/navigation';
 import React, { useCallback, useDeferredValue, useEffect, useMemo } from 'react';
-import { Alert, Platform, StyleSheet, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { Alert, Platform, StyleSheet, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { androidTabPageBottom } from '../../components/player/playerLayout';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type LibraryAction = {
     action: 'songs' | 'albums' | 'artists' | 'artistsVisible' | 'scan' | 'queue'
-        | 'playlist' | 'createPlaylist' | 'remove' | 'deleteFile';
+        | 'playlist' | 'createPlaylist' | 'remove' | 'deleteFile' | 'nearbySend';
     id: string;
     value: string;
 };
@@ -52,6 +54,8 @@ const actionLabels = {
         loadError: 'No se pudo cargar la biblioteca', loadErrorDescription: 'Intenta cargarla de nuevo.',
         retry: 'Reintentar', actionError: 'No se pudo completar la acción. Inténtalo de nuevo.',
         favorite: 'Favorita', nowPlaying: 'Reproduciéndose ahora',
+        pass: 'Pasar', selectedOne: '1 canción', selectedMany: '{n} canciones', selectAll: 'Todas', selectNone: 'Ninguna',
+        cancelSelection: 'Dejar de elegir', picked: 'Elegida',
     },
     en: {
         closeSearch: 'Close search', options: 'Options', queue: 'Add to queue', queueHint: 'Plays at the end of the queue', queued: 'Added to queue',
@@ -63,6 +67,8 @@ const actionLabels = {
         loadError: 'Could not load the library', loadErrorDescription: 'Try loading it again.',
         retry: 'Retry', actionError: 'Could not complete this action. Please try again.',
         favorite: 'Favorite', nowPlaying: 'Now playing',
+        pass: 'Pass on', selectedOne: '1 song', selectedMany: '{n} songs', selectAll: 'All', selectNone: 'None',
+        cancelSelection: 'Stop choosing', picked: 'Chosen',
     },
 };
 
@@ -70,6 +76,7 @@ export default function NativeLibraryScreen() {
     const { theme, config } = useTheme();
     const { t, language, locale } = useI18n();
     const insets = useSafeAreaInsets();
+    const { width } = useWindowDimensions();
     const performance = usePerformanceProfile();
     const shuffle = usePlayerStore(s => s.shuffleEnabled);
     const recent = usePlayerStore(s => s.recentlyPlayed);
@@ -124,7 +131,7 @@ export default function NativeLibraryScreen() {
             }
         }
         return result;
-    }, [language, locale, t]);
+    }, [language, locale, t, theme.colors.primary]);
     useEffect(() => {
         const subscription = getNativeLibraryPlayback()?.addListener('onPlaybackFailed', () => {
             Alert.alert(t('library.title'), actionLabels[language].actionError);
@@ -135,7 +142,7 @@ export default function NativeLibraryScreen() {
     const appearance = useMemo(() => ({
         motion: config.lightweightMode || performance.mode === 'lite' ? 'off' : 'on',
         background: theme.colors.background,
-        primary: theme.colors.primary, primaryContainer: theme.colors.primaryContainer,
+        primary: theme.colors.primary, onPrimary: theme.colors.onPrimary, primaryContainer: theme.colors.primaryContainer,
         onPrimaryContainer: theme.colors.onPrimaryContainer, onBackground: theme.colors.onBackground,
         surfaceVariant: theme.colors.surfaceVariant, onSurface: theme.colors.onSurface,
         onSurfaceVariant: theme.colors.onSurfaceVariant,
@@ -158,6 +165,12 @@ export default function NativeLibraryScreen() {
                 case 'scan':
                     if (!library.isScanning) await library.scanLibrary(event.value);
                     return;
+                case 'nearbySend': {
+                    // In the order they were chosen; a song deleted meanwhile just drops out.
+                    const songs = event.value.split(',').map(id => library.tracks.get(id)).filter((item): item is Track => !!item);
+                    await passTracksNearby(songs, theme.colors.primary);
+                    return;
+                }
             }
             // Resolve from the latest store: deletion or a rescan can race a native tap.
             const track = library.tracks.get(event.id);
@@ -191,7 +204,7 @@ export default function NativeLibraryScreen() {
     if (!NativeView) return null;
     // The navigation slot sizes only its direct child, so the Kotlin view must be that child.
     return <NativeView style={styles.screen} catalog={catalog} labels={labels} appearance={appearance}
-        currentTrackId={currentTrackId} scanning={scanning} topInset={insets.top} bottomInset={120 + insets.bottom}
+        currentTrackId={currentTrackId} scanning={scanning} topInset={insets.top} bottomInset={androidTabPageBottom(width, 120, insets.bottom)}
         onAction={onAction} playbackOptions={playbackOptions} />;
 }
 const styles = StyleSheet.create({ screen: { flex: 1 } });

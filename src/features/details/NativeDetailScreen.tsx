@@ -1,6 +1,7 @@
 import { useArtistInfo, useDynamicColors } from '@/src/hooks';
 import { useI18n } from '@/src/i18n';
 import { generateArtistId } from '@/src/services/metadataService';
+import { passTracksNearby } from '@/src/services/nearbyShareService';
 import { useLibraryStore, useNotificationStore, usePlayerStore } from '@/src/stores';
 import { usePerformanceProfile, useTheme } from '@/src/theme';
 import { Track } from '@/src/types';
@@ -11,7 +12,7 @@ import { Platform, StatusBar, StyleSheet, type NativeSyntheticEvent, type ViewPr
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type Kind = 'artist' | 'album';
-type DetailAction = { action: 'play' | 'queue' | 'album' | 'back'; kind: Kind; detailId: string; id: string; trackIds: string[] };
+type DetailAction = { action: 'play' | 'queue' | 'album' | 'back' | 'nearbySend'; kind: Kind; detailId: string; id: string; trackIds: string[] };
 interface NativeProps extends ViewProps {
     catalog: string;
     selection: string;
@@ -35,14 +36,14 @@ const labelsByLanguage = {
         noBiography: 'Artista verificado en Deezer. No hay biografía disponible.',
         notFound: 'No se encontró este detalle en la biblioteca.', empty: 'No hay canciones disponibles.',
         error: 'No se pudo cargar el detalle.', retry: 'Reintentar', actionError: 'No se pudo completar la acción.',
-        nowPlaying: 'Reproduciéndose ahora', favorite: 'Favorita' },
+        nowPlaying: 'Reproduciéndose ahora', favorite: 'Favorita', pass: 'Pasar' },
     en: { artist: 'ARTIST', album: 'ALBUM', songs: 'songs', albums: 'Albums', tracks: 'TRACKS',
         topSongs: 'Top Songs', play: 'Play', back: 'Back', queue: 'Add to queue', cancel: 'Cancel',
         about: 'About the Artist', more: 'Read more', less: 'Read less', loading: 'Searching artist info…',
         noBiography: 'Artist verified on Deezer. No biography available.',
         notFound: 'This detail was not found in your library.', empty: 'No songs available.',
         error: 'Could not load this detail.', retry: 'Retry', actionError: 'Could not complete this action.',
-        nowPlaying: 'Now playing', favorite: 'Favorite' },
+        nowPlaying: 'Now playing', favorite: 'Favorite', pass: 'Pass on' },
 };
 
 export default function NativeDetailScreen({ kind, id }: { kind: Kind; id: string }) {
@@ -106,6 +107,12 @@ export default function NativeDetailScreen({ kind, id }: { kind: Kind; id: strin
             // Validate stale taps against live state. Native order remains the playback context.
             const members = kind === 'artist' ? library.getTracksByArtist(id) : library.getTracksByAlbum(id);
             const allowed = new Set(members.map(track => track.id));
+            if (event.action === 'nearbySend') {
+                const songs = Array.from(new Set(event.trackIds)).filter(trackId => allowed.has(trackId))
+                    .map(trackId => library.tracks.get(trackId)).filter((item): item is Track => !!item);
+                await passTracksNearby(songs, theme.colors.primary);
+                return;
+            }
             const track = library.tracks.get(event.id);
             if (!track || !allowed.has(track.id)) return;
             if (event.action === 'queue') { await player.addToQueue(track); return; }
@@ -120,7 +127,7 @@ export default function NativeDetailScreen({ kind, id }: { kind: Kind; id: strin
             console.error('[NativeDetail]', error);
             useNotificationStore.getState().showNotification(labelsByLanguage[language].actionError, 'error');
         });
-    }, [kind, id, language]);
+    }, [kind, id, language, theme.colors.primary]);
 
     if (!NativeView) return null;
     // The Kotlin container owns Android hardware and predictive Back.

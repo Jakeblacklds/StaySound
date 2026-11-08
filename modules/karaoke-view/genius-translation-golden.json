@@ -1,0 +1,273 @@
+{
+  "_comment": "Shared contract for Genius translations: KaraokeView (Kotlin) and src-tauri genius.rs both test against this file. Regenerate only together.",
+  "minSimilarity": 0.6,
+  "html": "<html><body><div data-lyrics-container=\"true\" class=\"Lyrics__Container\"><div data-exclude-from-selection=\"true\" class=\"LyricsHeader\"><button><span>143 Contributors</span></button><div class=\"inner\"><span>Translations</span><div>English</div></div></div>[Verse 1]<br/>Come up to meet you, tell you I&#x27;m sorry<br/><a href=\"/1\" class=\"ReferentFragment\"><span class=\"Highlight\">You don&#39;t know how <i>lovely</i> you are</span></a><br>Rock &amp; roll &quot;forever&quot;&nbsp;</div><div data-exclude-from-selection=\"true\" class=\"ad\"><div id=\"div-gpt-ad\"></div><div class=\"x\">Ad text</div></div><div data-lyrics-container=\"true\" class=\"Lyrics__Container\">[Chorus]<br/>Nobody said it was easy<br/><br/>  It&#8217;s such a shame for us to part  <br/></div><div class=\"Footer\">Not lyrics</div><script>var x = \"<div data-lyrics-container=\\\"false\\\">\"</script></body></html>",
+  "lines": [
+    "[Verse 1]",
+    "Come up to meet you, tell you I'm sorry",
+    "You don't know how lovely you are",
+    "Rock & roll \"forever\"",
+    "[Chorus]",
+    "Nobody said it was easy",
+    "It’s such a shame for us to part"
+  ],
+  "similarity": [
+    {
+      "a": "Nobody said it was easy",
+      "b": "Nobody said it was easy",
+      "expected": 1.0
+    },
+    {
+      "a": "Me las voy a llevar a todas pa un VIP",
+      "b": "Me la' vo'a llevar a to'a pa' un VIP",
+      "expected": 0.76
+    },
+    {
+      "a": "Pero no puedo",
+      "b": "Pero no puedo, pero no puedo",
+      "expected": 0.6451612903225806
+    },
+    {
+      "a": "Ahh",
+      "b": "Coming back as we are",
+      "expected": 0.0
+    },
+    {
+      "a": "a",
+      "b": "a",
+      "expected": 1.0
+    },
+    {
+      "a": "",
+      "b": "x",
+      "expected": 0.0
+    },
+    {
+      "a": "Tití me preguntó",
+      "b": "TITÍ ME PREGUNTÓ!",
+      "expected": 1.0
+    }
+  ],
+  "align": [
+    {
+      "name": "sections pair; mismatched outro is skipped; repeats keep order",
+      "synced": [
+        "Come up to meet you, tell you I'm sorry",
+        "You don't know how lovely you are",
+        "Nobody said it was easy",
+        "It's such a shame for us to part",
+        "Ahh-oohh",
+        "Nobody said it was easy"
+      ],
+      "original": [
+        "[Verse 1]",
+        "Come up to meet you, tell you I'm sorry",
+        "You don't know how lovely you are",
+        "[Chorus]",
+        "Nobody said it was easy",
+        "It's such a shame for us to part",
+        "[Outro]",
+        "Ahh-oohh",
+        "Ahh-oohh"
+      ],
+      "translated": [
+        "[Verso 1]",
+        "Vengo a verte, a decir que lo siento",
+        "No sabes lo hermosa que eres",
+        "[Estribillo]",
+        "Nadie dijo que fuera fácil",
+        "Qué tristeza tener que alejarnos",
+        "[Outro]",
+        "Ahh-oohh"
+      ],
+      "expected": [
+        "Vengo a verte, a decir que lo siento",
+        "No sabes lo hermosa que eres",
+        "Nadie dijo que fuera fácil",
+        "Qué tristeza tener que alejarnos",
+        null,
+        null
+      ]
+    },
+    {
+      "name": "one synced line spans two Genius lines",
+      "synced": [
+        "Ey",
+        "Me las voy a llevar a todas pa un VIP, un VIP, ey, saluden a Tití",
+        "Vamos a tirarnos un selfie, say \"cheese\", ey",
+        "Me gustan mucho las Gabrielas, las Patricias",
+        "Las Nicoles, las Sofías",
+        "Mi primera novia en kínder, María",
+        "Totally unrelated line"
+      ],
+      "original": [
+        "[Refrán]",
+        "Me la' vo'a llevar a to'a pa' un VIP, un VIP, ey",
+        "Saluden a Tití",
+        "Vamo' a tirarno' un selfie, say \"cheese\", ey",
+        "[Verso 1]",
+        "Me gustan mucho las Gabriela",
+        "Las Patricia, las Nicole, las Sofía",
+        "Mi primera novia en kinder, María"
+      ],
+      "translated": [
+        "[Refrain]",
+        "I'm gonna take them all to the VIP, the VIP, hey",
+        "Say hello to auntie",
+        "Let's take a selfie, say \"cheese,\" hey",
+        "[Verse 1]",
+        "I really like the Gabrielas",
+        "The Patricias, the Nicoles, the Sofías",
+        "My first girlfriend in kindergarten, María"
+      ],
+      "expected": [
+        null,
+        "I'm gonna take them all to the VIP, the VIP, hey, say hello to auntie",
+        "Let's take a selfie, say \"cheese,\" hey",
+        "I really like the Gabrielas",
+        "The Patricias, the Nicoles, the Sofías",
+        "My first girlfriend in kindergarten, María",
+        null
+      ]
+    },
+    {
+      "name": "section count differs but totals match",
+      "synced": [
+        "One line here",
+        "Second line there"
+      ],
+      "original": [
+        "[A]",
+        "One line here",
+        "[B]",
+        "Second line there"
+      ],
+      "translated": [
+        "[A]",
+        "Una línea aquí",
+        "Segunda línea allí"
+      ],
+      "expected": [
+        "Una línea aquí",
+        "Segunda línea allí"
+      ]
+    },
+    {
+      "name": "nothing lines up",
+      "synced": [
+        "Hello"
+      ],
+      "original": [
+        "[A]",
+        "One",
+        "Two"
+      ],
+      "translated": [
+        "[A]",
+        "Uno"
+      ],
+      "expected": [
+        null
+      ]
+    },
+    {
+      "name": "join keeps I and acronyms, skips comma after punctuation",
+      "synced": [
+        "Yo sé que tú me quieres pero yo no",
+        "Ya lo sé. Mi amor",
+        "TV y radio todo el día"
+      ],
+      "original": [
+        "Yo sé que tú me quieres",
+        "Pero yo no",
+        "Ya lo sé.",
+        "Mi amor",
+        "TV y radio",
+        "todo el día"
+      ],
+      "translated": [
+        "I know you love me",
+        "I don't",
+        "I know.",
+        "My love",
+        "Watching",
+        "TV and radio all day"
+      ],
+      "expected": [
+        "I know you love me, I don't",
+        "I know. My love",
+        "Watching, TV and radio all day"
+      ]
+    }
+  ],
+  "pick": [
+    {
+      "title": "Tití Me Preguntó",
+      "artist": "Bad Bunny",
+      "hits": [
+        {
+          "id": 1,
+          "title": "The Anti-Anti-Hero",
+          "artist": "There I Ruined It"
+        },
+        {
+          "id": 2,
+          "title": "Tití Me Preguntó (English Translation)",
+          "artist": "Genius English Translations"
+        },
+        {
+          "id": 3,
+          "title": "Tití Me Preguntó (Mixed)",
+          "artist": "Bad Bunny"
+        },
+        {
+          "id": 4,
+          "title": "Tití Me Preguntó",
+          "artist": "Bad Bunny"
+        }
+      ],
+      "expected": 3
+    },
+    {
+      "title": "Despechá",
+      "artist": "Rosalía",
+      "hits": [
+        {
+          "id": 9,
+          "title": "DESPECHÁ",
+          "artist": "ROSALÍA"
+        }
+      ],
+      "expected": 9
+    },
+    {
+      "title": "The Scientist - Remastered 2011",
+      "artist": "Coldplay",
+      "hits": [
+        {
+          "id": 5,
+          "title": "The Scientist",
+          "artist": "Coldplay"
+        }
+      ],
+      "expected": 5
+    },
+    {
+      "title": "Anti-Hero",
+      "artist": "Taylor Swift",
+      "hits": [
+        {
+          "id": 1,
+          "title": "The Anti-Anti-Hero",
+          "artist": "There I Ruined It"
+        },
+        {
+          "id": 2,
+          "title": "Tití Me Preguntó (English Translation)",
+          "artist": "Genius English Translations"
+        }
+      ],
+      "expected": null
+    }
+  ]
+}

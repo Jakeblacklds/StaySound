@@ -60,6 +60,8 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         set(value) { if (field != value) { field = value; translationStatusListener?.invoke(value) } }
     /** Each line's translation as the source shipped it; machine translations only fill the gaps. */
     private var sourceTranslations: List<String?> = emptyList()
+    /** The playing song, so its translation can be looked up on Genius before machine translating. */
+    private var translationSong: LyricsSong? = null
     private val lyricsLayoutEngine = LyricsLayoutEngine()
     private val touchController = KaraokeTouchController(resources.displayMetrics.density)
     private val introRenderer = KaraokeIntroRenderer(resources.displayMetrics.density)
@@ -209,6 +211,17 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     private var lyricsTransitionStartNanos: Long = 0L
     private val lyricsTransitionDurationNanos = 420_000_000L
 
+    // --- Look changes (style, typeface, translation) ---
+    // The frame on screen is frozen into a display list just before the change and dissolved
+    // into the new look, so a tap restyles the words instead of making them pop.
+    /** A [RenderNode] on API 29+; older systems dissolve in the new look without the frozen frame. */
+    private var morphSnapshot: Any? = null
+    private var morph: KaraokeMorph? = null
+    private var morphStartNanos = 0L
+    private var capturingMorph = false
+    /** The new layout's scroll lands at once; gliding there would smear the dissolve. */
+    private var snapScrollPending = false
+
     // --- Time interpolation ---
     // A continuously-advancing render clock. Instead of hard-resetting to each JS time
     // update (which makes the sweep jump by the full error every update — very visible
@@ -299,6 +312,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
 
     fun setIsLineByLine(isLineByLine: Boolean) {
         if (this.isLineByLine == isLineByLine) return
+        beginMorph(KaraokeMorph.TYPEFACE)
         this.isLineByLine = isLineByLine
         // Stanza grouping changes the vertical rhythm, so positions must be laid out again.
         precomputePositions()
@@ -313,10 +327,22 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         invalidate()
     }
 
+    /** The playing song's title and artist; a person's translation on Genius beats a machine's. */
+    fun setTranslationSong(title: String?, artist: String?) {
+        val next = if (title.isNullOrBlank() || artist.isNullOrBlank()) null else LyricsSong(title.trim(), artist.trim())
+        if (translationSong == next) return
+        val first = translationSong == null
+        translationSong = next
+        // A new song's lyrics arrive after its title and request their own translation; only the
+        // first identity has to retry lyrics that were already up without one.
+        if (first && next != null && translationTarget != null && lines.isNotEmpty()) requestMachineTranslations()
+    }
+
     /** Shows each line's translation in [target] (a language code), or hides them for null. */
     fun setTranslationTarget(target: String?) {
         val next = target?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
         if (translationTarget == next) return
+        beginMorph(KaraokeMorph.TRANSLATION)
         translationTarget = next
         val romanize = displayMode == "romanize" || displayMode == "both"
         displayMode = when {
@@ -348,7 +374,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         }
         val requested = lines
         val fallback = if (target.startsWith("en")) "es" else "en"
-        machineTranslator.translate("$lyricsSignature:${texts.hashCode()}", texts, target, fallback) { result ->
+        machineTranslator.translate("$lyricsSignature:${texts.hashCode()}", texts, target, fallback, translationSong) { result ->
             if (lines !== requested || translationTarget != target) return@translate
             translationStatus = when {
                 result == null -> "failed"
@@ -356,6 +382,8 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
                 else -> "ready:${result.language}"
             }
             if (result == null) return@translate
+            // Late translations unfold under their lines instead of shoving the page.
+            beginMorph(KaraokeMorph.TRANSLATION)
             missing.forEachIndexed { i, index -> result.lines.getOrNull(i)?.let { lines[index].translatedText = it } }
             precomputePositions()
             invalidate()
@@ -373,6 +401,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     fun setMotionProfile(profileName: String?) {
         val resolved = MotionProfile.from(profileName)
         if (resolved == motionProfile) return
+        beginMorph(KaraokeMorph.STYLE)
         motionProfile = resolved
         profileRenderer = when (resolved) {
             MotionProfile.FIRE -> FireProfileRenderer()
@@ -398,6 +427,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     fun setLyricsFont(fontName: String?) {
         val resolved = LyricsTypography.from(fontName)
         if (resolved == lyricsTypography) return
+        beginMorph(KaraokeMorph.TYPEFACE)
         lyricsTypography = resolved
         lyricsTypeface = createLyricsTypeface(resolved)
         applyMonochromeTypography()
@@ -771,6 +801,62 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        drawComposite(canvas)
+    }
+
+    /** Freezes what is on screen, so the change that follows can dissolve out of it. */
+    private fun beginMorph(kind: KaraokeMorph) {
+        if (width <= 0 || height <= 0 || lines.isEmpty() || !renderingActive || !isAttachedToWindow) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isHardwareAccelerated) {
+            // A fresh node each time: one caught mid-dissolve still draws the node before it.
+            val node = RenderNode("karaoke-morph")
+            node.setPosition(0, 0, width, height)
+            val recording = node.beginRecording(width, height)
+            capturingMorph = true
+            try { drawComposite(recording) } finally { capturingMorph = false; node.endRecording() }
+            morphSnapshot = node
+        }
+        morph = kind
+        morphStartNanos = System.nanoTime()
+        snapScrollPending = true
+        invalidate()
+    }
+
+    private fun endMorph() {
+        morph = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) (morphSnapshot as? RenderNode)?.discardDisplayList()
+        morphSnapshot = null
+    }
+
+    private fun drawComposite(canvas: Canvas) {
+        val kind = morph
+        val t = if (kind == null) 1f
+            else ((System.nanoTime() - morphStartNanos) / 1_000_000f / kind.durationMs).coerceIn(0f, 1f)
+        if (kind == null || t >= 1f) {
+            if (kind != null && !capturingMorph) endMorph()
+            drawScene(canvas)
+            return
+        }
+        val snapshot = morphSnapshot
+        val drawsSnapshot = snapshot != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && canvas.isHardwareAccelerated
+        if (drawsSnapshot && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val node = snapshot as RenderNode
+            val leaving = kind.outgoing(t)
+            node.alpha = 1f - leaving
+            val save = canvas.save()
+            canvas.translate(0f, -kind.outgoingRiseDp * density * leaving)
+            canvas.drawRenderNode(node)
+            canvas.restoreToCount(save)
+        }
+        // Without the frozen frame the words only dip, never vanish.
+        val entering = kind.incoming(t).let { if (drawsSnapshot) it else 0.45f + it * 0.55f }
+        val save = canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (entering * 255f).toInt().coerceIn(0, 255))
+        canvas.translate(0f, kind.incomingRiseDp * density * (1f - entering))
+        drawScene(canvas)
+        canvas.restoreToCount(save)
+    }
+
+    private fun drawScene(canvas: Canvas) {
         if (lines.isEmpty() && outgoingLines.isNullOrEmpty()) return
 
         val exactTimeMs = liveTimeMs()
@@ -784,9 +870,12 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
                 val activeLine = lines[activeLineIndex]
                 touchController.targetScrollY = stanzaScrollTarget(activeLineIndex, currentTimeMs)
                     ?: (-(activeLine.y + activeLine.focusCenterYOffset) + height * scrollAnchorRatio)
+                if (snapScrollPending) touchController.scrollY = touchController.targetScrollY
                 emitLineChangeIfNeeded(activeLineIndex)
             }
         }
+
+        if (!capturingMorph) snapScrollPending = false
 
         // Background radial animation intentionally disabled.
 
@@ -1296,6 +1385,34 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         }
     }
 
-    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); animator?.stop(); animator = null; spectrumCapture.release() }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); endMorph(); animator?.stop(); animator = null; spectrumCapture.release() }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (lines.isNotEmpty() && animator?.isRunning != true) startAnimator(); updateSpectrumCaptureState() }
+}
+
+/** How each kind of look change hands the words over. Times are fractions of [durationMs]. */
+internal enum class KaraokeMorph(
+    val durationMs: Float,
+    private val outEnd: Float,
+    private val inStart: Float,
+    private val inEnd: Float,
+    val outgoingRiseDp: Float,
+    val incomingRiseDp: Float,
+) {
+    /** Same words in a new light: the new style is up early, the old one lingers and melts. */
+    STYLE(560f, 1f, 0f, 0.6f, 0f, 0f),
+    /** New letterforms: the old ones lift away first, the new settle up from just below. */
+    TYPEFACE(480f, 0.6f, 0.2f, 1f, 6f, 10f),
+    /** Rows open for the translation: the page rises a touch as it arrives. */
+    TRANSLATION(520f, 0.55f, 0.16f, 1f, 4f, 12f);
+
+    fun outgoing(t: Float): Float {
+        val x = (t / outEnd).coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
+    }
+
+    fun incoming(t: Float): Float {
+        val x = ((t - inStart) / (inEnd - inStart)).coerceIn(0f, 1f)
+        val inv = 1f - x
+        return 1f - inv * inv * inv
+    }
 }

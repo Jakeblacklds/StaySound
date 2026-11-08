@@ -94,7 +94,6 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
         option("Ir al Álbum", "album", "album")
         option("Añadir a Playlist", "playlist-plus", "playlist")
         option("Ecualizador", "equalizer", "equalizer")
-        if (model.optBoolean("nearby")) option("Pasar a alguien cerca", "phone", "nearbySend")
         option("Compartir canción", "share-variant", "share")
         if (model.optBoolean("effects")) {
             label("Estilo del espectro", "Capa de medios y agudos")

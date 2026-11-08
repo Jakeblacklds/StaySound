@@ -8,20 +8,20 @@ import { useUIStore } from '@/src/stores/uiStore';
 import { useTheme, usePerformanceProfile } from '@/src/theme';
 import { ensureColorContrast, mixHexColors, pickReadableColor } from '@/src/utils/colorContrast';
 import type { LyricsSourceId } from '@/src/services/lyricsSources';
-import { canSendNearby, sendTrackNearby } from '@/src/services/nearbyShareService';
+import { canSendNearby, passTracksNearby } from '@/src/services/nearbyShareService';
 import { isNearbyShareAvailable } from '@/modules/nearby-share/src';
 import { StatusBar } from 'expo-status-bar';
 import { useContentPathname, useRouter } from '@/src/navigation/navigation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Share, StyleSheet, useWindowDimensions, type NativeSyntheticEvent } from 'react-native';
-import Animated, { Easing, Extrapolation, interpolate, useAnimatedProps, useAnimatedStyle, useEvent, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, Extrapolation, interpolate, useAnimatedProps, useAnimatedReaction, useAnimatedStyle, useEvent, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { buildPhraseLyricsLines } from './parts/PlayerLyricsLayer';
 import { LYRICS_FONT_OPTIONS } from './lyricsFonts';
 import { LYRICS_MOTION_OPTIONS } from './lyricsMotionProfiles';
 import { getQualityBadge, getTrackTechLabel } from './playerUtils';
-import { androidStripMini, ANDROID_DOCK_INSET, ANDROID_MINI_OFFSET, ANDROID_MINI_RADIUS, ANDROID_TAB_PATHS, DETAIL_HEIGHT, MINI_HEIGHT,
-    TAB_BAR_HEIGHT, isPlayerDetailRoute, usesAndroidRail } from './playerLayout';
+import { androidStripMini, ANDROID_STRIP_MINI_HEIGHT, ANDROID_STRIP_MINI_MAX_WIDTH, ANDROID_DOCK_INSET, ANDROID_MINI_OFFSET, ANDROID_MINI_RADIUS, ANDROID_TAB_PATHS, DETAIL_HEIGHT, MINI_HEIGHT,
+    TAB_BAR_HEIGHT, MINI_INTRO_MS, isPlayerDetailRoute, miniIntroRise, miniIntroWiden, usesAndroidRail } from './playerLayout';
 
 /** Data/service adapter only. The complete Android player scene is rendered by Kotlin. */
 export function AndroidFullPlayer() {
@@ -150,28 +150,40 @@ export function AndroidFullPlayer() {
     }, [queue, queueIndex, track?.id]);
     const queueJson = useMemo(() => JSON.stringify(queueSnapshot), [queueSnapshot]);
     // Phones and the folded cover: the mini rests on the bottom dock. Unfolded (wide window, switched live as
-    // the device opens or closes) tab pages put the compact mini in the right-edge strip. Details always get a
-    // bottom bar; other unfolded pages without tabs (settings, equalizer) a floating card.
+    // the device opens or closes) tab pages float it as a round pill centred along the bottom, beside the corner tab strip.
+    // Details always get a bottom bar; other unfolded pages without tabs (settings, equalizer) keep the same pill.
     const wide = usesAndroidRail(window.width);
     const mode = isPlayerDetailRoute(pathname) ? 'detail' : !wide ? 'dock' : ANDROID_TAB_PATHS.has(pathname) ? 'strip' : 'floating';
     const rect = useMemo(() => {
-        if (mode === 'strip') {
-            const mini = androidStripMini(insets);
-            return { left: window.width - mini.right - mini.width, width: mini.width, bottom: mini.bottom, height: mini.height, radius: 20 };
+        if (mode === 'strip') return androidStripMini(window.width, insets);
+        if (mode === 'floating') {
+            const height = ANDROID_STRIP_MINI_HEIGHT;
+            const width = Math.min(ANDROID_STRIP_MINI_MAX_WIDTH, window.width - 2 * Math.max(ANDROID_DOCK_INSET, insets.left + 8, insets.right + 8));
+            return { left: (window.width - width) / 2, width, bottom: insets.bottom + 16, height, radius: height / 2 };
         }
         if (mode === 'detail') return { left: 0, width: window.width, bottom: insets.bottom, height: DETAIL_HEIGHT, radius: 0 };
         const left = Math.max(ANDROID_DOCK_INSET, insets.left + 8); const right = Math.max(ANDROID_DOCK_INSET, insets.right + 8);
         // The dock is 62dp tall, 4dp above the gesture inset (NavigationHostView); the mini clears it by 8dp.
-        const bottom = mode === 'dock' ? TAB_BAR_HEIGHT + insets.bottom + ANDROID_MINI_OFFSET : insets.bottom + 16;
+        const bottom = TAB_BAR_HEIGHT + insets.bottom + ANDROID_MINI_OFFSET;
         return { left, width: window.width - left - right, bottom, height: MINI_HEIGHT, radius: ANDROID_MINI_RADIUS };
     }, [mode, window.width, insets]);
     const geometry = useMemo(() => ({ width: window.width, height: window.height, top: insets.top, bottom: insets.bottom,
-        miniHeight: rect.height, miniBottom: rect.bottom, miniRadius: rect.radius, miniWidth: rect.width, compact: mode === 'strip' ? 1 : 0,
-    }), [window.width, window.height, insets.top, insets.bottom, rect, mode]);
+        miniHeight: rect.height, miniBottom: rect.bottom, miniRadius: rect.radius, miniWidth: rect.width,
+    }), [window.width, window.height, insets.top, insets.bottom, rect]);
     const onTransition = useEvent<NativeSyntheticEvent<{ progress: number }>>(event => {
         'worklet'; expansion.value = event.progress;
     }, ['onTransition']);
-    const animatedProps = useAnimatedProps(() => ({ positionMs: position.value }));
+    // The first song of a session brings the mini in (MiniIntro); later songs only swap its text. Emptying the
+    // queue arms it again. Opening the player mid-entrance finishes it at once.
+    const intro = useSharedValue(0);
+    const hasTrack = !!track;
+    const reduceMotion = useReducedMotion();
+    useEffect(() => {
+        if (!hasTrack) { intro.value = 0; return; }
+        intro.value = reduceMotion ? 1 : withTiming(1, { duration: MINI_INTRO_MS, easing: Easing.linear });
+    }, [hasTrack, reduceMotion, intro]);
+    useAnimatedReaction(() => expansion.value > 0.001, (opening) => { if (opening && intro.value < 1) intro.value = 1; }, [expansion, intro]);
+    const animatedProps = useAnimatedProps(() => ({ positionMs: position.value, intro: intro.value }));
     // The collapsed rect glides between route modes; the first one is placed without motion.
     const collapsedLeft = useSharedValue(rect.left); const collapsedWidth = useSharedValue(rect.width);
     const collapsedBottom = useSharedValue(rect.bottom); const collapsedHeight = useSharedValue(rect.height);
@@ -180,28 +192,21 @@ export function AndroidFullPlayer() {
         collapsedLeft.value = withTiming(rect.left, glide); collapsedWidth.value = withTiming(rect.width, glide);
         collapsedBottom.value = withTiming(rect.bottom, glide); collapsedHeight.value = withTiming(rect.height, glide);
     }, [rect, collapsedLeft, collapsedWidth, collapsedBottom, collapsedHeight]);
-    const liquid = mode === 'strip';
     const frame = useAnimatedStyle(() => {
         const p = expansion.value; const w = window.width; const h = window.height;
-        const fromLeft = collapsedLeft.value; const fromRight = w - fromLeft - collapsedWidth.value;
-        const fromBottom = collapsedBottom.value; const fromTop = h - fromBottom - collapsedHeight.value;
-        if (!liquid) {
-            // The dock's slide: the bar rises and widens, its bottom edge reaching the screen's by 32%.
-            return {
-                left: fromLeft * (1 - p), width: interpolate(p, [0, 1], [collapsedWidth.value, w]),
-                height: interpolate(p, [0, 1], [collapsedHeight.value, h]),
-                bottom: interpolate(p, [0, 0.32, 1], [fromBottom, 0, 0], Extrapolation.CLAMP),
-            };
-        }
-        // Liquid expansion from the strip: the left edge pours out first, the right edge lets go of the
-        // strip later and the height fills in last, so the drop spreads sideways before it takes the screen.
-        const lead = p;
-        const trail = interpolate(p, [0, 0.45, 1], [0, 0.2, 1], Extrapolation.CLAMP);
-        const fill = interpolate(p, [0, 0.3, 1], [0, 0.12, 1], Extrapolation.CLAMP);
-        const left = fromLeft * (1 - lead); const right = fromRight * (1 - trail);
-        const top = fromTop * (1 - fill); const bottom = fromBottom * (1 - fill);
-        return { left, width: Math.max(0, w - left - right), bottom, height: Math.max(0, h - top - bottom) };
-    }, [window.width, window.height, liquid]);
+        // Arriving, the collapsed frame is a disc (as wide as it is tall) that climbs in and opens about its centre.
+        const t = intro.value; const rise = miniIntroRise(t);
+        const collapsedW = interpolate(miniIntroWiden(t), [0, 1], [collapsedHeight.value, collapsedWidth.value]);
+        const collapsedL = collapsedLeft.value + (collapsedWidth.value - collapsedW) / 2;
+        // The dock's slide: the bar rises and widens, its bottom edge reaching the screen's by 32%.
+        return {
+            left: collapsedL * (1 - p), width: interpolate(p, [0, 1], [collapsedW, w]),
+            height: interpolate(p, [0, 1], [collapsedHeight.value, h]),
+            bottom: interpolate(p, [0, 0.32, 1], [collapsedBottom.value, 0, 0], Extrapolation.CLAMP),
+            opacity: Math.min(1, t / 0.2),
+            transform: [{ translateY: (1 - rise) * 44 }, { scale: 0.6 + 0.4 * rise }],
+        };
+    }, [window.width, window.height]);
 
     const openArtist = useCallback(async () => {
         const current = usePlayerStore.getState().currentTrack;
@@ -240,11 +245,7 @@ export function AndroidFullPlayer() {
                 case 'album': if (current?.albumId && current.album) { player.setPlayerVisible(false); router.navigate({ pathname: '/tidal-album/[id]', params: { id: current.albumId, name: current.album } }); } break;
                 case 'equalizer': player.setPlayerVisible(false); router.push('/equalizer'); break;
                 case 'share': if (current) await Share.share({ message: `Check out ${current.title} by ${current.artist} on StaySound!`, title: 'StaySound Shared Track' }); break;
-                case 'nearbySend': if (current) {
-                    const outcome = await sendTrackNearby(current, palette.accent);
-                    if (outcome === 'denied') Alert.alert('Pasar a alguien cerca', 'StaySound necesita permiso para encontrar dispositivos cercanos.');
-                    else if (outcome === 'unavailable') Alert.alert('Pasar a alguien cerca', 'Este teléfono no tiene Google Play Services, que hace falta para pasar canciones.');
-                } break;
+                case 'nearbySend': if (current) await passTracksNearby([current], palette.accent); break;
                 case 'playlistAdd': if (current && event.id && library.playlists.has(event.id)) library.addToPlaylist(event.id, current.id); break;
                 case 'lyricsState': setLyricsVisible(!!event.visible); break;
                 case 'refreshLyrics': setRefreshNonce(n => n + 1); break;

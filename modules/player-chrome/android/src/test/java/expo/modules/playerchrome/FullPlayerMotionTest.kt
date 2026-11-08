@@ -45,10 +45,4 @@ class FullPlayerMotionTest {
         assertFalse(FullPlayerMotion.dismiss(-220f,-1300f))
         assertFalse(FullPlayerMotion.expand(200f,1000f))
     }
-    @Test fun `unfolded, rightward drags return the player to the strip`() {
-        assertFalse(FullPlayerMotion.dismissToStrip(80f,500f))
-        assertTrue(FullPlayerMotion.dismissToStrip(20f,1300f))
-        assertTrue(FullPlayerMotion.dismissToStrip(160f,0f))
-        assertFalse(FullPlayerMotion.dismissToStrip(-220f,-1300f))
-    }
 }

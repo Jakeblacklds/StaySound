@@ -449,17 +449,20 @@ class LyricsRepositoryService {
 
     const options: AppleWordLyricsCandidate[] = [];
     let fetchFailed = false;
+    let lrclibAnswered = true;
     try {
       // Desktop searches these independently. A lrc.red hit must not hide a
       // user's LRCLIB contribution; preserve both while keeping lrc.red first.
-      const [lrcRedOptions, lrclibPayload] = await Promise.all([
+      const [lrcRedOptions, lrclib] = await Promise.all([
         enabledSources.includes('lrc-red')
           ? appleWordLyricsService.searchWordLyricsOptions(songTitle, artist, album, durationSec, isrc, ['lrc-red'])
           : Promise.resolve([]),
         enabledSources.includes('lrclib')
-          ? this.getLrcLibLyrics(songTitle, artist, durationSec, trackId, album)
-          : Promise.resolve(null),
+          ? this.lookupLrcLib(songTitle, artist, durationSec, trackId, album, true)
+          : Promise.resolve({ payload: null, complete: true }),
       ]);
+      lrclibAnswered = lrclib.complete;
+      const lrclibPayload = lrclib.payload;
       for (const option of lrcRedOptions) {
         const candidate = this.toAppleCandidate(option);
         if (candidate) options.push(candidate);
@@ -487,8 +490,10 @@ class LyricsRepositoryService {
 
     // Persist results, and also persist a negative marker on a clean "nothing found" run.
     // A thrown/failed fetch is NOT cached, so transient errors keep retrying next time.
-    if (options.length > 0 || !fetchFailed) {
-      await this.saveCachedAppleWordLyricsOptions(songTitle, artist, options, serviceSources, trackId);
+    // Neither is an unanswered LRCLIB: it stays out of the attempted sources until it replies.
+    if (options.length > 0 || (!fetchFailed && lrclibAnswered)) {
+      const attempted = lrclibAnswered ? serviceSources : serviceSources.filter(source => source !== 'lrclib');
+      await this.saveCachedAppleWordLyricsOptions(songTitle, artist, options, attempted, trackId);
     }
     return options;
   }
@@ -564,20 +569,28 @@ class LyricsRepositoryService {
    * durationSec must be in SECONDS (not milliseconds).
    */
   async getLrcLibLyrics(songTitle: string, artist: string, durationSec?: number, trackId?: string, album?: string): Promise<LyricsPayload | null> {
-    if (!songTitle.trim() || !artist.trim()) return null;
+    return (await this.lookupLrcLib(songTitle, artist, durationSec, trackId, album)).payload;
+  }
+
+  /**
+   * `recheckLineOnly` looks past a cached line-by-line lyric, because someone may have
+   * uploaded word timing since. `complete` is false when LRCLIB could not be searched.
+   */
+  private async lookupLrcLib(songTitle: string, artist: string, durationSec?: number, trackId?: string, album?: string, recheckLineOnly = false): Promise<{ payload: LyricsPayload | null; complete: boolean }> {
+    if (!songTitle.trim() || !artist.trim()) return { payload: null, complete: true };
     console.log(`[LyricsRepository] getLrcLibLyrics: "${songTitle}" / "${artist}" / ${durationSec}s`);
 
     const cached = await this.getCachedLrcLibLyrics(songTitle, artist, trackId);
-    if (cached) {
-      return cached;
+    if (cached && (!recheckLineOnly || this.hasWordLevelPayload(cached))) {
+      return { payload: cached, complete: true };
     }
 
-    const jsResult = await lrcLibService.fetchLyrics(songTitle, artist, durationSec, album);
-    console.log('[LyricsRepository] JS LRCLIB result:', jsResult ? `OK (${jsResult.lyrics?.length} lines)` : 'null');
-    if (this.hasLyrics(jsResult)) {
-      await this.saveCachedLrcLibLyrics(songTitle, artist, jsResult as LyricsPayload, trackId);
-    }
-    return jsResult as LyricsPayload | null;
+    const { payload, complete } = await lrcLibService.lookup(songTitle, artist, durationSec, album);
+    console.log('[LyricsRepository] JS LRCLIB result:', payload ? `OK (${payload.lyrics?.length} lines)` : 'null');
+    if (!this.hasLyrics(payload)) return { payload: cached, complete };
+    // The cache never expires, so an answer that skipped the search must not settle it.
+    if (complete) await this.saveCachedLrcLibLyrics(songTitle, artist, payload as LyricsPayload, trackId);
+    return { payload: payload as LyricsPayload, complete };
   }
 }
 

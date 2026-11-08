@@ -47,6 +47,9 @@ import { GetAppPanel } from './components/GetAppPanel';
 import { DownloadsPanel } from './components/downloads/DownloadsPanel';
 import { TopNav } from './components/circulo/TopNav';
 import { PlayerBarCirculo } from './components/circulo/PlayerBarCirculo';
+import { LanReceiveLayer, LanSendSheet, useLanReceivePreference } from './components/LanShareSheets';
+import { lanSendablePath } from './library/lanShareTransfer';
+import { StayIcon } from './icons/StayIcon';
 import { CircleArt, hueFromId } from './components/circulo/CircleArt';
 import { CircleTile } from './components/circulo/CircleTile';
 import { SegmentedTabs } from './components/circulo/SegmentedTabs';
@@ -1440,6 +1443,8 @@ export function App() {
         />
       )}
 
+      {isTauriDesktop() ? <LanReceiveLayer /> : null}
+
       {showOnboarding && (
         <OnboardingModal
           onClose={closeOnboarding}
@@ -1477,6 +1482,7 @@ function PlaybackSurface({
   onAddToPlaylist: (playlistId: string, trackId: string) => void;
 }) {
   const [showKaraoke, setShowKaraoke] = useState(false);
+  const [lanSend, setLanSend] = useState<{ track: Track; accent: string } | null>(null);
   const karaokeWasPlayingRef = useRef(false);
   const isDesktopViewport = useIsDesktopViewport();
   const {
@@ -1539,6 +1545,10 @@ function PlaybackSurface({
           playlists={playlists}
           onAddToPlaylist={onAddToPlaylist}
           fullPlayerOpen={showFullPlayer}
+          onSendNearby={isTauriDesktop() && lanSendablePath(audio.currentTrack) ? () => {
+            const accent = getComputedStyle(document.documentElement).getPropertyValue('--dyn-accent').trim();
+            setLanSend({ track: audio.currentTrack!, accent: /^#[0-9a-f]{6}$/i.test(accent) ? accent : '#8b7cf6' });
+          } : undefined}
         />
       ) : (
         <PlayerBar
@@ -1601,6 +1611,7 @@ function PlaybackSurface({
         />
       ) : null}
 
+      {lanSend ? <LanSendSheet track={lanSend.track} accent={lanSend.accent} onClose={() => setLanSend(null)} /> : null}
       {showQueue && (
         <QueueDrawer
           queue={audio.queue}
@@ -1781,6 +1792,7 @@ function LibrarySettingsModal({
 }) {
   const [closing, setClosing] = useState(false);
   const [confirmAlac, setConfirmAlac] = useState(false);
+  const [lanReceive, setLanReceive] = useLanReceivePreference();
   const handleClose = useCallback(() => {
     if (closing || isMigratingAlac) return;
     setClosing(true);
@@ -1912,6 +1924,24 @@ function LibrarySettingsModal({
                     {alacProgress!.failed.slice(0, 4).map(item => `${item.name}: ${item.reason}`).join(' · ')}
                   </small>
                 ) : null}
+              </span>
+            </button>
+          ) : null}
+          {isTauriDesktop() ? (
+            <button
+              className="settings-action"
+              role="switch"
+              aria-checked={lanReceive}
+              onClick={() => setLanReceive(!lanReceive)}
+            >
+              <StayIcon name="phone" size={18} />
+              <span className="settings-action-copy">
+                <strong>Recibir de cerca: {lanReceive ? 'activado' : 'desactivado'}</strong>
+                <small>
+                  {lanReceive
+                    ? 'Tus teléfonos en este Wi‑Fi pueden pasarte canciones; cada una la aceptas tú.'
+                    : 'Esta Mac no aparece en los teléfonos de este Wi‑Fi.'}
+                </small>
               </span>
             </button>
           ) : null}

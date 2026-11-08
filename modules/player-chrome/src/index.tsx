@@ -47,6 +47,8 @@ interface FullPlayerProps extends ViewProps {
     backRequest: number;
     layoutConfig: Record<string, number>;
     positionMs?: number;
+    /** The mini's first-entrance progress (0..1); see MiniIntro in FullPlayerMotion.kt. */
+    intro?: number;
     palette: Record<string, string>;
     queue: string;
     lyrics: string;

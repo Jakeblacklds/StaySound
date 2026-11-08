@@ -11,6 +11,8 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import androidx.core.content.ContextCompat
+import com.google.android.gms.common.ConnectionResult
+import com.google.android.gms.common.GoogleApiAvailability
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.AdvertisingOptions
@@ -42,14 +44,17 @@ internal object NearbyPermissions {
     fun granted(context: Context) = required().all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }
 }
 
+private const val LAN_PREFIX = "lan:"
+
 internal data class SendBundle(
     val audioUri: String, val audioExtension: String, val artworkUri: String?, val manifest: String,
     val title: String, val artist: String, val sender: String, val accent: Int,
 )
 
 /**
- * Owns the Nearby Connections session. One transfer at a time, in either direction; while one
- * runs this phone stops advertising so nobody else can knock.
+ * Owns passing songs: Nearby Connections between phones, and the Wi‑Fi path (LanShare) that also
+ * reaches a computer. One transfer at a time, in either direction, whichever way it travels; while
+ * one runs this phone stops advertising on Nearby and answers Wi‑Fi knocks with «busy».
  */
 internal class NearbyShareController(
     private val context: Context,
@@ -57,6 +62,12 @@ internal class NearbyShareController(
     private val emitReceived: (Map<String, Any?>) -> Unit,
 ) {
     private val client by lazy { Nearby.getConnectionsClient(context) }
+    private val lan by lazy { LanShare(context, main) { askLan(it) } }
+    private val playServices by lazy {
+        GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
+    }
+    /** Nearby needs Play services and the Bluetooth/Wi‑Fi permissions; the Wi‑Fi path needs neither. */
+    private fun nearbyUsable() = playServices && NearbyPermissions.granted(context)
     private val main = Handler(Looper.getMainLooper())
     private val io = Executors.newSingleThreadExecutor()
     private val strategy = Strategy.P2P_POINT_TO_POINT
@@ -66,10 +77,24 @@ internal class NearbyShareController(
     private var foreground = true
     private var advertising = false
 
-    private class Outgoing(val bundle: SendBundle, val sheet: ShareSheet, val finish: (String) -> Unit) {
+    /** One or more songs to one person, in order; each starts after the previous one's ack. */
+    private class Outgoing(val bundles: List<SendBundle>, val sheet: ShareSheet, val finish: (String) -> Unit) {
         val peers = LinkedHashMap<String, ShareSheet.Peer>()
+        val lanPeers = LinkedHashMap<String, LanPeer>()
+        var lan: LanShare.Outgoing? = null
+        var lanPeer: LanPeer? = null
+        var nearbyHint: String? = null
+        var lanOs: String? = null
         var endpoint: String? = null
         var peerName = ""
+        val batchId: String = UUID.randomUUID().toString().replace("-", "").take(16)
+        var index = 0
+        val bundle get() = bundles[index]
+        val count get() = bundles.size
+        /** " 3 de 12" inside a batch, nothing for one song. */
+        val place get() = if (count > 1) " ${index + 1} de $count" else ""
+        fun overall(fraction: Float) = (index + fraction.coerceIn(0f, 1f)) / count
+        // The song travelling now.
         val totals = HashMap<Long, Long>()
         val sent = HashMap<Long, Long>()
         val done = HashSet<Long>()
@@ -78,9 +103,23 @@ internal class NearbyShareController(
         var delivered = false
     }
 
-    private class Incoming(val endpoint: String, val request: ShareProtocol.Request, val sheet: ShareSheet) {
-        val id: String = UUID.randomUUID().toString()
+    /**
+     * [endpoint] for a Nearby knock, [lan] for a Wi‑Fi one (the latest session, for a batch). A batch of
+     * [ShareProtocol.Request.count] songs is accepted once; [index] is the song arriving now.
+     */
+    private class Incoming(val endpoint: String?, val request: ShareProtocol.Request, val sheet: ShareSheet,
+                           var lan: LanIncoming? = null, val batchId: String? = null) {
+        /** Per song: what the JS import answers to. */
+        var id: String = UUID.randomUUID().toString()
         var accepted = false
+        val count get() = request.count
+        var index = 0
+        var title = request.title
+        var artist = request.artist
+        /** Between two songs of a batch, waiting for the next one to start. */
+        var waitingNext = false
+        val place get() = if (count > 1) " ${index + 1} de $count" else ""
+        fun overall(fraction: Float) = (index + fraction.coerceIn(0f, 1f)) / count
         var header: ShareProtocol.Header? = null
         val files = HashMap<Long, Payload>()
         val received = HashMap<Long, Long>()
@@ -104,7 +143,9 @@ internal class NearbyShareController(
     fun setForeground(value: Boolean) { foreground = value; refreshAdvertising() }
 
     private fun refreshAdvertising() {
-        val wanted = receiveEnabled && foreground && outgoing == null && incoming == null && NearbyPermissions.granted(context)
+        // The Wi‑Fi listener stays up through a transfer and answers «busy»: NSD re-registration is slow.
+        runCatching { lan.setAdvertising(receiveEnabled && foreground, receiveName) }
+        val wanted = receiveEnabled && foreground && outgoing == null && incoming == null && nearbyUsable()
         if (wanted && !advertising) {
             advertising = true
             client.startAdvertising(receiveName, ShareProtocol.SERVICE_ID, lifecycle, AdvertisingOptions.Builder().setStrategy(strategy).build())
@@ -119,28 +160,48 @@ internal class NearbyShareController(
 
     // ---- Sending -------------------------------------------------------------------------------
 
-    fun send(bundle: SendBundle, finish: (String) -> Unit) {
+    fun send(bundles: List<SendBundle>, finish: (String) -> Unit) {
+        if (bundles.isEmpty()) { finish("error"); return }
         if (outgoing != null || incoming != null) { finish("busy"); return }
         val host = activity() ?: run { finish("error"); return }
         lateinit var out: Outgoing
-        val sheet = ShareSheet(host, bundle.accent) { if (outgoing === out) endOutgoing("cancelled", null) }
-        out = Outgoing(bundle, sheet, finish)
+        val first = bundles.first()
+        val sheet = ShareSheet(host, first.accent) { if (outgoing === out) endOutgoing("cancelled", null) }
+        out = Outgoing(bundles.take(ShareProtocol.MAX_BATCH), sheet, finish)
         outgoing = out
         refreshAdvertising()
-        sheet.showTrack(bundle.title, bundle.artist, bundle.artworkUri)
+        if (out.count > 1) sheet.showTrack("${out.count} canciones", "Empieza con «${first.title}»", first.artworkUri)
+        else sheet.showTrack(first.title, first.artist, first.artworkUri)
         renderSearching(out)
         sheet.show()
-        client.startDiscovery(ShareProtocol.SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(strategy).build())
-            .addOnFailureListener { error -> if (outgoing === out) failOutgoing(out, radioMessage(error)) }
+        lan.startDiscovery { found -> if (outgoing === out && out.endpoint == null) onLanPeers(out, found) }
+        if (nearbyUsable()) {
+            client.startDiscovery(ShareProtocol.SERVICE_ID, discovery, DiscoveryOptions.Builder().setStrategy(strategy).build())
+                .addOnFailureListener { error -> if (outgoing === out) { out.nearbyHint = radioMessage(error); renderSearching(out) } }
+        } else if (playServices) {
+            out.nearbyHint = "Sin permiso de dispositivos cercanos solo aparecen los de tu Wi‑Fi."
+        }
+    }
+
+    private fun onLanPeers(out: Outgoing, found: List<LanPeer>) {
+        out.peers.keys.filter { it.startsWith(LAN_PREFIX) }.forEach { out.peers.remove(it) }
+        out.lanPeers.clear()
+        // A phone visible both ways is listed once, over Nearby, which needs no shared network.
+        for (peer in found) {
+            val key = LAN_PREFIX + peer.id
+            out.lanPeers[key] = peer
+            out.peers[key] = ShareSheet.Peer(key, peer.name)
+        }
+        renderSearching(out)
     }
 
     private fun renderSearching(out: Outgoing) {
         val peers = out.peers.values.toList()
         out.sheet.setDisc("", null, searching = peers.isEmpty())
         if (peers.isEmpty()) out.sheet.setStage("Pasar a alguien cerca", "Buscando StaySounds…",
-            "La otra persona necesita StaySound abierto y «Recibir de cerca» activado en Ajustes.")
+            out.nearbyHint ?: "Necesita StaySound abierto y «Recibir de cerca» activado. Una compu, además, en tu mismo Wi‑Fi.")
         else out.sheet.setStage("Pasar a alguien cerca", if (peers.size == 1) "¿A quién se la pasas?" else "Elige a quién",
-            "Bluetooth la encuentra, Wi‑Fi Direct la lleva.")
+            out.nearbyHint ?: "Teléfonos por Bluetooth y Wi‑Fi Direct; compus por tu red Wi‑Fi.")
         out.sheet.setPeers(peers) { pick(out, it) }
         out.sheet.setActions("Cancelar" to { endOutgoing("cancelled", 0) })
     }
@@ -148,17 +209,88 @@ internal class NearbyShareController(
     private fun pick(out: Outgoing, peer: ShareSheet.Peer) {
         if (out.endpoint != null) return
         out.endpoint = peer.id; out.peerName = peer.name
+        out.lanPeers[peer.id]?.let { lanPeer -> lan.stopDiscovery(); stopNearbyDiscovery(); startLan(out, lanPeer); return }
+        lan.stopDiscovery()
         client.stopDiscovery()
         out.sheet.setPeers(emptyList(), null)
         out.sheet.setDisc(initialOf(peer.name), 0f)
-        out.sheet.setStage(peer.name, "Esperando a que acepte…", "Le aparece «${out.bundle.title}» en su teléfono.")
-        val request = ShareProtocol.Request(out.bundle.sender, out.bundle.title, out.bundle.artist, out.bundle.accent)
+        out.sheet.setStage(peer.name, "Esperando a que acepte…", "Le ${offered(out)} en su teléfono.")
+        val request = ShareProtocol.Request(out.bundle.sender, out.bundle.title, out.bundle.artist, out.bundle.accent, out.count)
         client.requestConnection(ShareProtocol.encodeRequest(request), peer.id, lifecycle)
             .addOnFailureListener { error -> if (outgoing === out) failOutgoing(out, radioMessage(error, "No se pudo conectar con ${peer.name}.")) }
     }
 
+    private fun stopNearbyDiscovery() { if (playServices) runCatching { client.stopDiscovery() } }
+
+    private fun offered(out: Outgoing) = if (out.count > 1) "aparecen ${out.count} canciones" else "aparece «${out.bundle.title}»"
+
+    private fun startLan(out: Outgoing, peer: LanPeer) {
+        out.lanOs = peer.os
+        out.lanPeer = peer
+        out.sheet.setPeers(emptyList(), null)
+        out.sheet.setDisc(initialOf(peer.name), out.overall(0f))
+        val device = if (peer.os == "android") "su teléfono" else "su compu"
+        // Later songs of an accepted batch go straight through.
+        if (out.index == 0) out.sheet.setStage(peer.name, "Esperando a que acepte…", "Le ${offered(out)} en $device.")
+        else out.sheet.setStage(peer.name, "Pasando${out.place}…", out.bundle.title)
+        io.execute {
+            try {
+                val resolver = context.contentResolver
+                val audioUri = parseUri(out.bundle.audioUri)
+                val audioLength = resolver.openFileDescriptor(audioUri, "r")?.use { it.statSize } ?: -1L
+                if (audioLength <= 0) error("audio size")
+                val artworkExt = out.bundle.artworkUri?.takeIf { isLocal(it) }
+                    ?.let { ShareProtocol.extensionOf(displayName(it), "jpg") }?.takeIf { it in ShareProtocol.ARTWORK_EXTENSIONS } ?: "jpg"
+                val artwork = out.bundle.artworkUri?.takeIf { isLocal(it) }?.let { uri ->
+                    runCatching { resolver.openInputStream(parseUri(uri))?.use { it.readBytes() } }.getOrNull()
+                }?.takeIf { it.isNotEmpty() && it.size <= ShareProtocol.MAX_ARTWORK_BYTES }
+                val manifest = out.bundle.manifest.toByteArray(Charsets.UTF_8)
+                val accent = String.format("#%06x", out.bundle.accent and 0xFFFFFF)
+                val batch = if (out.count > 1) LanProtocol.Batch(out.batchId, out.index, out.count) else null
+                val offer = LanProtocol.validate(LanProtocol.Offer(out.bundle.sender, out.bundle.title, out.bundle.artist, accent,
+                    out.bundle.audioExtension, artwork?.let { artworkExt }, manifest.size.toLong(), artwork?.size?.toLong() ?: 0L, audioLength, batch))
+                    ?: error("offer")
+                main.post {
+                    if (outgoing !== out) return@post
+                    out.lan = lan.send(peer, offer, manifest, artwork, { resolver.openInputStream(audioUri) ?: error("audio") }, lanListener(out))
+                }
+            } catch (_: Exception) {
+                main.post { if (outgoing === out) failOutgoing(out, "No se pudo abrir el archivo de la canción.") }
+            }
+        }
+    }
+
+    private fun lanListener(out: Outgoing) = object : LanShare.SendListener {
+        override fun onAnswer(accepted: Boolean, reason: String?) {
+            if (outgoing !== out) return
+            if (accepted) { out.sheet.setStage(out.peerName, "Pasando${out.place}…", songDetail(out, "No cierres StaySound en ninguno de los dos.")); return }
+            failOutgoing(out, when {
+                out.index > 0 -> "${out.peerName} dejó de recibir."
+                reason == "busy" -> "${out.peerName} está pasando otra canción. Intenta en un momento."
+                reason == "noFolder" -> "${out.peerName} no tiene una carpeta de música elegida en StaySound."
+                else -> "${out.peerName} dijo que ahora no."
+            })
+        }
+        override fun onProgress(fraction: Float) {
+            if (outgoing !== out) return
+            out.sheet.setDisc(initialOf(out.peerName), out.overall(fraction))
+            out.sheet.setStage(out.peerName, "Pasando${out.place} · ${(fraction.coerceIn(0f, 1f) * 100).toInt()}%",
+                songDetail(out, "No cierres StaySound en ninguno de los dos."))
+        }
+        override fun onSent() {
+            if (outgoing !== out) return
+            out.sheet.setDisc(initialOf(out.peerName), out.overall(1f))
+            out.sheet.setStage(out.peerName, "La está guardando…", songDetail(out, ""))
+        }
+        override fun onAck(ok: Boolean, message: String) { if (outgoing === out) onAck(out, ok) }
+        override fun onError(message: String) { if (outgoing === out) failOutgoing(out, message) }
+    }
+
+    /** Inside a batch the song's title says which one is travelling; one song keeps the hint. */
+    private fun songDetail(out: Outgoing, hint: String) = if (out.count > 1) out.bundle.title else hint
+
     private fun startPayloads(out: Outgoing, endpoint: String) {
-        out.sheet.setStage(out.peerName, "Pasando…", "Mantén los teléfonos cerca.")
+        out.sheet.setStage(out.peerName, "Pasando${out.place}…", songDetail(out, "Mantén los teléfonos cerca."))
         io.execute {
             try {
                 val resolver = context.contentResolver
@@ -177,8 +309,10 @@ internal class NearbyShareController(
                 artworkPayload?.let { out.totals[it.id] = artwork.statSize.coerceAtLeast(0) }
                 val artworkExtension = artworkPayload?.let { ShareProtocol.extensionOf(displayName(out.bundle.artworkUri!!), "jpg") }
                     ?.takeIf { it in ShareProtocol.ARTWORK_EXTENSIONS } ?: "jpg"
+                val batch = out.count > 1
                 val header = ShareProtocol.Header(manifestPayload.id, audioPayload.id, artworkPayload?.id,
-                    out.bundle.audioExtension, artworkPayload?.let { artworkExtension }, out.totals.values.sum())
+                    out.bundle.audioExtension, artworkPayload?.let { artworkExtension }, out.totals.values.sum(),
+                    out.index, out.bundle.title.takeIf { batch }, out.bundle.artist.takeIf { batch })
                 main.post {
                     if (outgoing !== out) return@post
                     client.sendPayload(endpoint, Payload.fromBytes(ShareProtocol.encodeHeader(header)))
@@ -202,11 +336,11 @@ internal class NearbyShareController(
                 val total = out.totals.values.sum().coerceAtLeast(1)
                 val progress = (out.sent.values.sum().toFloat() / total).coerceIn(0f, 1f)
                 if (out.done.size == out.totals.size) {
-                    out.sheet.setDisc(initialOf(out.peerName), 1f)
-                    out.sheet.setStage(out.peerName, "La está guardando…", "")
+                    out.sheet.setDisc(initialOf(out.peerName), out.overall(1f))
+                    out.sheet.setStage(out.peerName, "La está guardando…", songDetail(out, ""))
                 } else {
-                    out.sheet.setDisc(initialOf(out.peerName), progress)
-                    out.sheet.setStage(out.peerName, "Pasando · ${(progress * 100).toInt()}%", "Mantén los teléfonos cerca.")
+                    out.sheet.setDisc(initialOf(out.peerName), out.overall(progress))
+                    out.sheet.setStage(out.peerName, "Pasando${out.place} · ${(progress * 100).toInt()}%", songDetail(out, "Mantén los teléfonos cerca."))
                 }
             }
             else -> failOutgoing(out, "Se cortó la transferencia. Intenta de nuevo con los teléfonos más cerca.")
@@ -214,18 +348,47 @@ internal class NearbyShareController(
     }
 
     private fun onAck(out: Outgoing, ok: Boolean) {
-        if (!ok) { failOutgoing(out, "${out.peerName} no pudo guardarla."); return }
+        if (!ok) { failOutgoing(out, "${out.peerName} no pudo guardar «${out.bundle.title}»."); return }
+        if (out.index + 1 < out.count) { nextSong(out); return }
         out.delivered = true
         out.sheet.setDisc(initialOf(out.peerName), 1f, done = true)
-        out.sheet.setStage(out.peerName, "Le llegó", "«${out.bundle.title}» ya está en su biblioteca, con portada y letras.")
+        // A computer finds its own lyrics; only another phone takes the cached ones.
+        val computer = out.lanOs != null && out.lanOs != "android"
+        if (out.count > 1) out.sheet.setStage(out.peerName, "Le llegaron las ${out.count}",
+            "Ya están en su biblioteca, ${if (computer) "con sus portadas" else "con portadas y letras"}.")
+        else out.sheet.setStage(out.peerName, "Le llegó",
+            "«${out.bundle.title}» ya está en su biblioteca, ${if (computer) "con su portada" else "con portada y letras"}.")
         out.sheet.setActions("Listo" to { endOutgoing("sent", 0) }, primary = "Listo")
         main.postDelayed({ if (outgoing === out) endOutgoing("sent", 0) }, 2200)
+    }
+
+    /** The previous song is in their library: let go of its files and send the next one the same way. */
+    private fun nextSong(out: Outgoing) {
+        releaseSong(out)
+        out.index++
+        out.sheet.showTrack(out.bundle.title, out.bundle.artist, out.bundle.artworkUri)
+        out.sheet.setDisc(initialOf(out.peerName), out.overall(0f))
+        val peer = out.lanPeer
+        val endpoint = out.endpoint
+        when {
+            peer != null -> startLan(out, peer)
+            endpoint != null -> startPayloads(out, endpoint)
+        }
+    }
+
+    private fun releaseSong(out: Outgoing) {
+        out.lan = null
+        out.totals.clear(); out.sent.clear(); out.done.clear()
+        val descriptors = out.descriptors.toList(); out.descriptors.clear()
+        val manifest = out.manifestFile; out.manifestFile = null
+        main.postDelayed({ descriptors.forEach { runCatching { it.close() } }; manifest?.delete() }, 1000)
     }
 
     private fun failOutgoing(out: Outgoing, message: String) {
         out.sheet.setPeers(emptyList(), null)
         out.sheet.setDisc(initialOf(out.peerName), null)
-        out.sheet.setStage(out.peerName.ifEmpty { "Pasar a alguien cerca" }, "No se pudo pasar", message)
+        val partial = if (out.count > 1 && out.index > 0) " Le llegaron ${out.index} de ${out.count}." else ""
+        out.sheet.setStage(out.peerName.ifEmpty { "Pasar a alguien cerca" }, "No se pudo pasar", message + partial)
         out.sheet.setActions("Cerrar" to { out.sheet.close() })
         endOutgoing("error", null)
     }
@@ -234,9 +397,12 @@ internal class NearbyShareController(
     private fun endOutgoing(result: String, closeSheetAfter: Long?) {
         val out = outgoing ?: return
         outgoing = null
-        runCatching { client.stopDiscovery() }
+        runCatching { lan.stopDiscovery() }
+        stopNearbyDiscovery()
+        out.lan?.let { if (!out.delivered) it.cancel() }
         out.totals.keys.filter { it !in out.done }.forEach { runCatching { client.cancelPayload(it) } }
-        out.endpoint?.let { endpoint -> main.postDelayed({ client.disconnectFromEndpoint(endpoint) }, if (out.delivered) 400 else 0) }
+        out.endpoint?.takeIf { out.lan == null && it !in out.lanPeers }
+            ?.let { endpoint -> main.postDelayed({ client.disconnectFromEndpoint(endpoint) }, if (out.delivered) 400 else 0) }
         main.postDelayed({ out.descriptors.forEach { runCatching { it.close() } }; out.manifestFile?.delete() }, 1000)
         closeSheetAfter?.let { out.sheet.close(it) }
         out.finish(result)
@@ -254,27 +420,100 @@ internal class NearbyShareController(
         inc = Incoming(endpoint, request, sheet)
         incoming = inc
         refreshAdvertising()
-        sheet.setDisc(initialOf(request.sender), null)
-        sheet.setStage("${request.sender} quiere pasarte", request.title, request.artist)
-        sheet.setActions("Ahora no" to { declineOrCancel(inc) }, "Aceptar" to { accept(inc) }, primary = "Aceptar")
+        askStage(inc)
         sheet.show()
         // Nobody answered: let the sender know instead of leaving them waiting.
         main.postDelayed({ if (incoming === inc && !inc.accepted) declineOrCancel(inc) }, 60_000)
     }
 
+    /** The question: one song by name, or a batch by its size and first song. */
+    private fun askStage(inc: Incoming) {
+        val request = inc.request
+        inc.sheet.setDisc(initialOf(request.sender), null)
+        if (inc.count > 1) inc.sheet.setStage("${request.sender} quiere pasarte", "${inc.count} canciones", "Empieza con «${request.title}»")
+        else inc.sheet.setStage("${request.sender} quiere pasarte", request.title, request.artist)
+        inc.sheet.setActions("Ahora no" to { declineOrCancel(inc) }, "Aceptar" to { accept(inc) }, primary = "Aceptar")
+    }
+
+    private fun askLan(knock: LanIncoming) {
+        val offer = knock.offer
+        val batch = offer.batch
+        val current = incoming
+        // The next song of the batch already accepted: straight in, no question.
+        if (current != null && current.waitingNext && batch != null && current.batchId == batch.id && batch.index == current.index) {
+            current.lan = knock; current.waitingNext = false
+            current.title = offer.title; current.artist = offer.artist
+            acceptLan(current, knock)
+            return
+        }
+        // A later song of a batch nobody here accepted never asks on its own.
+        if (batch != null && batch.index > 0) { knock.decline("declined"); return }
+        val host = activity()
+        if (host == null || outgoing != null || current != null) { knock.decline("busy"); return }
+        val accent = runCatching { android.graphics.Color.parseColor(offer.accent) }.getOrDefault(0xff8b7cf6.toInt())
+        val request = ShareProtocol.Request(offer.sender, offer.title, offer.artist, accent, batch?.count ?: 1)
+        lateinit var inc: Incoming
+        val sheet = ShareSheet(host, request.accent) { if (incoming === inc) declineOrCancel(inc) }
+        inc = Incoming(null, request, sheet, knock, batch?.id)
+        incoming = inc
+        refreshAdvertising()
+        askStage(inc)
+        sheet.show()
+        main.postDelayed({ if (incoming === inc && !inc.accepted) declineOrCancel(inc) }, 55_000)
+    }
+
+    private fun acceptLan(inc: Incoming, knock: LanIncoming) {
+        val offer = knock.offer
+        inc.sheet.setDisc(initialOf(inc.request.sender), inc.overall(0f))
+        inc.sheet.setStage(inc.request.sender, "Recibiendo${inc.place}…", inc.title)
+        inc.sheet.setActions("Cancelar" to { declineOrCancel(inc) })
+        val downloads = File(context.filesDir, "StaySound/Downloads").apply { mkdirs() }
+        val audio = uniqueFile(downloads, ShareProtocol.fileName(offer.title, offer.artist, offer.audioExt))
+        val artwork = offer.artworkExt?.let { File(context.filesDir, "StaySound/Artwork/shared-${inc.id}.$it").apply { parentFile?.mkdirs() } }
+        knock.accept(audio, artwork,
+            onProgress = { progress ->
+                if (incoming === inc && !inc.saving) {
+                    inc.sheet.setDisc(initialOf(inc.request.sender), inc.overall(progress))
+                    inc.sheet.setStage(inc.request.sender, "Recibiendo${inc.place} · ${(progress.coerceIn(0f, 1f) * 100).toInt()}%", inc.title)
+                }
+            },
+            onDone = { manifest ->
+                if (incoming !== inc) { audio.delete(); artwork?.delete(); return@accept }
+                inc.saving = true
+                inc.sheet.setDisc(initialOf(inc.request.sender), inc.overall(1f))
+                inc.sheet.setStage(inc.request.sender, "Guardando${inc.place} en tu biblioteca…", inc.title)
+                inc.sheet.setActions()
+                val song = inc.id
+                emitReceived(mapOf(
+                    "transferId" to song, "sender" to inc.request.sender, "manifest" to manifest,
+                    "audioUri" to Uri.fromFile(audio).toString(), "artworkUri" to artwork?.takeIf { it.exists() }?.let { Uri.fromFile(it).toString() },
+                ))
+                main.postDelayed({ if (incoming === inc) finishReceive(song, false, "No se pudo añadir a la biblioteca.") }, 30_000)
+            },
+            onError = { if (incoming === inc) failIncoming(inc, "Se cortó la transferencia. Pídele que lo intente de nuevo.") },
+        )
+    }
+
     private fun accept(inc: Incoming) {
         if (inc.accepted) return
         inc.accepted = true
-        client.acceptConnection(inc.endpoint, payloads)
+        inc.lan?.let { acceptLan(inc, it); return }
+        val endpoint = inc.endpoint ?: return
+        client.acceptConnection(endpoint, payloads)
             .addOnFailureListener { if (incoming === inc) failIncoming(inc, "Se perdió la conexión con ${inc.request.sender}.") }
         inc.sheet.setDisc(initialOf(inc.request.sender), 0f)
-        inc.sheet.setStage(inc.request.sender, "Conectando…", inc.request.title)
+        inc.sheet.setStage(inc.request.sender, "Conectando…", inc.title)
         inc.sheet.setActions("Cancelar" to { declineOrCancel(inc) })
     }
 
     private fun declineOrCancel(inc: Incoming) {
         if (incoming !== inc) return
-        if (inc.accepted) client.disconnectFromEndpoint(inc.endpoint) else client.rejectConnection(inc.endpoint)
+        val knock = inc.lan
+        val endpoint = inc.endpoint
+        when {
+            knock != null -> if (inc.accepted) knock.cancel() else knock.decline("declined")
+            endpoint != null -> if (inc.accepted) client.disconnectFromEndpoint(endpoint) else client.rejectConnection(endpoint)
+        }
         endIncoming(inc, 0)
     }
 
@@ -297,8 +536,8 @@ internal class NearbyShareController(
                 val total = inc.header?.totalBytes?.takeIf { it > 0 } ?: update.totalBytes.coerceAtLeast(1)
                 val progress = (inc.received.values.sum().toFloat() / total).coerceIn(0f, 1f)
                 if (!inc.saving) {
-                    inc.sheet.setDisc(initialOf(inc.request.sender), progress)
-                    inc.sheet.setStage(inc.request.sender, "Recibiendo · ${(progress * 100).toInt()}%", inc.request.title)
+                    inc.sheet.setDisc(initialOf(inc.request.sender), inc.overall(progress))
+                    inc.sheet.setStage(inc.request.sender, "Recibiendo${inc.place} · ${(progress * 100).toInt()}%", inc.title)
                 }
                 maybeSave(inc)
             }
@@ -310,29 +549,32 @@ internal class NearbyShareController(
         val header = inc.header ?: return
         if (inc.saving || !header.ids.all { it in inc.complete && it in inc.files }) return
         inc.saving = true
-        inc.sheet.setDisc(initialOf(inc.request.sender), 1f)
-        inc.sheet.setStage(inc.request.sender, "Guardando en tu biblioteca…", inc.request.title)
+        inc.sheet.setDisc(initialOf(inc.request.sender), inc.overall(1f))
+        inc.sheet.setStage(inc.request.sender, "Guardando${inc.place} en tu biblioteca…", inc.title)
         inc.sheet.setActions()
+        val song = inc.id
+        val title = inc.title
+        val artist = inc.artist
         io.execute {
             try {
-                val manifest = File(context.cacheDir, "nearby/received-${inc.id}.json")
+                val manifest = File(context.cacheDir, "nearby/received-$song.json")
                 moveReceived(inc.files.getValue(header.manifest), manifest, ShareProtocol.MAX_MANIFEST_BYTES)
                 val manifestText = manifest.readText().also { manifest.delete() }
                 val downloads = File(context.filesDir, "StaySound/Downloads").apply { mkdirs() }
-                val audio = uniqueFile(downloads, ShareProtocol.fileName(inc.request.title, inc.request.artist, header.audioExtension))
+                val audio = uniqueFile(downloads, ShareProtocol.fileName(title, artist, header.audioExtension))
                 moveReceived(inc.files.getValue(header.audio), audio, ShareProtocol.MAX_AUDIO_BYTES)
                 val artwork = header.artwork?.let { id ->
-                    val target = File(context.filesDir, "StaySound/Artwork/shared-${inc.id}.${header.artworkExtension ?: "jpg"}").apply { parentFile?.mkdirs() }
+                    val target = File(context.filesDir, "StaySound/Artwork/shared-$song.${header.artworkExtension ?: "jpg"}").apply { parentFile?.mkdirs() }
                     runCatching { moveReceived(inc.files.getValue(id), target, ShareProtocol.MAX_ARTWORK_BYTES); target }.getOrNull()
                 }
                 main.post {
-                    if (incoming !== inc) { audio.delete(); artwork?.delete(); return@post }
+                    if (incoming !== inc || inc.id != song) { audio.delete(); artwork?.delete(); return@post }
                     emitReceived(mapOf(
-                        "transferId" to inc.id, "sender" to inc.request.sender, "manifest" to manifestText,
+                        "transferId" to song, "sender" to inc.request.sender, "manifest" to manifestText,
                         "audioUri" to Uri.fromFile(audio).toString(), "artworkUri" to artwork?.let { Uri.fromFile(it).toString() },
                     ))
                     // The library import runs in JS; if it never answers, do not hold the sender forever.
-                    main.postDelayed({ if (incoming === inc) finishReceive(inc.id, false, "No se pudo añadir a la biblioteca.") }, 30_000)
+                    main.postDelayed({ if (incoming === inc) finishReceive(song, false, "No se pudo añadir a la biblioteca.") }, 30_000)
                 }
             } catch (_: Exception) {
                 main.post { if (incoming === inc) failIncoming(inc, "No se pudo guardar la canción.") }
@@ -341,23 +583,40 @@ internal class NearbyShareController(
     }
 
     fun finishReceive(transferId: String, ok: Boolean, message: String) {
-        val inc = incoming?.takeIf { it.id == transferId } ?: return
-        client.sendPayload(inc.endpoint, Payload.fromBytes(ShareProtocol.encodeAck(ok)))
+        val inc = incoming?.takeIf { it.id == transferId && it.saving } ?: return
+        val endpoint = inc.endpoint
+        inc.lan?.ack(ok, message)
+        endpoint?.let { client.sendPayload(it, Payload.fromBytes(ShareProtocol.encodeAck(ok))) }
+        if (ok && inc.index + 1 < inc.count) { awaitNext(inc); return }
+        endpoint?.let { main.postDelayed({ client.disconnectFromEndpoint(it) }, 900) }
         if (ok) {
             inc.sheet.setDisc(initialOf(inc.request.sender), 1f, done = true)
-            inc.sheet.setStage(inc.request.sender, "Lista en tu biblioteca", message.ifEmpty { "Con su portada y sus letras." })
+            if (inc.count > 1) inc.sheet.setStage(inc.request.sender, "Las ${inc.count} están en tu biblioteca", "Con sus portadas y sus letras.")
+            else inc.sheet.setStage(inc.request.sender, "Lista en tu biblioteca", message.ifEmpty { "Con su portada y sus letras." })
             inc.sheet.setActions("Listo" to { inc.sheet.close() }, primary = "Listo")
-            main.postDelayed({ client.disconnectFromEndpoint(inc.endpoint) }, 900)
             endIncoming(inc, 2600)
         } else {
-            main.postDelayed({ client.disconnectFromEndpoint(inc.endpoint) }, 900)
             failIncoming(inc, message.ifEmpty { "No se pudo añadir a la biblioteca." })
         }
     }
 
+    /** One song of the batch is in the library; clear the per-song state and wait for the next. */
+    private fun awaitNext(inc: Incoming) {
+        inc.index++
+        inc.id = UUID.randomUUID().toString()
+        inc.header = null; inc.files.clear(); inc.received.clear(); inc.complete.clear()
+        inc.saving = false; inc.waitingNext = true
+        inc.sheet.setDisc(initialOf(inc.request.sender), inc.overall(0f))
+        inc.sheet.setStage(inc.request.sender, "Recibiendo${inc.place}…", "${inc.index} ya en tu biblioteca")
+        inc.sheet.setActions("Cancelar" to { declineOrCancel(inc) })
+        val song = inc.id
+        main.postDelayed({ if (incoming === inc && inc.id == song && inc.waitingNext) failIncoming(inc, "Dejó de llegar la siguiente canción.") }, 60_000)
+    }
+
     private fun failIncoming(inc: Incoming, message: String) {
         inc.sheet.setDisc(initialOf(inc.request.sender), null)
-        inc.sheet.setStage(inc.request.sender, "No llegó", message)
+        val partial = if (inc.count > 1 && inc.index > 0) " Llegaron ${inc.index} de ${inc.count}." else ""
+        inc.sheet.setStage(inc.request.sender, "No llegó", message + partial)
         inc.sheet.setActions("Cerrar" to { inc.sheet.close() })
         endIncoming(inc, null)
     }
@@ -365,6 +624,7 @@ internal class NearbyShareController(
     private fun endIncoming(inc: Incoming, closeSheetAfter: Long?) {
         if (incoming !== inc) return
         incoming = null
+        if (!inc.saving && inc.accepted) inc.lan?.cancel()
         if (!inc.saving) inc.files.keys.filter { it !in inc.complete }.forEach { runCatching { client.cancelPayload(it) } }
         closeSheetAfter?.let { inc.sheet.close(it) }
         refreshAdvertising()
@@ -402,7 +662,7 @@ internal class NearbyShareController(
                 return
             }
             incoming?.takeIf { it.endpoint == endpointId && it.accepted }?.let { inc ->
-                if (ok) inc.sheet.setStage(inc.request.sender, "Recibiendo…", inc.request.title)
+                if (ok) inc.sheet.setStage(inc.request.sender, "Recibiendo${inc.place}…", inc.title)
                 else failIncoming(inc, "Se perdió la conexión con ${inc.request.sender}.")
             }
         }
@@ -418,14 +678,22 @@ internal class NearbyShareController(
             when (payload.type) {
                 Payload.Type.BYTES -> when (val message = ShareProtocol.decodeMessage(payload.asBytes())) {
                     is ShareProtocol.HeaderMessage -> inc?.takeIf { it.accepted && it.header == null }?.let {
+                        if (message.header.index != it.index) {
+                            client.disconnectFromEndpoint(endpointId)
+                            failIncoming(it, "Las canciones llegaron desordenadas."); return
+                        }
                         it.header = message.header
+                        it.waitingNext = false
+                        message.header.title?.let { title -> it.title = title }
+                        message.header.artist?.let { artist -> it.artist = artist }
+                        if (it.count > 1) it.sheet.setStage(it.request.sender, "Recibiendo${it.place}…", it.title)
                         // Files that started before the header must belong to it.
                         it.files.keys.filter { id -> id !in message.header.ids }.forEach { id -> client.cancelPayload(id); it.files.remove(id) }
                         maybeSave(it)
                     }
                     is ShareProtocol.AckMessage -> outgoing?.takeIf { it.endpoint == endpointId }?.let { onAck(it, message.ok) }
                     null -> inc?.takeIf { it.accepted && it.header == null }?.let {
-                        client.disconnectFromEndpoint(it.endpoint)
+                        client.disconnectFromEndpoint(endpointId)
                         failIncoming(it, "Llegó algo que no es una canción de StaySound.")
                     }
                 }
@@ -508,7 +776,8 @@ internal class NearbyShareController(
     fun shutdown() {
         outgoing?.let { endOutgoing("cancelled", 0) }
         incoming?.let { declineOrCancel(it) }
-        runCatching { client.stopAllEndpoints() }
+        if (playServices) runCatching { client.stopAllEndpoints() }
+        runCatching { lan.shutdown() }
         advertising = false
         io.shutdown()
     }

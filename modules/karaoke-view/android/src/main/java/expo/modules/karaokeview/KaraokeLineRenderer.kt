@@ -14,6 +14,12 @@ import kotlin.math.abs
 private const val LINE_LIGHT_MS = 220f
 /** Tone every line reaches while the listener scrolls through the words. */
 private const val BROWSE_ALPHA = 168
+/** Share of the line's lit tone a translation rests at (as it always has), burns at while being sung, and waits at unsung. */
+private const val TRANSLATION_REST_ALPHA = 0.5f
+private const val TRANSLATION_SUNG_ALPHA = 0.92f
+private const val TRANSLATION_UNSUNG_ALPHA = 0.34f
+/** How long a sung translation takes to settle back to its resting tone. */
+private const val TRANSLATION_SETTLE_MS = 700.0
 
 internal data class KaraokeLineRenderConfig(
     val density: Float,
@@ -255,12 +261,14 @@ internal class KaraokeLineRenderer {
                     callbacks = callbacks,
                 )
             }
-            drawLineTranslation(canvas, line, visualRelativeIndex == 0, blurRadius, config)
+            // A line being (or just) sung: its translation is swept by the voice.
+            drawLineTranslation(canvas, line, visualRelativeIndex == 0, blurRadius, config, sweepTimeMs = exactTimeMs)
             canvas.restore()
             return
         }
 
-        val completedWordCount = if (isActive) line.words.count { currentTimeMs >= it.endMs } else 0
+        // A line-timed line split into words (to wrap) still lights as one: its words' times are only shares of the line's.
+        val completedWordCount = if (isActive && !config.isLineByLine) line.words.count { currentTimeMs >= it.endMs } else 0
         for ((index, word) in line.words.withIndex()) {
             if (isPast || index < completedWordCount) continue
             callbacks.drawWord(canvas, line, word, config.basePaint)
@@ -277,7 +285,7 @@ internal class KaraokeLineRenderer {
                 val rowStartSec = rowWords.first().startMs / 1000f
                 val rowEndSec = rowWords.last().endMs / 1000f
                 val isRowPast = timeSec > rowEndSec
-                val shouldDrawRowHighlight = isRowPast || (timeSec in rowStartSec..rowEndSec) || isPast
+                val shouldDrawRowHighlight = config.isLineByLine || isRowPast || (timeSec in rowStartSec..rowEndSec) || isPast
                 if (!shouldDrawRowHighlight) continue
 
                 val rowTop = line.y + rowY
@@ -394,7 +402,10 @@ internal class KaraokeLineRenderer {
             )
         }
 
-        drawLineTranslation(canvas, line, visualRelativeIndex == 0, blurRadius, config)
+        drawLineTranslation(
+            canvas, line, visualRelativeIndex == 0, blurRadius, config,
+            sweepTimeMs = if (currentTimeMs >= line.startMs && visualRelativeIndex == 0) exactTimeMs else null,
+        )
 
         // Draw Block Romanization
         if (line.romanizationRows.isNotEmpty()) {
@@ -497,7 +508,7 @@ internal class KaraokeLineRenderer {
             val restoreFilter = paint.maskFilter
             paint.alpha = maxOf(baseAlpha.toFloat(), litAlpha).toInt().coerceIn(0, 255)
             paint.maskFilter = if (blurPx > 0.4f) BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL) else null
-            drawTranslation(canvas, line, paint, config)
+            if (started) drawTranslationEcho(canvas, line, timeMs.toDouble(), paint, config) else drawTranslation(canvas, line, paint, config)
             paint.alpha = restoreAlpha
             paint.maskFilter = restoreFilter
         }
@@ -579,15 +590,57 @@ internal class KaraokeLineRenderer {
     private fun scalePivotX(line: LyricLine, config: KaraokeLineRenderConfig): Float =
         if (line.oppositeTurn) config.viewWidth - config.marginRight else config.marginLeft
 
-    /** The translation shares its line's focus: lit while sung, blurred as far as the line is. */
-    private fun drawLineTranslation(canvas: Canvas, line: LyricLine, isActive: Boolean, blurRadius: Float, config: KaraokeLineRenderConfig) {
+    /**
+     * The translation shares its line's focus: lit while sung, blurred as far as the line is.
+     * With [sweepTimeMs] it is swept by the voice instead of lighting up all at once.
+     */
+    private fun drawLineTranslation(
+        canvas: Canvas,
+        line: LyricLine,
+        isActive: Boolean,
+        blurRadius: Float,
+        config: KaraokeLineRenderConfig,
+        sweepTimeMs: Double? = null,
+    ) {
         if (line.translationRows.isEmpty()) return
         val paint = if (isActive) config.backgroundHighlightPaint else config.backgroundBasePaint
         val restoreFilter = paint.maskFilter
         paint.maskFilter = if (blurRadius > 0f) BlurMaskFilter(blurRadius, BlurMaskFilter.Blur.NORMAL) else null
-        drawTranslation(canvas, line, paint, config)
+        if (sweepTimeMs != null && isActive) drawTranslationEcho(canvas, line, sweepTimeMs, paint, config) else drawTranslation(canvas, line, paint, config)
         paint.maskFilter = restoreFilter
     }
+
+    /**
+     * [TranslationSweep] over the translation rows. [paint]'s alpha is the line's lit tone; the
+     * swept part burns brighter than the resting translation while sung and settles back to it
+     * once the line is over, so lines that have been sung look exactly as they did before.
+     */
+    private fun drawTranslationEcho(canvas: Canvas, line: LyricLine, timeMs: Double, paint: Paint, config: KaraokeLineRenderConfig) {
+        val alpha = paint.alpha.toFloat()
+        val settle = smoothStep(((timeMs - line.endMs - TranslationSweep.ECHO_LAG_MS) / TRANSLATION_SETTLE_MS).toFloat())
+        val litAlpha = alpha * (TRANSLATION_SUNG_ALPHA + (TRANSLATION_REST_ALPHA - TRANSLATION_SUNG_ALPHA) * settle)
+        val lit = withAlpha(paint.color, litAlpha)
+        val dim = withAlpha(config.backgroundBasePaint.color, alpha * TRANSLATION_UNSUNG_ALPHA)
+        // White-hot, but still tinted by the lyric colour so it belongs to the palette.
+        val hot = KaraokeWipeShader.mixColors(withAlpha(paint.color, 255f), Color.WHITE, 0.62f)
+        LyricsTranslationManager.drawTranslationSweep(
+            canvas = canvas,
+            line = line,
+            paint = paint,
+            marginLeft = config.marginLeft,
+            lineHeight = config.backgroundLineHeight,
+            alignEnd = alignsToEnd(line),
+            maxWidth = config.viewWidth - config.marginLeft - config.marginRight,
+            progress = TranslationSweep.progress(line, timeMs),
+            glow = TranslationSweep.glow(line, timeMs),
+            dimColor = dim,
+            litColor = lit,
+            hotColor = hot,
+        )
+    }
+
+    private fun withAlpha(color: Int, alpha: Float): Int =
+        Color.argb(alpha.toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
     private fun drawTranslation(canvas: Canvas, line: LyricLine, paint: Paint, config: KaraokeLineRenderConfig) {
         LyricsTranslationManager.drawTranslationBlock(

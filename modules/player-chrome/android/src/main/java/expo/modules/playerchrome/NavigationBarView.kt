@@ -56,13 +56,19 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
                 if (nativeAction == null) onAction(mapOf("action" to "longPress", "key" to key)); true
             }
             tabs[key] = tab
-            row.addView(tab.button, tabParams())
             tab.motionEnabled = motionEnabled
             tab.setColors(color(appearance["muted"]), color(appearance["accent"]))
             tab.select(key == activeKey, false)
             tab.showLabel(!iconOnly)
         }
+        orderTabs()
         row.post { if (isAttachedToWindow) moveIndicator(false) }
+    }
+    /** The strip stacks the tabs bottom-up, so the first tab (Home) rests in the corner under the thumb. */
+    private fun orderTabs() {
+        row.removeAllViews()
+        val ordered = if (vertical && iconOnly) tabs.values.reversed() else tabs.values.toList()
+        ordered.forEach { row.addView(it.button, tabParams()) }
     }
     fun setActiveKey(value: String) {
         if (activeKey == value) return
@@ -90,7 +96,7 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
         vertical = value
         relayoutTabs()
     }
-    /** The right-edge strip: icons without labels, stacked at the bottom under the compact mini player. */
+    /** The right-edge strip: icons without labels in a capsule at the bottom corner, beside the mini player. */
     fun setIconOnly(value: Boolean) {
         if (iconOnly == value) return
         iconOnly = value
@@ -103,7 +109,7 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
         row.gravity = if (vertical && iconOnly) Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL else Gravity.CENTER
         val pad = if (iconOnly) px(StripGeometry.PAD.toInt()) else px(8)
         row.setPadding(if (vertical) 0 else px(8), if (vertical) pad else 0, if (vertical) 0 else px(8), if (vertical) pad else 0)
-        for (i in 0 until row.childCount) row.getChildAt(i).layoutParams = tabParams()
+        orderTabs()
         surface.resetIndicator()
         row.post { if (isAttachedToWindow) moveIndicator(false) }
     }

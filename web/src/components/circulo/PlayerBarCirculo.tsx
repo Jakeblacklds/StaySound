@@ -23,6 +23,7 @@ import { useTrackWaveform } from '../../hooks/useTrackWaveform';
 import { isTauriDesktop } from '../../desktop/tauriMusicLibrary';
 import { DiscFx, StageLights } from '../../effects/PlayerEffectLayers';
 import { usePlayerEffect } from '../../effects/playerEffects';
+import { StayIcon } from '../../icons/StayIcon';
 
 interface PlayerBarCirculoProps {
   currentTrack: Track | null;
@@ -48,6 +49,8 @@ interface PlayerBarCirculoProps {
   onAddToPlaylist?: (playlistId: string, trackId: string) => void;
   /** The full player is covering the app, so the bar drops what it duplicates. */
   fullPlayerOpen: boolean;
+  /** Desktop, a file a phone can play: pass it to a phone on the Wi‑Fi. */
+  onSendNearby?: () => void;
 }
 
 /** Círculo's persistent 150px black player bar: obra (art + copy) / transporte (shuffle-prev-
@@ -81,6 +84,7 @@ export function PlayerBarCirculo({
   playlists,
   onAddToPlaylist,
   fullPlayerOpen,
+  onSendNearby,
 }: PlayerBarCirculoProps) {
   const { waveform, analysing } = useTrackWaveform(currentTrack);
   const discRef = useRef<HTMLSpanElement | null>(null);
@@ -197,6 +201,12 @@ export function PlayerBarCirculo({
           <SyncIcon size={22} />
           <span className="circ-pb-utility-label">Radio</span>
         </button>
+        {onSendNearby ? (
+          <button type="button" className="circ-pb-utility" onClick={onSendNearby} aria-label={`Pasar ${currentTrack.title} a un teléfono`} title="Pasar a un teléfono en tu Wi‑Fi">
+            <StayIcon name="phone" size={22} />
+            <span className="circ-pb-utility-label">Pasar</span>
+          </button>
+        ) : null}
         {/* A divider separates two things; in the immersive bar volume has moved
             left, so nothing may follow the last utility. */}
         {hasPlaylistAction || !fullPlayerOpen ? <span className="circ-pb-divider" /> : null}

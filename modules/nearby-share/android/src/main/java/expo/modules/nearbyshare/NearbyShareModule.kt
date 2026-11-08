@@ -11,7 +11,7 @@ import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
-/** Pass a song, with its cover and lyrics, to another StaySound nearby (Nearby Connections). */
+/** Pass a song, with its cover and lyrics, to another StaySound nearby (Nearby Connections) or on the same Wi‑Fi (LanShare). */
 class NearbyShareModule : Module() {
     private var controller: NearbyShareController? = null
 
@@ -25,7 +25,10 @@ class NearbyShareModule : Module() {
         Name("NearbyShare")
         Events("onReceived")
 
-        Function("isAvailable") {
+        // The Wi‑Fi path works on any phone; Nearby (phone to phone off-network) also needs Play services.
+        Function("isAvailable") { appContext.reactContext != null }
+
+        Function("hasNearbyRadio") {
             val context = appContext.reactContext ?: return@Function false
             GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(context) == ConnectionResult.SUCCESS
         }
@@ -46,19 +49,17 @@ class NearbyShareModule : Module() {
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("send") { bundle: Map<String, Any?>, promise: Promise ->
-            val audioUri = bundle["audioUri"] as? String
-            val manifest = bundle["manifest"] as? String
-            val title = (bundle["title"] as? String).orEmpty()
-            if (audioUri.isNullOrBlank() || manifest.isNullOrBlank() || title.isBlank()) return@AsyncFunction promise.resolve("error")
             val share = controller()
-            val accent = runCatching { Color.parseColor(bundle["accent"] as? String) }.getOrDefault(0xff8b7cf6.toInt())
-            share.send(SendBundle(
-                audioUri = audioUri,
-                audioExtension = share.audioExtension(audioUri, (bundle["audioExtension"] as? String)?.lowercase() ?: "mp3"),
-                artworkUri = (bundle["artworkUri"] as? String)?.ifBlank { null },
-                manifest = manifest, title = title, artist = (bundle["artist"] as? String).orEmpty(),
-                sender = (bundle["sender"] as? String)?.ifBlank { null } ?: android.os.Build.MODEL, accent = accent,
-            )) { promise.resolve(it) }
+            val parsed = parse(share, bundle) ?: return@AsyncFunction promise.resolve("error")
+            share.send(listOf(parsed)) { promise.resolve(it) }
+        }.runOnQueue(Queues.MAIN)
+
+        // Several songs to one person: picked once, accepted once, sent one after another.
+        AsyncFunction("sendMany") { bundles: List<Map<String, Any?>>, promise: Promise ->
+            val share = controller()
+            val parsed = bundles.mapNotNull { parse(share, it) }
+            if (parsed.isEmpty()) return@AsyncFunction promise.resolve("error")
+            share.send(parsed) { promise.resolve(it) }
         }.runOnQueue(Queues.MAIN)
 
         AsyncFunction("finishReceive") { transferId: String, ok: Boolean, message: String ->
@@ -72,5 +73,20 @@ class NearbyShareModule : Module() {
             controller = null
             Handler(Looper.getMainLooper()).post { ending.shutdown() }
         }
+    }
+
+    private fun parse(share: NearbyShareController, bundle: Map<String, Any?>): SendBundle? {
+        val audioUri = bundle["audioUri"] as? String
+        val manifest = bundle["manifest"] as? String
+        val title = (bundle["title"] as? String).orEmpty()
+        if (audioUri.isNullOrBlank() || manifest.isNullOrBlank() || title.isBlank()) return null
+        val accent = runCatching { Color.parseColor(bundle["accent"] as? String) }.getOrDefault(0xff8b7cf6.toInt())
+        return SendBundle(
+            audioUri = audioUri,
+            audioExtension = share.audioExtension(audioUri, (bundle["audioExtension"] as? String)?.lowercase() ?: "mp3"),
+            artworkUri = (bundle["artworkUri"] as? String)?.ifBlank { null },
+            manifest = manifest, title = title, artist = (bundle["artist"] as? String).orEmpty(),
+            sender = (bundle["sender"] as? String)?.ifBlank { null } ?: android.os.Build.MODEL, accent = accent,
+        )
     }
 }

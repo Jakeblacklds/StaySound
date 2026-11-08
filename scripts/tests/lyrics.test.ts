@@ -31,6 +31,7 @@ function mockNetwork(handler: (url: string) => unknown) {
     globalThis.fetch = async input => {
         const url = String(input); urls.push(url);
         const value = handler(url);
+        if (value instanceof Response) return value;
         return new Response(typeof value === 'string' ? value : JSON.stringify(value), { status: value === null ? 404 : 200 });
     };
     return urls;
@@ -114,6 +115,41 @@ test('Android retains uploaded LRCLIB words in the picker alongside original lrc
     assert.equal(options[1]?.sourceId, 'lrclib');
     assert.ok(options[1]?.payload.lyrics.some(word => !word.n));
     assert.ok(urls.some(url => url.includes('lrclib.net')));
+});
+
+const busy = () => new Response('{"statusCode":503}', { status: 503, headers: { 'Retry-After': '1' } });
+const lineOnly = { ...record, id: 2, hasWordSync: false, lyricsfile: null };
+
+test('a busy LRCLIB search is retried so an uploaded word lyric is still found', async () => {
+    let attempts = 0;
+    const urls = mockNetwork(url => url.includes('/get?') ? busy() : ++attempts < 3 ? busy() : [lineOnly, record]);
+    const result = await fetchLyricsFromLrclib({ title: 'Song', artist: 'Artist', album: 'Album', durationMs: 120_000 });
+    assert.ok(result?.lines.some(line => line.isWordSynced));
+    assert.equal(urls.filter(url => url.includes('/get?')).length, 1);
+    assert.equal(attempts, 3);
+});
+
+test('an LRCLIB outage is neither cached as empty nor settled on the line fallback', async () => {
+    let down = true;
+    mockNetwork(url => !url.includes('lrclib.net') ? { hits: [] } : down ? (url.includes('/get?') ? lineOnly : busy()) : [lineOnly, record]);
+    const lookup = () => LyricsRepository.getAppleWordLyricsOptions('Song', 'Artist', 'Album', 120, 'track', undefined, ['lrclib']);
+    assert.deepEqual(await lookup(), []);
+    assert.equal((await LyricsRepository.getLrcLibLyrics('Song', 'Artist', 120, 'track', 'Album'))?.lyrics[0].n, true);
+    assert.equal(await LyricsRepository.getCachedLrcLibLyrics('Song', 'Artist', 'track'), null);
+    down = false;
+    const options = await lookup();
+    assert.equal(options[0]?.sourceId, 'lrclib');
+    assert.equal(options[0]?.wordLevel, true);
+});
+
+test('a line lyric cached before an upload gives way to its word timing', async () => {
+    mockNetwork(() => [lineOnly]);
+    await LyricsRepository.getLrcLibLyrics('Song', 'Artist', 120, 'track');
+    assert.ok((await LyricsRepository.getCachedLrcLibLyrics('Song', 'Artist', 'track'))?.lyrics[0].n);
+    mockNetwork(() => [lineOnly, record]);
+    const options = await LyricsRepository.getAppleWordLyricsOptions('Song', 'Artist', undefined, 120, 'track', undefined, ['lrclib']);
+    assert.equal(options[0]?.wordLevel, true);
+    assert.ok((await LyricsRepository.getCachedLrcLibLyrics('Song', 'Artist', 'track'))?.lyrics.some(word => !word.n));
 });
 
 test('Android line fallback remains available and plain text is not falsely timed', async () => {

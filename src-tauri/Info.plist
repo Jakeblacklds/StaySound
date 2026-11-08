@@ -4,5 +4,11 @@
 <dict>
   <key>NSDocumentsFolderUsageDescription</key>
   <string>StaySound accede únicamente a la carpeta de música que seleccionas para reproducir e importar tus canciones.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>StaySound busca tus teléfonos en la misma red Wi‑Fi para pasarles canciones y recibir las suyas.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_staysound._tcp</string>
+  </array>
 </dict>
 </plist>

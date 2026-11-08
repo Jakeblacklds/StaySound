@@ -52,6 +52,25 @@ internal object FullPlayerMotion {
     private const val WORDS_MARGIN = 28f
     fun dismiss(distance: Float, velocity: Float) = distance > 180f || velocity > 1200f
     fun expand(distance: Float, velocity: Float) = distance < -120f || velocity < -800f
-    /** Unfolded: a rightward drag (dp, dp/s) that sends the expanded player back into the strip. */
-    fun dismissToStrip(distance: Float, velocity: Float) = distance > 140f || velocity > 1000f
+}
+
+/**
+ * The mini player's first entrance of a session, keyed to one linear progress t (0..1, ~1s) that the host drives.
+ * A disc holding the cover rises out of the bottom edge, then opens sideways into the bar while the cover slides
+ * to its slot and the title and controls settle in. Mirrored by miniIntro* in src/components/player/playerLayout.ts.
+ */
+internal object MiniIntro {
+    private fun outCubic(x: Float) = 1f - (1f - x) * (1f - x) * (1f - x)
+    private fun outQuint(x: Float) = 1f - Math.pow((1f - x).toDouble(), 5.0).toFloat()
+    private fun inOutCubic(x: Float) = if (x < .5f) 4f * x * x * x else 1f - Math.pow((-2f * x + 2f).toDouble(), 3.0).toFloat() / 2f
+    /** The disc's climb into place. */
+    fun rise(t: Float) = outCubic(FullPlayerMotion.range(t, 0f, .42f))
+    /** The disc opening into the bar (the host widens the frame on this). */
+    fun widen(t: Float) = outQuint(FullPlayerMotion.range(t, .34f, 1f))
+    /** The cover leaving the disc's centre for its slot on the left. */
+    fun cover(t: Float) = inOutCubic(FullPlayerMotion.range(t, .34f, .72f))
+    /** 1 while the frame is a full circle, easing to the bar's own corner radius. */
+    fun round(t: Float) = 1f - FullPlayerMotion.range(t, .34f, .8f)
+    /** Title and controls, once the cover has nearly reached its slot. */
+    fun content(t: Float) = outCubic(FullPlayerMotion.range(t, .64f, 1f))
 }

@@ -16,3 +16,7 @@ android {
         abortOnError false
     }
 }
+
+dependencies {
+    implementation 'app.staysound.core:model:1.0.0'
+}

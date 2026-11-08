@@ -6,6 +6,7 @@ import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
 import android.widget.*
+import androidx.core.graphics.ColorUtils
 import expo.modules.kotlin.AppContext
 import expo.modules.karaokeview.KaraokeView
 import expo.modules.karaokeview.KaraokeSpectrumView
@@ -36,8 +37,9 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         bar.onScrub = { scrub(it) }; bar.onScrubEnd = { endScrub(it) }
     }
     private val fallback = context.playerText(18f, 600).apply { gravity = Gravity.CENTER }
-    private val toolbar = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.END }
-    private val toolbarItems = mutableListOf<View>()
+    private val tools = LyricsToolsPanel(context, send) { openChoices() }
+    /** While the tools are open, a tap anywhere else folds them away instead of seeking the words. */
+    private val toolsDismiss = View(context).apply { setOnClickListener { send("lyricsControls", emptyMap()) }; isClickable = false; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
     private val toggle = PlayerControl(context, "water", 22f, "Controles de letras") { send("lyricsControls", emptyMap()) }
     private val caption = context.playerText(10f, 500).apply { gravity = Gravity.CENTER; alpha = 0.72f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
     private val loading = PlayerLyricsSkeleton(context).apply { visibility = GONE }
@@ -50,7 +52,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     private var bottomInset = 0f
     private var offset = 0L
     private var lastLyrics = ""
-    private var lastToolbar = ""
+    private var lastFadedTrack: String? = null
     private var lastFont = ""
     private var lastMotion = ""
     private val choiceSheet = LyricsChoiceSheet(context) { send("lyricsChoice", mapOf("id" to it)) }
@@ -61,7 +63,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     private val trackFade = ChromeMotion(1f) { lyricStage.alpha = it; lyricStage.translationY = dp(24f) * (1f - it); lyricStage.scaleX = 0.96f + it * 0.04f; lyricStage.scaleY = lyricStage.scaleX }
     init {
         clipChildren=false;clipToPadding=false
-        listOf(backdrop, spectrum, scrim, lyricStage, topFade, bottomFade, art, grabber, more, metadata, fallback, loading, toolbar, caption, progress, transport).forEach { addView(it) }
+        listOf(backdrop, spectrum, scrim, lyricStage, topFade, bottomFade, art, grabber, more, metadata, fallback, loading, caption, progress, transport, toolsDismiss, tools, toggle).forEach { addView(it) }
         lyricStage.addView(karaoke, LayoutParams(-1, -1))
         // The title keeps the whole row; the quality badge sits under the artist.
         metadata.addView(title, LinearLayout.LayoutParams(-1, px(29)))
@@ -100,7 +102,8 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         transport.colors(accent, text, c("onPrimary")); progress.accent = accent; progress.ink = secondary; progress.invalidate()
         fallback.setTextColor(text); caption.setTextColor(secondary); toggle.colors(accent)
         loading.colors(text, c("lyricsHighlight", "accent"), model.optBoolean("dark", true))
-        lastToolbar = ""; rebuildToolbar()
+        tools.colors(text, secondary, accent, surface, c("lyricsBorder", "text"))
+        updateToolbar()
     }
     fun setModel(value: JSONObject) {
         model = value; state = value.optJSONObject("lyricsState") ?: JSONObject()
@@ -114,7 +117,8 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         if (lastFont != font) { lastFont = font; karaoke.setLyricsFont(font) }
         // Lyrics timed per line have no word timing, so they light up whole instead of sweeping.
         karaoke.setIsLineByLine(state.optBoolean("lineSynced"))
-        // The source's own translation when it has one; the rest is machine-translated in Kotlin.
+        // The source's own translation when it has one, then Genius's, then a machine's.
+        karaoke.setTranslationSong(track.optString("title"), track.optString("artist"))
         karaoke.setTranslationTarget(if (state.optBoolean("translate")) state.optString("translateTo", "es") else null)
         if (lastMotion != motion) { lastMotion = motion; karaoke.setMotionProfile(motion) }
         // One layer speaks at a time: a showy lyric animation turns the backdrop down.
@@ -122,7 +126,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         spectrum.setRenderDelayMs(value.optInt("spectrumDelay")); spectrum.setSpectrumTheme(value.optString("spectrumTheme", "aurora"))
         val expanded = state.optBoolean("controlsExpanded")
         if (expanded != controlsExpanded) { controlsExpanded = expanded; toolbarMotion.spring(if (expanded) 1f else 0f, 18f, 220f, 0.6f) }
-        rebuildToolbar(); updateState()
+        tools.bind(state); updateCaption(); updateToolbar(); updateState()
     }
     fun setPlaying(value: JSONObject, playing: Boolean) { this.playing = playing; transport.state(value, playing); updateState() }
     fun setActive(value: Boolean) { if(active==value) return; active = value; karaoke.setRenderingActive(value); keepScreenOn = value; updateState(); if (!value) choiceSheet.dismiss() }
@@ -138,7 +142,8 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         fallback.text = if (state.optBoolean("resolved") && !state.optBoolean("hasLyrics")) "No se encontraron letras" else ""
         fallback.visibility = if (fallback.text.isEmpty()) GONE else VISIBLE
         lyricStage.visibility = if (loadingNow || !state.optBoolean("hasLyrics")) INVISIBLE else VISIBLE
-        toolbar.visibility = if (state.optBoolean("hasLyrics")) VISIBLE else GONE
+        toggle.visibility = if (state.optBoolean("hasLyrics")) VISIBLE else GONE
+        if (!state.optBoolean("hasLyrics")) tools.visibility = GONE
     }
     fun resetPosition() { progress.reset(); art.image.rotation = 0f }
     fun advanceRotation(milliseconds: Float) { art.image.rotation = (art.image.rotation + milliseconds * 360f / 42000f) % 360f }
@@ -155,54 +160,9 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         lastLyrics = raw
         val lines = data.optJSONArray("lines") ?: JSONArray()
         karaoke.setLyrics((0 until lines.length()).map { jsonMap(lines.getJSONObject(it)) })
-        trackFade.snap(0f); trackFade.timing(1f, 480, true)
-    }
-    private fun label(value: String, action: String, extra: Map<String, Any> = emptyMap()): TextView = context.playerText(11f, 700).apply {
-        text = value; gravity = Gravity.CENTER; setTextColor(c("lyricsSecondary")); minimumHeight = px(40)
-        setPadding(px(10), 0, px(10), 0); isFocusable = true; setOnClickListener { send(action, extra) }
-    }
-    private fun iconLabel(icon: String, text: String, action: String, onClick: (() -> Unit)? = null): View = LinearLayout(context).apply {
-        gravity=Gravity.CENTER_VERTICAL;isFocusable=true;setPadding(px(10),0,px(6),0)
-        val run = onClick ?: { send(action,emptyMap()) }
-        addView(PlayerIcon(context,icon,18f).apply { ink=c("lyricsSecondary") },LinearLayout.LayoutParams(px(22),px(40)))
-        addView(label(text,action).apply { setOnClickListener { run() } });setOnClickListener { run() }
-    }
-    private fun rebuildToolbar() {
-        val choices = state.optJSONArray("choices")?.length() ?: 0
-        val translating = state.optBoolean("translate")
-        val key = listOf(state.optLong("offset"), state.optString("font"), state.optString("motionId"), state.optString("choiceId"), choices, state.optString("choiceLabel"), translating).joinToString("|")
-        if (key == lastToolbar) { updateToolbar(); return }; lastToolbar = key
-        toolbar.removeAllViews(); toolbarItems.clear()
-        fun item(child: View) {
-            val container = FrameLayout(context).apply {
-                setPadding(px(6), px(6), px(6), px(6)); background = roundSurface(c("lyricsRail", "background"), dp(26f)).apply { setStroke(px(1), c("lyricsBorder", "text")) }
-                addView(child, LayoutParams(-2, -2))
-            }
-            toolbar.addView(container, LinearLayout.LayoutParams(-2, -2).apply { bottomMargin = px(8) }); toolbarItems.add(container)
-        }
-        val timing = LinearLayout(context)
-        timing.addView(label("−50", "lyricsOffset", mapOf("step" to -50)))
-        timing.addView(label("${if (offset > 0) "+" else ""}${offset}ms", "lyricsReset"))
-        timing.addView(label("+50", "lyricsOffset", mapOf("step" to 50))); item(timing)
-        // Every lyric found stays here, so the automatic pick can always be overridden.
-        if (choices > 0) item(iconLabel("layers-outline", "Letras", "lyricsChoices") { openChoices() })
-        item(iconLabel("format-font",state.optString("fontLabel", "Clásica"), "lyricsFont"))
-        item(label("Traducción", "lyricsTranslate").apply {
-            setTextColor(if (translating) c("lyricsAccent", "accent") else c("lyricsSecondary"))
-            contentDescription = if (translating) "Ocultar traducción" else "Mostrar traducción"
-        })
-        val motions = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        listOf("stardust" to "star-four-points", "aurora" to "aurora", "neon" to "cricket", "ember" to "candle", "silk" to "water").forEach { (id, icon) ->
-            val button = PlayerControl(context, icon, 18f, "Estilo de animación $id") { send("lyricsMotion", mapOf("id" to id)) }
-            val selected = state.optString("motionId") == id
-            button.colors(if (selected) c("lyricsAccent", "accent") else c("lyricsInactive"))
-            if (selected) button.background = roundSurface(alphaColor(c("lyricsAccent", "accent"), 0.2f), dp(22f))
-            motions.addView(button, LinearLayout.LayoutParams(px(42), px(42)).apply { bottomMargin = px(4) })
-        }; item(motions)
-        toolbar.addView(toggle, LinearLayout.LayoutParams(px(52), px(52)))
-        toggle.background = roundSurface(c("lyricsRail", "background"), dp(26f)).apply { setStroke(px(1), c("lyricsBorder", "text")) }
-        updateCaption()
-        updateToolbar(); requestLayout()
+        // A new song rises in; another lyric for the same song crossfades inside the karaoke view.
+        val trackId = model.optJSONObject("track")?.optString("id")
+        if (trackId != lastFadedTrack) { lastFadedTrack = trackId; trackFade.snap(0f); trackFade.timing(1f, 480, true) }
     }
     /** The lyric source, plus what the translation toggle is doing so a tap never looks ignored. */
     private fun updateCaption() {
@@ -214,21 +174,37 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
                 ?.let { "Traducción al ${java.util.Locale(it).getDisplayLanguage(java.util.Locale("es"))}" } ?: "Traducción de la fuente"
             else -> ""
         }
-        caption.text = listOf(state.optString("choiceLabel"), translation).filter { it.isNotEmpty() }.joinToString(" · ")
+        val next = listOf(state.optString("choiceLabel"), translation).filter { it.isNotEmpty() }.joinToString(" · ")
+        if (caption.text.toString() == next) return
+        if (caption.text.isEmpty() || !isAttachedToWindow) { caption.text = next; return }
+        // The status changes under the reader's eyes, so it dips and returns rather than flickering.
+        caption.animate().cancel()
+        caption.animate().alpha(0f).translationY(-dp(3f)).setDuration(140).withEndAction {
+            caption.text = next; caption.translationY = dp(3f)
+            caption.animate().alpha(0.72f).translationY(0f).setDuration(260).setInterpolator(FullPlayerMotion.decelerated).start()
+        }.start()
     }
     private fun updateToolbar() {
-        for ((index, view) in toolbarItems.withIndex()) {
-            val p = FullPlayerMotion.range(toolbarMotion.value, index * 0.08f, index * 0.08f + 0.6f)
-            view.alpha = p; view.translationX = dp(20f) * (1 - p); view.scaleX = 0.85f + p * 0.15f; view.scaleY = view.scaleX
-            view.visibility = if (p <= 0 && !controlsExpanded) INVISIBLE else VISIBLE
-            fun enabled(child: View) {
-                child.isEnabled = controlsExpanded
-                if (child is android.view.ViewGroup) for (i in 0 until child.childCount) enabled(child.getChildAt(i))
-            }
-            enabled(view)
-            view.importantForAccessibility = if (controlsExpanded) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        val v = toolbarMotion.value
+        tools.reveal(v)
+        val showing = state.optBoolean("hasLyrics") && (controlsExpanded || v > 0.01f)
+        tools.visibility = if (showing) VISIBLE else GONE
+        tools.importantForAccessibility = if (controlsExpanded) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        fun enabled(child: View) {
+            child.isEnabled = controlsExpanded
+            if (child is android.view.ViewGroup) for (i in 0 until child.childCount) enabled(child.getChildAt(i))
         }
-        toggle.icon.name = if (controlsExpanded) "close" else state.optString("motionIcon", "water")
+        enabled(tools)
+        toolsDismiss.isClickable = controlsExpanded
+        toolsDismiss.visibility = if (controlsExpanded) VISIBLE else GONE
+        // The style icon turns into the close mark as the card opens, and back.
+        val p = v.coerceIn(0f, 1f)
+        toggle.icon.name = if (p > 0.5f) "close" else state.optString("motionIcon", "water")
+        toggle.icon.rotation = 90f * p
+        val rail = c("lyricsRail", "background"); val accent = c("lyricsAccent", "accent")
+        toggle.background = roundSurface(ColorUtils.blendARGB(rail, ColorUtils.compositeColors(alphaColor(accent, 0.22f), rail), p), dp(26f))
+            .apply { setStroke(px(1), ColorUtils.blendARGB(c("lyricsBorder", "text"), alphaColor(accent, 0.6f), p)) }
+        toggle.contentDescription = if (controlsExpanded) "Cerrar ajustes de letra" else "Ajustes de letra"
     }
     private fun frame(view: View, x: Float, y: Float, w: Float, h: Float) {
         val wi = dp(w.coerceAtLeast(0f)).toInt(); val hi = dp(h.coerceAtLeast(0f)).toInt()
@@ -252,13 +228,22 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         frame(lyricStage, 0f, stageTop, w, stageHeight)
         frame(transport, EDGE, h - bottom - 82, w - 56, 82f)
         frame(progress, EDGE, h - bottom - 88 - 46, w - 56, 46f)
-        toolbar.measure(MeasureSpec.makeMeasureSpec(dp(240f).toInt(), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(h - top - 180).toInt().coerceAtLeast(0), MeasureSpec.AT_MOST))
-        val tw = toolbar.measuredWidth / resources.displayMetrics.density; val th = toolbar.measuredHeight / resources.displayMetrics.density
-        frame(toolbar, w - 14 - tw, h - bottom - 136 - th, tw, th)
+        layoutTools(w, h, w - 14 - TOGGLE, h - bottom - 140 - TOGGLE, top + 84)
         // The lyric source rides between the two time labels, out of the words' way.
         frame(caption, EDGE + 44, h - bottom - 134 + 31, w - 56 - 88, 16f)
         loading.setContentInsets(24f, maxOf(20f, bottom - 4f))
         frame(loading, 0f, stageTop, w, stageHeight)
+    }
+    /** The round button sits at ([x], [y]); the card opens above it, right-aligned, never past [ceiling]. */
+    private fun layoutTools(w: Float, h: Float, x: Float, y: Float, ceiling: Float) {
+        frame(toolsDismiss, 0f, 0f, w, h)
+        frame(toggle, x, y, TOGGLE, TOGGLE)
+        val pw = minOf(w - 28f, 344f)
+        tools.measure(MeasureSpec.makeMeasureSpec(dp(pw).toInt(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val ph = tools.measuredHeight / resources.displayMetrics.density
+        val right = x + TOGGLE
+        frame(tools, right - pw, maxOf(ceiling, y - 10f - ph), pw, ph)
+        tools.reveal(toolbarMotion.value)
     }
     /** Docked in the unfolded player's right half: the words, their tools and their states, nothing else. */
     private fun layoutDocked(w: Float, h: Float) {
@@ -266,9 +251,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         frame(fallback, 0f, 0f, w, h)
         frame(lyricStage, 0f, 0f, w, h - bottom)
         frame(caption, EDGE, h - 22f, w - 2 * EDGE, 16f)
-        toolbar.measure(MeasureSpec.makeMeasureSpec(dp(240f).toInt(), MeasureSpec.AT_MOST), MeasureSpec.makeMeasureSpec(dp(h - 40).toInt().coerceAtLeast(0), MeasureSpec.AT_MOST))
-        val tw = toolbar.measuredWidth / resources.displayMetrics.density; val th = toolbar.measuredHeight / resources.displayMetrics.density
-        frame(toolbar, w - 6 - tw, h - bottom - th, tw, th)
+        layoutTools(w, h, w - 6 - TOGGLE, h - bottom - TOGGLE, 12f)
         loading.setContentInsets(EDGE, 20f)
         frame(loading, 0f, 0f, w, h - bottom)
     }
@@ -297,6 +280,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
 }
 
 private const val ART_SIZE = 96f
+private const val TOGGLE = 52f
 private const val EDGE = 28f
 private val LOUD_MOTIONS = setOf("cosmic", "pulse", "fire")
 

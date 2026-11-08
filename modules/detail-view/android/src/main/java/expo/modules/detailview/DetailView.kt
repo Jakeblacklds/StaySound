@@ -306,7 +306,20 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
                         LayoutParams(-2, -2).apply { leftMargin = style.dp(7) })
                     setOnClickListener { emit("play", first.id) }
                 }
-                info.addView(play, LayoutParams(-2, -2).apply { topMargin = style.dp(14) })
+                val pass = LinearLayout(ui).apply {
+                    gravity = Gravity.CENTER; minimumHeight = style.dp(48)
+                    setPadding(style.dp(12), 0, style.dp(12), 0)
+                    background = style.shape(ColorUtils.setAlphaComponent(style.primary, 34), 15); foreground = style.ripple(15)
+                    isFocusable = true; contentDescription = style.label("pass")
+                    addView(DetailGlyph(style, "phone").apply { tint = style.primary }, LayoutParams(style.dp(18), style.dp(18)))
+                    addView(style.text(12f, 900).apply { text = style.label("pass"); setTextColor(style.primary) },
+                        LayoutParams(-2, -2).apply { leftMargin = style.dp(7) })
+                    setOnClickListener { emit("nearbySend", first.id) }
+                }
+                info.addView(LinearLayout(ui).apply {
+                    addView(play, LayoutParams(-2, -2))
+                    addView(pass, LayoutParams(-2, -2).apply { leftMargin = style.dp(8) })
+                }, LayoutParams(-2, -2).apply { topMargin = style.dp(14) })
             }
         }
     }

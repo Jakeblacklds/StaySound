@@ -112,26 +112,23 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
         val edge = dpf(StripGeometry.EDGE)
         bar.setVertical(strip); bar.setIconOnly(strip)
         val side = maxOf(dp(20), dpf(rightInset) + dp(8))
-        bar.layoutParams = if (strip) FrameLayout.LayoutParams(dpf(StripGeometry.WIDTH), -1, android.view.Gravity.END).apply {
-            topMargin = topInset + edge; bottomMargin = bottomInset + edge; rightMargin = dpf(rightInset) + edge
+        bar.layoutParams = if (strip) FrameLayout.LayoutParams(dpf(StripGeometry.WIDTH), dpf(StripGeometry.HEIGHT),
+            android.view.Gravity.END or android.view.Gravity.BOTTOM).apply {
+            bottomMargin = bottomInset + edge; rightMargin = dpf(rightInset) + edge
         } else FrameLayout.LayoutParams(-1, dp(62), android.view.Gravity.BOTTOM).apply {
             leftMargin = maxOf(dp(20), dpf(leftInset) + dp(8)); rightMargin = side; bottomMargin = bottomInset + dp(4)
         }
         bar.animate().cancel(); bar.translationX = 0f; bar.alpha = 1f
-        // Settings stays in the page's own top-right corner, beside the strip when there is one.
-        (settings.layoutParams as FrameLayout.LayoutParams).apply {
-            topMargin = topInset + dp(8); rightMargin = if (strip) stripReserve() + dp(4) else side
-        }
+        // Settings stays in the page's own top-right corner; the strip only holds the bottom one.
+        (settings.layoutParams as FrameLayout.LayoutParams).apply { topMargin = topInset + dp(8); rightMargin = side }
         stage.requestLayout(); updateVisibility()
     }
-    /** Tab pages give the strip its width; pushed pages, and every page on a phone, keep the full screen. */
-    private fun stripReserve() = dpf(StripGeometry.reserve(rightInset))
     /** The strip pours into the opening player and slides back out of the edge when it closes. */
     private fun showStrip(value: Boolean, intoPlayer: Boolean) {
         if (barShown == value) return
         barShown = value
         bar.animate().cancel()
-        val away = (stripReserve() + dp(8)).toFloat()
+        val away = (dpf(StripGeometry.exit(rightInset)) + dp(8)).toFloat()
         // The bottom dock keeps its existing behaviour: it simply leaves under the sliding player.
         if (!strip || !motionEnabled || !isAttachedToWindow || (!value && !intoPlayer)) {
             bar.alpha = 1f; bar.translationX = 0f; bar.visibility = if (value) VISIBLE else GONE; return
@@ -187,8 +184,6 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
             slot.elevation = transitions.elevation(slot.entryKey, active)
             // Opaque pages: a back-gesture preview sits behind the active screen, not through it.
             slot.setBackgroundColor(pageColor)
-            val right = if (strip && depth(slot.entryKey) == 0) stripReserve() else 0
-            (slot.layoutParams as? FrameLayout.LayoutParams)?.takeIf { it.rightMargin != right }?.let { it.rightMargin = right; slot.layoutParams = it }
             slot.importantForAccessibility = if (active) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
         showStrip(ready && current?.showBar == true && !playerExpanded,

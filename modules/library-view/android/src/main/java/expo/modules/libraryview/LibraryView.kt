@@ -90,6 +90,18 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
     private val emptyDescription = text(15f)
     private val scanButton = MaterialButton(ui)
     private val submitWork = Runnable { filter() }
+    // Picking songs to pass on: a long press starts it, taps add or remove, the bar takes the toolbar's place.
+    private val selected = LinkedHashSet<String>()
+    private val selecting get() = selected.isNotEmpty()
+    private val selectionBar = LinearLayout(ui)
+    private val selectionClose = ImageButton(ui)
+    private val selectionCount = text(17f, true)
+    private val selectionAll = TextView(ui)
+    private val selectionPass = MaterialButton(ui)
+    /** Back stops choosing before it leaves the page. */
+    private val selectionBack = object : androidx.activity.OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = clearSelection()
+    }
 
     init {
         orientation = VERTICAL
@@ -125,6 +137,28 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
         searchToggle.setOnClickListener { toggleSearch() }
         toolbar.addView(searchToggle, LayoutParams(dp(48), dp(48)).apply { marginStart = dp(8) })
         addView(toolbar, LayoutParams(-1, -2))
+        selectionBar.apply {
+            visibility = GONE
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, dp(16), dp(16))
+            selectionClose.setPadding(dp(13), dp(13), dp(13), dp(13))
+            selectionClose.setOnClickListener { clearSelection() }
+            addView(selectionClose, LayoutParams(dp(48), dp(48)))
+            addView(selectionCount, LayoutParams(0, -2, 1f).apply { marginStart = dp(4) })
+            selectionAll.apply {
+                textSize = 14f; typeface = font(600); gravity = Gravity.CENTER
+                minHeight = dp(48); setPadding(dp(14), 0, dp(14), 0)
+                setOnClickListener { selectAllSongs() }
+            }
+            addView(selectionAll, LayoutParams(-2, -2))
+            selectionPass.apply {
+                isAllCaps = false; minimumHeight = dp(48); cornerRadius = dp(16)
+                iconPadding = dp(8); iconSize = dp(18)
+                setOnClickListener { passSelection() }
+            }
+            addView(selectionPass, LayoutParams(-2, -2).apply { marginStart = dp(4) })
+        }
+        addView(selectionBar, LayoutParams(-1, -2))
         list.layoutManager = layout
         list.adapter = rows
         list.itemAnimator = null // No change animation competes with a fling or playback highlight.
@@ -247,9 +281,11 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
         super.onAttachedToWindow()
         worker = Executors.newSingleThreadExecutor()
         runCatching { LibraryPlaybackController.instance?.connect() }
+        (appContext.currentActivity as? androidx.activity.ComponentActivity)?.let { it.onBackPressedDispatcher.addCallback(it, selectionBack) }
         scheduleFilter()
     }
     override fun onDetachedFromWindow() {
+        selectionBack.remove()
         generation++
         list.animate().cancel(); list.alpha = 1f; list.translationY = 0f
         search.animate().cancel(); search.alpha = 1f; search.translationX = 0f
@@ -326,6 +362,7 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
 
     private fun selectTab(value: String) {
         if (tab == value) return
+        clearSelection()
         tab = value
         sectionTransition = true; filtering = true
         list.animate().cancel(); list.alpha = 1f; list.translationY = 0f
@@ -372,7 +409,60 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
     private fun hideKeyboard() {
         (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(windowToken, 0)
     }
+    private fun toggleSelection(entry: LibraryEntry) {
+        if (entry.kind != "songs") return
+        if (!selected.remove(entry.id)) selected += entry.id
+        if (selected.size <= 1) list.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        updateChrome()
+        // Starting or ending a selection repaints every row (the options buttons step aside); otherwise only this one.
+        if (selected.size <= 1) rows.notifyItemRangeChanged(0, rows.itemCount, "selection")
+        else rows.currentList.forEachIndexed { index, item -> if (item.id == entry.id && item.kind == "songs") rows.notifyItemChanged(index, "selection") }
+    }
+    /** Leaving the page (another tab, the player) ends the choosing. */
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        if (!isVisible) clearSelection()
+    }
+    /** Every song showing now, so a search narrows what "Todas" means. */
+    private fun selectAllSongs() {
+        val showing = rows.currentList.filter { it.kind == "songs" }.map { it.id }
+        if (showing.all { it in selected }) selected.removeAll(showing.toSet()) else selected += showing
+        updateChrome()
+        rows.notifyItemRangeChanged(0, rows.itemCount, "selection")
+    }
+    private fun clearSelection() {
+        if (!selecting) return
+        selected.clear()
+        updateChrome()
+        rows.notifyItemRangeChanged(0, rows.itemCount, "selection")
+    }
+    private fun passSelection() {
+        if (!selecting) return
+        emit("nearbySend", value = selected.joinToString(","))
+        clearSelection()
+    }
+    private fun paintSelection() {
+        selectionCount.text = label(if (selected.size == 1) "selectedOne" else "selectedMany").replace("{n}", selected.size.toString())
+        val showing = rows.currentList.filter { it.kind == "songs" }
+        selectionAll.text = label(if (showing.isNotEmpty() && showing.all { it.id in selected }) "selectNone" else "selectAll")
+    }
     private fun updateChrome() {
+        selectionBack.isEnabled = selecting
+        toolbar.visibility = if (selecting) GONE else VISIBLE
+        selectionBar.visibility = if (selecting) VISIBLE else GONE
+        selectionClose.setImageDrawable(ui.stayIcon("close"))
+        selectionClose.imageTintList = ColorStateList.valueOf(color("onSurface"))
+        selectionClose.background = ripple(Color.TRANSPARENT, 24)
+        selectionClose.contentDescription = label("cancelSelection")
+        selectionCount.setTextColor(color("onSurface", Color.WHITE))
+        selectionAll.setTextColor(color("primary"))
+        selectionAll.background = ripple(Color.TRANSPARENT, 16)
+        selectionPass.text = label("pass")
+        selectionPass.icon = ui.stayIcon("phone")
+        selectionPass.iconTint = ColorStateList.valueOf(color("onPrimary"))
+        selectionPass.backgroundTintList = ColorStateList.valueOf(color("primary"))
+        selectionPass.setTextColor(color("onPrimary"))
+        if (selecting) paintSelection()
         title.text = label("title")
         title.setTextColor(color("onBackground", Color.WHITE))
         tabs.update(labels, tab, color("primary"), color("onSurfaceVariant"))
@@ -487,6 +577,7 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
         val subtitle = text(if (artist) 12f else 13f)
         val detail = text(12f)
         val more = ImageButton(ui)
+        val check = ImageView(ui)
         var bound: LibraryEntry? = null
         init {
             root.orientation = if (song) HORIZONTAL else VERTICAL
@@ -525,10 +616,16 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
                 more.setPadding(dp(14), dp(14), dp(14), dp(14))
                 root.addView(more, LayoutParams(dp(48), dp(48)))
                 more.setOnClickListener { bound?.let(::showActions) }
-                root.setOnLongClickListener { bound?.let(::showActions); true }
+                // A long press starts picking songs to pass on; the options stay on the row's button.
+                root.setOnLongClickListener { bound?.let(::toggleSelection); true }
+                check.setImageDrawable(ui.stayIcon("check"))
+                check.setPadding(dp(14), dp(14), dp(14), dp(14))
+                check.visibility = GONE
+                media.addView(check, FrameLayout.LayoutParams(-1, -1))
             }
             root.setOnClickListener { bound?.let { entry ->
-                if (entry.kind != "songs") emit(entry.kind, entry.id)
+                if (selecting && entry.kind == "songs") toggleSelection(entry)
+                else if (entry.kind != "songs") emit(entry.kind, entry.id)
                 else {
                     val source = catalog.songs
                     val options = playbackOptions
@@ -542,10 +639,19 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
             } }
         }
         fun paint(entry: LibraryEntry) {
-            val playing = song && currentTrack == entry.id
-            val titleInk = if (playing) songPalette.activeTitle else songPalette.title
-            val secondaryInk = if (playing) songPalette.activeSecondary else songPalette.secondary
-            root.background = ripple(if (playing) songPalette.fill else Color.TRANSPARENT, 16)
+            val picked = song && entry.id in selected
+            // While picking, the chosen rows take the highlight; playback steps back.
+            val playing = song && currentTrack == entry.id && !selecting
+            val lit = playing || picked
+            val titleInk = if (lit) songPalette.activeTitle else songPalette.title
+            val secondaryInk = if (lit) songPalette.activeSecondary else songPalette.secondary
+            root.background = ripple(if (lit) songPalette.fill else Color.TRANSPARENT, 16)
+            if (song) {
+                more.visibility = if (selecting) INVISIBLE else VISIBLE
+                check.visibility = if (picked) VISIBLE else GONE
+                check.background = shape(ColorUtils.setAlphaComponent(color("primary"), 225), 12)
+                check.imageTintList = ColorStateList.valueOf(color("onPrimary"))
+            }
             name.setTextColor(if (song) titleInk else songPalette.title)
             subtitle.setTextColor(if (song) secondaryInk else songPalette.secondary)
             subtitle.alpha = 1f
@@ -561,11 +667,12 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
                 subtitle.text = "${entry.count} ${label(if (entry.count == 1) "album" else "albums").lowercase()}"
             }
             root.isActivated = playing
-            root.isSelected = playing
+            root.isSelected = lit
             root.contentDescription = listOfNotNull(
                 entry.title, subtitle.text.toString(),
                 if (entry.favorite) label("favorite") else null,
                 if (playing) label("nowPlaying") else null,
+                if (picked) label("picked") else null,
             ).joinToString(", ")
         }
         fun bind(entry: LibraryEntry) {

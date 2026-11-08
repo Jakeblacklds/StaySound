@@ -35,7 +35,15 @@ Los escaneos persisten `tracks: []` con `scanInProgress: true` (`libraryStore.pa
 
 Diferencia deliberada: `decodeURIComponent` de JS lanza con escapes inválidos y aborta el escaneo entero; Kotlin usa el valor sin decodificar.
 Limitación heredada de JS: tras un escaneo el URI guardado pasa a ser el de MediaStore, así que en el siguiente escaneo solo se reconoce el archivo si su nombre coincide con `Artista - Álbum - Título` de los metadatos guardados.
-Falta: el recolector (`library-indexer`, sidecars y arte de Tidal en `nativeLibraryIndexer.ts`), que depende de la capa Tidal.
+## Escaneo: recolección en Kotlin
+
+`ScanCollector` (módulo `model`) es el port de `src/services/scanCollect.ts`: filtra contenedores y basura y convierte una fila de MediaStore, más su sidecar `.json` y la carpeta vecina, en una pista. `scripts/generate-goldens.mjs scan-collect` ejecuta el TypeScript real sobre 40 casos y `ScanCollectorTest` exige el mismo resultado (se comprobó por mutación).
+
+`ScanFolders` (`modules/library-indexer`) hace la lectura: SAF si hay permiso persistido, y si no, la ruta de archivo. Con `STAYSOUND_NATIVE_DATA=1`, `scanMusicNative` llama a `collectTracks`; si falla, recolecta en JS, porque recolectar solo lee. Sin el flag no cambia nada.
+
+Diferencias deliberadas: los sidecars se recuerdan por carpeta (JS los cacheaba por nombre y tamaño del listado, y dos carpetas podían cruzarse) y los campos de un sidecar con el tipo equivocado se ignoran.
+
+Falta: que Kotlin escriba el resultado con `applyScan` (hoy JS sigue reconciliando y es dueño de la lista) y la hidratación por red (`hydrateDeferredTidalMetadata`, `hydrateArtworkForLocalTracks`), que depende del cliente HTTP de Tidal. `ScanFolders` y `collectTracks` solo se han compilado: sin probar en dispositivo.
 
 ## Tidal: partes puras portadas (módulo `tidal`)
 

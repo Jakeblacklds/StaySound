@@ -172,7 +172,7 @@ class SettingsView(context: Context, appContext: AppContext) : ExpoView(context,
         row(label("Buscar artwork en TIDAL", "Find artwork on TIDAL"), snapshot.optString("artworkStatus").ifEmpty { label("Completar portadas faltantes", "Fill missing covers") }, !snapshot.optBoolean("busy")) { emit("hydrate") }
         if (snapshot.optBoolean("nearbyAvailable")) {
             toggle(label("Recibir de cerca", "Receive nearby"),
-                label("Otros StaySound pueden pasarte canciones mientras la app está abierta", "Other StaySounds can pass you songs while the app is open"),
+                label("Teléfonos cerca y tu compu en el mismo Wi‑Fi pueden pasarte canciones mientras la app está abierta", "Phones nearby and your computer on the same Wi‑Fi can pass you songs while the app is open"),
                 snapshot.optBoolean("nearbyReceive"), "nearbyReceive")
         }
 

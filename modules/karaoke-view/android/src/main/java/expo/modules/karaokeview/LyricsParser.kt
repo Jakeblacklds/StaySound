@@ -40,7 +40,31 @@ internal class LyricsParser {
                 currentLineOpposite = true
             }
 
-            if (hasSourceSpacing) {
+            // A source that marks its own spacing can still hand over a whole line as one fragment (line-timed
+            // LRCLIB does): split it at its spaces, or the layout cannot wrap it and it runs off the screen.
+            val sourceTokens = if (hasSourceSpacing) normalizedText.split(' ').filter { it.isNotEmpty() } else emptyList()
+            if (sourceTokens.size > 1) {
+                val total = (endMs - startMs).coerceAtLeast(1L)
+                val weights = sourceTokens.map { it.length.toLong() }
+                val sum = weights.sum().coerceAtLeast(1L)
+                var before = 0L
+                for (index in sourceTokens.indices) {
+                    val tokenStart = startMs + total * before / sum
+                    before += weights[index]
+                    val tokenEnd = if (index == sourceTokens.lastIndex) endMs else startMs + total * before / sum
+                    targetWords.add(
+                        LyricWord(
+                            text = sourceTokens[index],
+                            startMs = tokenStart,
+                            endMs = tokenEnd,
+                            trailingSpace = if (index == sourceTokens.lastIndex) trailingSpace else true,
+                            isBackground = isBackground,
+                            isPart = isPart && index == 0,
+                            romanizedText = if (index == 0) wordRomanized else null
+                        )
+                    )
+                }
+            } else if (hasSourceSpacing) {
                 if (normalizedText.isNotEmpty()) {
                     targetWords.add(
                         LyricWord(

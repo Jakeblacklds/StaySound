@@ -107,6 +107,8 @@ internal class PlaylistCatalog(raw: String) {
             // Catalogue songs are not in this projection; TypeScript checks the ID against what it sent.
             "toggleRemote" -> if (!playlist.readonly && id.isNotBlank()) result() else null
             "discover", "catalogSearch" -> if (!playlist.readonly) result() else null
+            // Every song saved on this phone goes, in playlist order; catalogue-only ones stay behind.
+            "nearbySend" -> playlist.entries.filter { !it.song.remote }.map { it.memberId }.takeIf { it.isNotEmpty() }?.let(::result)
             "downloadAll" -> if (playlist.entries.any { it.song.remote && it.song.playable }) result() else null
             "cancelAll" -> result()
             "libraryPlay" -> if (library(query).any { it.id == id }) result(library(query).map { it.id }) else null

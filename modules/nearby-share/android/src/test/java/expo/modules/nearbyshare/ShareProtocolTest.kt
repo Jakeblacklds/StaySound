@@ -55,6 +55,25 @@ class ShareProtocolTest {
         assertEquals(listOf(1L, 2L), decoded.header.ids)
     }
 
+    @Test fun aBatchRequestCarriesItsCountAndASingleSongKeepsTheOldBytes() {
+        val single = ShareProtocol.Request("Jake", "Ojitos Lindos", "Bad Bunny", 0xff3fa7d6.toInt())
+        assertEquals('1'.code.toByte(), ShareProtocol.encodeRequest(single)[2])
+        val batch = single.copy(count = 312)
+        val bytes = ShareProtocol.encodeRequest(batch)
+        assertEquals('2'.code.toByte(), bytes[2])
+        assertTrue(bytes.size <= 131)
+        assertEquals(batch, ShareProtocol.decodeRequest(bytes))
+        assertEquals(ShareProtocol.MAX_BATCH, ShareProtocol.decodeRequest(ShareProtocol.encodeRequest(single.copy(count = 9999)))!!.count)
+    }
+
+    @Test fun aBatchHeaderNamesItsSong() {
+        val header = ShareProtocol.Header(1, 2, null, "mp3", null, 10, index = 4, title = "Tití Me Preguntó", artist = "Bad Bunny")
+        val decoded = ShareProtocol.decodeMessage(ShareProtocol.encodeHeader(header)) as ShareProtocol.HeaderMessage
+        assertEquals(header, decoded.header)
+        val plain = ShareProtocol.Header(1, 2, null, "mp3", null, 10)
+        assertEquals(plain, (ShareProtocol.decodeMessage(ShareProtocol.encodeHeader(plain)) as ShareProtocol.HeaderMessage).header)
+    }
+
     @Test fun ackRoundTrips() {
         assertEquals(ShareProtocol.AckMessage(true), ShareProtocol.decodeMessage(ShareProtocol.encodeAck(true)))
         assertEquals(ShareProtocol.AckMessage(false), ShareProtocol.decodeMessage(ShareProtocol.encodeAck(false)))

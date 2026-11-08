@@ -9,7 +9,8 @@ import { Album, Playlist, Track } from '@/src/types';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import { router } from '@/src/navigation/navigation';
 import React, { useCallback, useDeferredValue, useMemo } from 'react';
-import { Platform, StyleSheet, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { androidTabPageBottom } from '../../components/player/playerLayout';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type HomeAction = {
@@ -74,6 +75,7 @@ export default function NativeHomeScreen() {
     const { t, language, locale } = useI18n();
     const performance = usePerformanceProfile();
     const insets = useSafeAreaInsets();
+    const { width } = useWindowDimensions();
     const tracks = useLibraryStore(s => s.tracks);
     const albums = useLibraryStore(s => s.albums);
     const playlists = useLibraryStore(s => s.playlists);
@@ -188,7 +190,7 @@ export default function NativeHomeScreen() {
     if (!NativeView) return null;
     return <NativeView style={styles.screen} catalog={catalog} recentlyPlayed={recentlyPlayed}
         appearance={appearance} labels={labels} userName={userName || ''} scanning={scanning}
-        lightweight={config.lightweightMode} topInset={insets.top} bottomInset={180 + insets.bottom}
+        lightweight={config.lightweightMode} topInset={insets.top} bottomInset={androidTabPageBottom(width, 180, insets.bottom)}
         onAction={onAction} />;
 }
 

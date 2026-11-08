@@ -25,19 +25,26 @@ export interface NearbyReceivedEvent {
 
 interface NativeNearbyShare {
     isAvailable(): boolean;
+    hasNearbyRadio(): boolean;
     hasPermissions(): boolean;
     requestPermissions(): Promise<boolean>;
     setReceiving(enabled: boolean, name: string): Promise<void>;
     send(bundle: NearbySendBundle): Promise<NearbySendResult>;
+    sendMany(bundles: NearbySendBundle[]): Promise<NearbySendResult>;
     finishReceive(transferId: string, ok: boolean, message: string): Promise<void>;
     addListener(event: 'onReceived', listener: (event: NearbyReceivedEvent) => void): EventSubscription;
 }
 
 const Native = Platform.OS === 'android' ? requireOptionalNativeModule<NativeNearbyShare>('NearbyShare') : null;
 
-/** False without the native module or without Google Play services (Nearby Connections needs them). */
+/** True on Android: songs can always travel over the Wi‑Fi, to a computer or another phone. */
 export function isNearbyShareAvailable(): boolean {
     try { return Native?.isAvailable() ?? false; } catch { return false; }
+}
+
+/** Phone-to-phone without a shared network (Nearby Connections) also needs Google Play services. */
+export function hasNearbyRadio(): boolean {
+    try { return Native?.hasNearbyRadio() ?? false; } catch { return false; }
 }
 
 export function hasNearbyPermissions(): boolean {
@@ -54,6 +61,12 @@ export async function setNearbyReceiving(enabled: boolean, name: string): Promis
 
 export async function sendNearby(bundle: NearbySendBundle): Promise<NearbySendResult> {
     return Native ? Native.send(bundle) : 'error';
+}
+
+/** Several songs to one person: chosen once, accepted once on the other side, sent in order. */
+export async function sendManyNearby(bundles: NearbySendBundle[]): Promise<NearbySendResult> {
+    if (!Native || bundles.length === 0) return 'error';
+    return bundles.length === 1 ? Native.send(bundles[0]) : Native.sendMany(bundles);
 }
 
 export async function finishNearbyReceive(transferId: string, ok: boolean, message = ''): Promise<void> {

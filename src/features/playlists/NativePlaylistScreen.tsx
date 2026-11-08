@@ -2,6 +2,7 @@ import { requestSoulseekAuth } from '@/src/features/tidal/hooks/useSoulseekCrede
 import { normalizeCardImageUri } from '@/src/features/tidal/model/tidalScreenUtils';
 import { useTidalDownload } from '@/src/hooks';
 import { useI18n } from '@/src/i18n';
+import { passTracksNearby } from '@/src/services/nearbyShareService';
 import { cloudTrackFromTidal, playResolvedRemoteTrack, resolveRemoteTrackForDownload, resolveRemoteTrackForPlayback } from '@/src/services/remotePlaybackService';
 import { getSoulseekCredentials, SoulseekCompressedFallbackError } from '@/src/services/soulseekDownloadService';
 import { commitImportedSpotifyPlaylist, previewSpotifyPlaylistFromUrl } from '@/src/services/spotifyChartsService';
@@ -15,7 +16,8 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import { router, useFocusEffect } from '@/src/navigation/navigation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, StyleSheet, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { Alert, Platform, StyleSheet, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { androidTabPageBottom } from '../../components/player/playerLayout';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type Screen = 'list' | 'detail' | 'create';
@@ -54,6 +56,7 @@ export default function NativePlaylistScreen({ screen, id = '' }: { screen: Scre
   const { theme, config, isDark } = useTheme();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const playlists = useLibraryStore(s => s.playlists);
   const tracks = useLibraryStore(s => s.tracks);
   const cloud = useLibraryStore(s => s.cloudPlaylistTracks);
@@ -262,6 +265,11 @@ export default function NativePlaylistScreen({ screen, id = '' }: { screen: Scre
       }
       // Read fresh: an add and its undo can arrive before React re-renders.
       const members = entries(library, id);
+      if (event.action === 'nearbySend') {
+        const wanted = new Set(event.trackIds);
+        await passTracksNearby(members.filter(e => wanted.has(e.memberId)).map(e => e.track), theme.colors.primary);
+        return;
+      }
       if (event.action === 'toggle') {
         const track = library.tracks.get(event.id);
         if (playlist.readonly || !track || track.cloudOnly) return;
@@ -419,6 +427,6 @@ export default function NativePlaylistScreen({ screen, id = '' }: { screen: Scre
   if (!NativeView) return null;
   return <NativeView style={styles.screen} catalog={catalog} selection={selection} appearance={appearance}
     labels={labels} playback={playback} downloads={downloadSnapshot} discover={discover} response={response}
-    topInset={insets.top} bottomInset={insets.bottom + (screen === 'list' ? 190 : 120)} onAction={onAction} />;
+    topInset={insets.top} bottomInset={androidTabPageBottom(width, screen === 'list' ? 190 : 120, insets.bottom)} onAction={onAction} />;
 }
 const styles = StyleSheet.create({ screen: { flex: 1 } });

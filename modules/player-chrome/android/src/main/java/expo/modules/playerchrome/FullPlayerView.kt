@@ -46,9 +46,12 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     }
     private val transport = PlayerTransport(context, ::routeAction)
     private val footer = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+    /** Passing the song to someone nearby sits in plain sight, not only in the options; shown for songs saved on the phone. */
+    private val pass = PlayerControl(context, "phone", 24f, "Pasar a alguien cerca") { action("nearbySend") }
     private val footerButtons = listOf(
         PlayerControl(context, "playlist-play", 24f, "Ver cola de reproducción") { openQueue() },
         PlayerControl(context, "playlist-music", 24f, "Mostrar letras") { openLyrics() },
+        pass,
         PlayerControl(context, "dots-horizontal", 24f, "Más opciones") { openOptions() })
     private val mini = MiniPlayerView(context, appContext)
     private val queue = PlayerQueueView(context, ::action) { closeQueue() }.apply { visibility = GONE }
@@ -73,9 +76,9 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     private var miniH = 66f
     private var miniBottom = 98f
     private var miniRadius = 24f
-    private var miniW = 64f
+    /** First-entrance progress of the mini (MiniIntro); 1 once it has arrived. */
+    private var intro = 1f
     /** Unfolded: collapsed inside the right-edge strip, opened by a tap and poured sideways. */
-    private var compact = false
     private var p = 0f
     private var expanded = false
     private var lyricsOpen = false
@@ -114,13 +117,10 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                // Liquid (strip): the drop rounds out while it pours left, then squares off as it fills the screen.
-                val radius = if (!compact) {
-                    if (p < 0.55f) miniRadius * (1 - 0.14f * p / 0.55f) else miniRadius * 0.86f * (1 - (p - 0.55f) / 0.45f)
-                } else if (p < 0.4f) FullPlayerMotion.mix(miniRadius, LIQUID_RADIUS, p / 0.4f)
-                    else LIQUID_RADIUS * (1 - FullPlayerMotion.range(p, 0.6f, 1f))
+                val radius = if (p < 0.55f) miniRadius * (1 - 0.14f * p / 0.55f) else miniRadius * 0.86f * (1 - (p - 0.55f) / 0.45f)
                 val cap = minOf(width, height) / 2f
-                outline.setRoundRect(0, 0, width, height, minOf(dp(radius.coerceAtLeast(0f)), cap))
+                val own = minOf(dp(radius.coerceAtLeast(0f)), cap)
+                outline.setRoundRect(0, 0, width, height, FullPlayerMotion.mix(own, cap, MiniIntro.round(intro) * (1f - p)))
             }
         }
         header.addView(close, LinearLayout.LayoutParams(-1, px(28)))
@@ -171,11 +171,12 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         topInset = value["top"]?.toFloat() ?: 0f; bottomInset = value["bottom"]?.toFloat() ?: 0f
         miniH = value["miniHeight"]?.toFloat() ?: 66f; miniBottom = value["miniBottom"]?.toFloat() ?: 98f
         miniRadius = value["miniRadius"]?.toFloat() ?: 24f
-        miniW = value["miniWidth"]?.toFloat() ?: screenW
-        compact = value["compact"] == 1.0; mini.setCompact(compact)
-        // The chevron points where the player goes: down to the dock, or right into the strip.
-        close.icon.rotation = if (compact) -90f else 0f
         requestLayout(); renderTransition()
+    }
+    fun setIntro(value: Double) {
+        val next = value.toFloat().coerceIn(0f, 1f)
+        if (next == intro) return
+        intro = next; mini.setIntro(MiniIntro.content(next)); renderTransition()
     }
     fun setModel(value: String) {
         val next = JSONObject(value); model = next
@@ -202,6 +203,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         mini.setTrack(mapOf("id" to miniTrack.optString("id"), "title" to miniTrack.optString("title"), "artist" to miniTrack.optString("artist")))
         mini.setLoading(next.optBoolean("miniLoading"))
         lyrics.setModel(next); options.setModel(next)
+        pass.visibility = if (next.optBoolean("nearby")) VISIBLE else GONE
         updatePlaying(); updateEffects(); renderTransition()
     }
     private fun updatePlaying() {
@@ -257,8 +259,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         expanded = value
         val track = model.optJSONObject("track")
         artwork.load(if(value) track?.optString("artwork").orEmpty() else model.optJSONObject("miniTrack")?.optString("artwork",track?.optString("artwork").orEmpty()).orEmpty())
-        // The sideways pour travels further than the dock's vertical slide.
-        val duration = if (compact) { if (value) 460 else 380 } else { if (value) 280 else 320 }
+        val duration = if (value) 280 else 320
         transition.curve(if (value) 1f else 0f, duration.toLong(), FullPlayerMotion.emphasized)
         if (value && !lite) { coverScale.snap(0.94f); coverScale.spring(1f, 12f, 100f, 0.5f) }
         if (!value) { closeQueue(true); closeLyrics(true); closeOptions(true) }
@@ -362,11 +363,15 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         val artP = FullPlayerMotion.artworkProgress(p)
         val s = FullPlayerMotion.mix(48f, size, artP)
         val collapsedH = if (p == 0f) h else miniH
-        // Compact, the cover is the top of the upright mini; otherwise it leads the bar.
-        val coverX = if (compact) (miniW - 48f) / 2f else 10f
-        val coverY = if (compact) 8f else (collapsedH - 48) / 2f
+        val coverY = (collapsedH - 48) / 2f
+        // A fully round mini (the unfolded pill) keeps its cover concentric with the end cap, as a disc.
+        val pill = miniRadius * 2f >= miniH - 0.5f
+        val restX = if (pill) coverY else 10f
+        // Arriving, the cover starts at the centre of the disc and slides to its slot as the bar opens.
+        val coverT = MiniIntro.cover(intro)
+        val coverX = FullPlayerMotion.mix((w - 48f) / 2f, restX, coverT)
         frame(artwork, FullPlayerMotion.mix(coverX, artLeft, artP), FullPlayerMotion.mix(coverY, artTop, artP), s, s)
-        artwork.discAmount = FullPlayerMotion.range(p, 0.55f, 1f)
+        artwork.discAmount = maxOf(FullPlayerMotion.range(p, 0.55f, 1f), if (pill) 1f - p else 0f, 1f - coverT)
         val settle = when { p < 0.9f -> 1f; p < 0.97f -> 1f + FullPlayerMotion.range(p, 0.9f, 0.97f) * 0.018f; else -> 1.018f - FullPlayerMotion.range(p, 0.97f, 1f) * 0.018f }
         artwork.scaleX = settle * if (p > 0.9f) coverScale.value else 1f; artwork.scaleY = artwork.scaleX
         lens.setAmount(artwork.discAmount)
@@ -412,12 +417,9 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         options.visibility = if (optionsOpen || optionsMotion.value > 0.001f) VISIBLE else GONE
         options.setProgress(optionsMotion.value)
     }
-    /**
-     * Dock: a vertical drag opens and dismisses. Strip: opening is a tap on the mini only, and a rightward
-     * drag pours the expanded player back into the strip (the progress scrubber claims its own drags first).
-     */
+    /** A vertical drag opens and dismisses (the progress scrubber claims its own drags first). */
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        if (optionsOpen || lyricsOpen || queueOpen || blocked || (compact && !expanded)) return false
+        if (optionsOpen || lyricsOpen || queueOpen || blocked) return false
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 touchDownX = event.rawX; touchDownY = event.rawY; gestureStart = p; dragging = false
@@ -428,9 +430,8 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
             MotionEvent.ACTION_MOVE -> {
                 val dx = (event.rawX - touchDownX) / resources.displayMetrics.density
                 val dy = (event.rawY - touchDownY) / resources.displayMetrics.density
-                if (abs(if (compact) dy else dx) > 20f) rejectingGesture = true
-                val claims = if (compact) dx > 10f && dx >= abs(dy)
-                    else abs(dy) > 10f && abs(dy) >= abs(dx) && (if (expanded) dy > 0 else dy < 0)
+                if (abs(dx) > 20f) rejectingGesture = true
+                val claims = abs(dy) > 10f && abs(dy) >= abs(dx) && (if (expanded) dy > 0 else dy < 0)
                 if (!rejectingGesture && claims) {
                     dragging = true; transition.cancel(); parent.requestDisallowInterceptTouchEvent(true); return true
                 }
@@ -440,7 +441,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         return false
     }
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (optionsOpen || lyricsOpen || queueOpen || blocked || (compact && !expanded && !dragging)) return super.onTouchEvent(event)
+        if (optionsOpen || lyricsOpen || queueOpen || blocked) return super.onTouchEvent(event)
         if (!dragging) {
             // Blank artwork/background also owns a stream, so its swipe can dismiss.
             if (event.actionMasked == MotionEvent.ACTION_MOVE) onInterceptTouchEvent(event)
@@ -456,10 +457,8 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         val dy = (event.rawY - touchDownY) / resources.displayMetrics.density
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
-                val next = if (compact) gestureStart - dx / screenW.coerceAtLeast(1f) else {
-                    val travel = if (expanded) screenH - miniBottom else maxOf(240f, screenH - miniBottom - miniH)
-                    gestureStart - dy / travel
-                }
+                val travel = if (expanded) screenH - miniBottom else maxOf(240f, screenH - miniBottom - miniH)
+                val next = gestureStart - dy / travel
                 transition.snap(next.coerceIn(0f, 1f))
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -467,7 +466,6 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
                 val density = resources.displayMetrics.density
                 val target = when {
                     event.actionMasked == MotionEvent.ACTION_CANCEL -> expanded
-                    compact -> !FullPlayerMotion.dismissToStrip(dx, (velocity?.xVelocity ?: 0f) / density)
                     expanded -> !FullPlayerMotion.dismiss(dy, (velocity?.yVelocity ?: 0f) / density)
                     else -> FullPlayerMotion.expand(dy, (velocity?.yVelocity ?: 0f) / density)
                 }
@@ -494,7 +492,6 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); updateClock(); updateEffects() }
     override fun onWindowVisibilityChanged(visibility: Int) { super.onWindowVisibilityChanged(visibility); if (initialized) { updateClock();updateEffects() } }
-    private companion object { const val LIQUID_RADIUS = 40f }
     override fun onDetachedFromWindow() {
         frameRunning = false; Choreographer.getInstance().removeFrameCallback(this); removeCallbacks(finishHold)
         listOf(transition, coverScale, lyricsMotion, queueMotion, optionsMotion, colorMotion).forEach { it.cancel() }

@@ -12,7 +12,8 @@ import { useTheme } from '@/src/theme';
 import type { TidalAlbum, TidalArtist, TidalCatalogSearch, TidalQuality, TidalTrack } from '@/src/types/audio';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { androidTabPageBottom } from '../../../components/player/playerLayout';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type SearchAction = { action: string; id: string; value: string; requestId: number };
@@ -107,6 +108,7 @@ const recentPayload = (item: TidalRecentItem) => JSON.stringify({ ...item, key: 
 export default function NativeTidalScreen() {
     const { theme } = useTheme();
     const insets = useSafeAreaInsets();
+    const { width } = useWindowDimensions();
     const credentials = useSoulseekCredentials();
     const { recentItems, rememberRecentItem, forgetRecentItem, clearRecentItems } = useTidalRecentItems();
     const recentSearches = useMemo(() => recentItems.map(recentPayload), [recentItems]);
@@ -298,7 +300,7 @@ export default function NativeTidalScreen() {
         transfers={transferSnapshot} settings={settingsSnapshot}
         credentials={{ username: credentials.username, password: credentials.password }}
         recentSearches={recentSearches} appearance={{ ...theme.colors }} topInset={insets.top}
-        bottomInset={180 + insets.bottom} authRequest={authRequest} onAction={onAction} />;
+        bottomInset={androidTabPageBottom(width, 180, insets.bottom)} authRequest={authRequest} onAction={onAction} />;
 }
 
 const styles = StyleSheet.create({ screen: { flex: 1 } });

@@ -442,6 +442,9 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
             actions.removeAllViews()
             actions.addView(icon("play", "Reproducir playlist", true) { catalog.find(selection.id)?.playable?.firstOrNull()?.let { emit("play", it) } }.apply { isEnabled = p.playable.isNotEmpty(); alpha = if (isEnabled) 1f else .4f })
             actions.addView(icon("shuffle", "Aleatorio") { catalog.find(selection.id)?.playable?.randomOrNull()?.let { emit("shuffle", it) } }.apply { isEnabled = p.playable.isNotEmpty() })
+            actions.addView(icon("phone", "Pasar a alguien cerca") { emit("nearbySend") }.apply {
+                isEnabled = p.entries.any { !it.song.remote }; alpha = if (isEnabled) 1f else .4f
+            })
             actions.addView(icon("edit", "Edit playlist") { editPlaylist() }.apply { isEnabled = !p.readonly; alpha = if (isEnabled) 1f else .4f })
             add.paint(); fetch.paint()
             refresh()
