@@ -16,7 +16,8 @@ import {
   lyricsSourcesStore,
   useLyricsSources,
 } from '../library/lyricsSources';
-import type { GeneratedLyrics } from '../karaoke/karaokeDesktop';
+import { getKaraokeTrackPath, type GeneratedLyrics } from '../karaoke/karaokeDesktop';
+import { candidateIsEditable, candidateToGeneratedLyrics } from '../karaoke/candidateLyrics';
 import {
   LYRICS_THEMES,
   readStoredLyricsTheme,
@@ -155,6 +156,8 @@ export function FullPlayer({
   /** Set when the generator opens on an existing letter to adjust its timing. */
   const [localLyricsToAdjust, setLocalLyricsToAdjust] = useState<GeneratedLyrics | null>(null);
   const [localLyricsAdjustError, setLocalLyricsAdjustError] = useState('');
+  /** Source label when the letter to adjust was downloaded, not read from disk. */
+  const [localLyricsImportedFrom, setLocalLyricsImportedFrom] = useState<string | null>(null);
   const [lyricsMissing, setLyricsMissing] = useState(false);
   const [timingAdjustmentEnabled, setTimingAdjustmentEnabled] = useState(false);
   const lyricsSources = useLyricsSources();
@@ -305,6 +308,7 @@ export function FullPlayer({
     setLyricsSettingsOpen(false);
     setLyricsSettingsClosing(false);
     setLocalLyricsToAdjust(null);
+    setLocalLyricsImportedFrom(null);
     setLocalLyricsGeneratorOpen(true);
   }, []);
 
@@ -325,9 +329,35 @@ export function FullPlayer({
       setLyricsSettingsOpen(false);
       setLyricsSettingsClosing(false);
       setLocalLyricsToAdjust(local.lyrics);
+      setLocalLyricsImportedFrom(null);
       setLocalLyricsGeneratorOpen(true);
     });
   }, [currentTrack]);
+
+  // The letter on screen if it is downloaded and word-timed, else the best one
+  // that is (candidates come ranked).
+  const editableCandidate = useMemo(() => {
+    const downloaded = lyricsSources.candidates.filter(
+      candidate => candidate.id !== LOCAL_GENERATED_CANDIDATE_ID && candidateIsEditable(candidate),
+    );
+    return downloaded.find(candidate => candidate.id === lyricsSources.selectedId) ?? downloaded[0] ?? null;
+  }, [lyricsSources.candidates, lyricsSources.selectedId]);
+  const canEditDownloaded = !!editableCandidate && !!currentTrack && !!getKaraokeTrackPath(currentTrack);
+
+  const handleEditDownloadedLyrics = useCallback(() => {
+    if (!editableCandidate) return;
+    const lyrics = candidateToGeneratedLyrics(editableCandidate);
+    if (!lyrics) {
+      setLocalLyricsAdjustError('Esta letra no trae tiempos por palabra.');
+      return;
+    }
+    setLocalLyricsAdjustError('');
+    setLyricsSettingsOpen(false);
+    setLyricsSettingsClosing(false);
+    setLocalLyricsToAdjust(lyrics);
+    setLocalLyricsImportedFrom(editableCandidate.source);
+    setLocalLyricsGeneratorOpen(true);
+  }, [editableCandidate]);
 
   const handleLyricsAvailability = useCallback((hasLyrics: boolean) => {
     setLyricsMissing(!hasLyrics);
@@ -924,6 +954,10 @@ export function FullPlayer({
                     <span className="fp-lyrics-timing-help">{localLyricsAdjustError}</span>
                   ) : hasLocalLyrics ? (
                     <span className="fp-lyrics-timing-help">Ajusta a mano cuándo entra cada palabra.</span>
+                  ) : canEditDownloaded ? (
+                    <span className="fp-lyrics-timing-help">
+                      Copia la de {editableCandidate.source} y corrige sus tiempos a mano.
+                    </span>
                   ) : null}
                 </div>
                 <div className="fp-local-lyrics-actions">
@@ -933,9 +967,20 @@ export function FullPlayer({
                       Ajustar
                     </button>
                   ) : null}
+                  {canEditDownloaded ? (
+                    <button
+                      type="button"
+                      className={`fp-local-lyrics-button ${hasLocalLyrics ? 'secondary' : ''}`}
+                      onClick={handleEditDownloadedLyrics}
+                      title={`Editar una copia de la letra de ${editableCandidate.source}`}
+                    >
+                      <SlidersIcon size={16} />
+                      {hasLocalLyrics ? `Copiar ${editableCandidate.source}` : 'Editar esta letra'}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
-                    className={`fp-local-lyrics-button ${hasLocalLyrics ? 'secondary' : ''}`}
+                    className={`fp-local-lyrics-button ${hasLocalLyrics || canEditDownloaded ? 'secondary' : ''}`}
                     onClick={handleOpenLocalLyricsGenerator}
                   >
                     <MicrophoneIcon size={16} />
@@ -994,12 +1039,14 @@ export function FullPlayer({
 
       {localLyricsGeneratorOpen && currentTrack && isDesktopApp ? (
         <LocalLyricsGenerator
-          key={localLyricsToAdjust ? 'adjust' : 'create'}
+          key={localLyricsToAdjust ? `adjust-${localLyricsImportedFrom ?? 'local'}` : 'create'}
           track={currentTrack}
           initialLyrics={localLyricsToAdjust}
+          importedFrom={localLyricsImportedFrom}
           onClose={() => {
             setLocalLyricsGeneratorOpen(false);
             setLocalLyricsToAdjust(null);
+            setLocalLyricsImportedFrom(null);
           }}
         />
       ) : null}

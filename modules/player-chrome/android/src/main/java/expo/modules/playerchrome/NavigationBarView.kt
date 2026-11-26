@@ -81,10 +81,11 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
         appearance = value
         val motionChanged = motionEnabled != (value["motion"] != "off")
         motionEnabled = value["motion"] != "off"
-        surface.accent = color(value["accent"])
+        val safeAccent = stayReadableAccent(color(value["accent"]), surface.ink.takeIf { it != Color.TRANSPARENT } ?: if (surface.dark) Color.BLACK else Color.WHITE, surface.dark, 3.2)
+        surface.accent = safeAccent
         tabs.values.forEach {
             it.motionEnabled = motionEnabled
-            it.setColors(color(value["muted"]), color(value["accent"]))
+            it.setColors(color(value["muted"]), safeAccent)
             if (!motionEnabled) it.select(it.button.isSelected, false)
         }
         // Palette tweens call this every frame; only re-seat the indicator when motion changes.
@@ -115,9 +116,13 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
     }
     private fun tabParams() = if (vertical) LinearLayout.LayoutParams(-1, px(if (iconOnly) StripGeometry.TAB.toInt() else RAIL_TAB_HEIGHT))
         else LinearLayout.LayoutParams(0, -1, 1f)
-    fun setSurfaceColor(value: Int) { surface.ink = value }
+    fun setSurfaceColor(value: Int) { surface.ink = value; if (appearance.isNotEmpty()) setAppearance(appearance) }
     fun setShadeOpacity(value: Float) { surface.shadeOpacity = value }
-    fun setDark(value: Boolean) { surface.dark = value }
+    fun setDark(value: Boolean) {
+        surface.dark = value
+        elevation = if (value) 0f else dp(4f)
+        if (appearance.isNotEmpty()) setAppearance(appearance)
+    }
     private fun moveIndicator(animate: Boolean) {
         val tab = tabs[activeKey] ?: run { surface.resetIndicator(); return }
         if (tab.button.width == 0) return
@@ -173,6 +178,8 @@ private class DockSurface(context: Context) : View(context) {
         shade = LinearGradient(0f, height * 0.25f, 0f, height.toFloat(),
             Color.TRANSPARENT, if (dark) 0x0F000000 else 0x08000000, Shader.TileMode.CLAMP)
     }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val borderBounds = RectF()
     override fun onDraw(canvas: Canvas) {
         paint.shader = null; paint.color = ink
         canvas.drawRoundRect(bounds, dp(24f), dp(24f), paint)
@@ -181,8 +188,15 @@ private class DockSurface(context: Context) : View(context) {
             canvas.drawRoundRect(bounds, dp(24f), dp(24f), paint)
         }
         paint.shader = null
+        if (!dark && ink != Color.TRANSPARENT) {
+            val strokeW = dp(1f)
+            strokePaint.strokeWidth = strokeW
+            strokePaint.color = 0x1A000000
+            borderBounds.set(strokeW * 0.5f, strokeW * 0.5f, bounds.width() - strokeW * 0.5f, bounds.height() - strokeW * 0.5f)
+            canvas.drawRoundRect(borderBounds, dp(24f), dp(24f), strokePaint)
+        }
         if (indicatorReady) {
-            paint.color = ColorUtils.setAlphaComponent(accent, if (dark) 38 else 26)
+            paint.color = ColorUtils.setAlphaComponent(accent, if (dark) 38 else 30)
             indicatorBounds.set(indicatorX.value - dp(27f), indicatorY.value - dp(16f),
                 indicatorX.value + dp(27f), indicatorY.value + dp(16f))
             canvas.drawRoundRect(indicatorBounds, dp(16f), dp(16f), paint)

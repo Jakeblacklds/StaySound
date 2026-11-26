@@ -239,8 +239,9 @@ function AnimatedDots({ color }: { color: string }) {
     );
 }
 
-export const LyricsSkeleton = ({ isDownloading = false }: { isDownloading?: boolean }) => {
-    const { isDark } = useTheme();
+export const LyricsSkeleton = ({ isDownloading = false, forceDark }: { isDownloading?: boolean; forceDark?: boolean }) => {
+    const { isDark: themeIsDark } = useTheme();
+    const isDark = forceDark ?? themeIsDark;
 
     const labelColor = isDark ? 'rgba(255,255,255,0.56)' : 'rgba(0,0,0,0.48)';
     const dotColor = isDark ? 'rgba(255,255,255,0.68)' : 'rgba(0,0,0,0.54)';

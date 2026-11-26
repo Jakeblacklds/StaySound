@@ -39,7 +39,7 @@ internal class HomePressFrame(style: HomeStyle) : FrameLayout(style.context) {
     override fun onDetachedFromWindow() { motion.reset(); super.onDetachedFromWindow() }
 }
 
-internal class HomePressLayout(style: HomeStyle) : LinearLayout(style.context) {
+internal open class HomePressLayout(style: HomeStyle) : LinearLayout(style.context) {
     private val motion = HomePressMotion(this, style)
     override fun drawableStateChanged() { super.drawableStateChanged(); motion?.update() }
     override fun onDetachedFromWindow() { motion.reset(); super.onDetachedFromWindow() }

@@ -146,6 +146,57 @@ class FoldLayoutPreviewTest {
             image.recycle()
         }
     }
+    /**
+     * The phone player as one page: frames of the disc shrinking into the header while the preview grows into the
+     * words, the words sliding over to the queue, and the options card growing out of the ⋯ button. Into
+     * build/fold-previews/page-*.png.
+     */
+    @Test fun renderPageMotion() {
+        setUpReact()
+        val context = reactContext()
+        val directory = File("build/fold-previews").apply { mkdirs() }
+        val density = context.resources.displayMetrics.density
+        val w = 411; val h = 900
+        val pw = (w * density).toInt(); val ph = (h * density).toInt()
+        fun motion(view: FullPlayerView, name: String) = FullPlayerView::class.java.getDeclaredField(name).apply { isAccessible = true }.get(view) as ChromeMotion
+        fun call(view: FullPlayerView, name: String) = FullPlayerView::class.java.getDeclaredMethod(name).apply { isAccessible = true }.invoke(view)
+        val frames = listOf(
+            "depth" to listOf(0f, 0.25f, 0.5f, 0.75f, 1f),
+            "strip" to listOf(0f, 0.33f, 0.66f, 1f),
+            "options" to listOf(0f, 0.3f, 0.6f, 1f))
+        for ((kind, steps) in frames) {
+            val scale = 0.5f
+            val image = Bitmap.createBitmap((pw * scale * steps.size).toInt(), (ph * scale).toInt(), Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(image).apply { drawColor(0xff000000.toInt()) }
+            steps.forEachIndexed { i, t ->
+                val view = FullPlayerView(context, appContext())
+                view.setGeometry(mapOf("width" to w.toDouble(), "height" to h.toDouble(), "top" to 32.0, "bottom" to 24.0))
+                view.setPalette(PALETTE); view.setModel(MODEL.toString()); view.setQueue(QUEUE.toString())
+                view.setLyrics(JSONObject().put("lines", LINES).put("previewLines", PREVIEW).toString())
+                view.setExpanded(true)
+                fun lay() { view.measure(View.MeasureSpec.makeMeasureSpec(pw, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(ph, View.MeasureSpec.EXACTLY)); view.layout(0, 0, pw, ph) }
+                lay(); view.setPosition(14_000); ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
+                when (kind) {
+                    "depth" -> { call(view, "openLyrics"); lay(); motion(view, "depthMotion").snap(t) }
+                    "strip" -> { call(view, "openLyrics"); lay(); motion(view, "stripMotion").snap(t) }
+                    else -> { lay(); call(view, "openOptions"); motion(view, "optionsMotion").snap(t) }
+                }
+                view.setPosition(14_600); ShadowLooper.idleMainLooper(1, java.util.concurrent.TimeUnit.SECONDS)
+                fun unscroll(v: View) {
+                    if (v is android.widget.TextView) v.setHorizontallyScrolling(false)
+                    if (v is android.view.ViewGroup) for (c in 0 until v.childCount) unscroll(v.getChildAt(c))
+                }
+                unscroll(view); lay()
+                val frame = Bitmap.createBitmap(pw, ph, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(frame))
+                canvas.save(); canvas.translate(i * pw * scale, 0f); canvas.scale(scale, scale); canvas.drawBitmap(frame, 0f, 0f, null); canvas.restore()
+                canvas.drawText("$kind $t", (i * pw * scale) + 8 * density, 14 * density, android.graphics.Paint().apply { color = 0xaaffffff.toInt(); textSize = 10 * density })
+                frame.recycle()
+            }
+            File(directory, "page-$kind.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            image.recycle()
+        }
+    }
     private data class Quad4(val name: String, val w: Int, val h: Int, val radius: Int)
     private data class Quad(val name: String, val vertical: Boolean, val w: Int, val h: Int)
     private fun setUpReact() {

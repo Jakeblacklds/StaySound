@@ -128,8 +128,8 @@ function ArtistCardInner({ artist, size = 'medium', height: customHeight, presen
                     {/* Theme-aware gradient — adapts to dynamic palette and light/dark mode */}
                     <LinearGradient
                         colors={isMasonry
-                            ? ['transparent', `${theme.colors.background}2A`, `${theme.colors.background}B8`]
-                            : ['transparent', `${theme.colors.background}55`, `${theme.colors.background}E0`]}
+                            ? ['transparent', `${theme.colors.background}3A`, `${theme.colors.background}D4`]
+                            : ['transparent', `${theme.colors.background}66`, `${theme.colors.background}EB`]}
                         style={StyleSheet.absoluteFill}
                         start={{ x: 0, y: 0 }}
                         end={{ x: 0, y: 1 }}
@@ -144,7 +144,7 @@ function ArtistCardInner({ artist, size = 'medium', height: customHeight, presen
                                 {
                                     fontFamily: theme.typography.fontFamily.bold,
                                     textTransform: cardStyles.variant === 'brutal' ? 'uppercase' : 'none',
-                                    color: '#FFFFFF'
+                                    color: theme.colors.onBackground,
                                 },
                             ]}
                         >
@@ -156,7 +156,7 @@ function ArtistCardInner({ artist, size = 'medium', height: customHeight, presen
                                 isMasonry && styles.masonryAlbumCount,
                                 {
                                     fontFamily: theme.typography.fontFamily.regular,
-                                    color: 'rgba(255,255,255,0.74)'
+                                    color: theme.colors.onSurfaceVariant,
                                 },
                             ]}
                         >

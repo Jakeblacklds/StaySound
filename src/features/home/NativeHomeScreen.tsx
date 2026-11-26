@@ -8,13 +8,16 @@ import { usePerformanceProfile, useTheme } from '@/src/theme';
 import { Album, Playlist, Track } from '@/src/types';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import { router } from '@/src/navigation/navigation';
+import { balancedShuffle } from '@/src/services/shuffle';
+import { useLibraryTabRequest } from '../library/libraryTabRequest';
 import React, { useCallback, useDeferredValue, useMemo } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
 import { androidTabPageBottom } from '../../components/player/playerLayout';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type HomeAction = {
-    action: 'play' | 'album' | 'library' | 'scan' | 'queue' | 'playlist' | 'createPlaylist' | 'remove' | 'deleteFile';
+    action: 'play' | 'album' | 'library' | 'scan' | 'queue' | 'playlist' | 'createPlaylist' | 'remove' | 'deleteFile'
+        | 'search' | 'settings' | 'togglePlay' | 'openPlayer' | 'shuffle' | 'playlists' | 'albums' | 'artists';
     id: string;
     value: string;
 };
@@ -24,6 +27,8 @@ interface NativeProps extends ViewProps {
     appearance: Record<string, string>;
     labels: Record<string, string>;
     userName: string;
+    avatar: string;
+    nowPlaying: string;
     scanning: boolean;
     lightweight: boolean;
     topInset: number;
@@ -45,7 +50,7 @@ function displayTrack(track: Track) {
         id: track.id, title: track.title, artist: track.artist,
         artwork: track.artwork || '', thumbnail: track.artworkThumb || '',
         codec: track.codec || '', sampleRate: track.sampleRate, bitDepth: track.bitDepth,
-        dateAdded: track.dateAdded, downloadedAt: track.downloadedAt,
+        dateAdded: track.dateAdded, downloadedAt: track.downloadedAt, duration: track.duration,
     };
 }
 
@@ -58,6 +63,11 @@ const actionLabels = {
         options: 'Opciones', page: 'Selección {page} de {count}',
         loadError: 'No se pudo cargar Inicio', loadErrorDescription: 'Intenta cargarlo de nuevo.', retry: 'Reintentar',
         actionError: 'No se pudo completar la acción. Inténtalo de nuevo.',
+        searchHint: 'Buscar canciones o artistas', continue: 'Seguir escuchando', settings: 'Ajustes',
+        pause: 'Pausa', shuffleAll: 'Mezclar todo', playlists: 'Playlists', albums: 'Álbumes', artists: 'Artistas',
+        songsCount: '{n} canciones', playlistsCount: '{n} listas', albumsCount: '{n} discos', artistsCount: '{n} artistas',
+        recentlyPlayed: 'Escuchado hace poco', recentlyAdded: 'Añadido a tu biblioteca', albumsSection: 'Tus álbumes',
+        today: 'Hoy', yesterday: 'Ayer', seeAll: 'Ver todo',
     },
     en: {
         queue: 'Add to queue', queueHint: 'Plays at the end of the queue', queued: 'Added to queue', playlist: 'Add to playlist', newPlaylist: 'New playlist',
@@ -67,11 +77,16 @@ const actionLabels = {
         options: 'Options', page: 'Pick {page} of {count}',
         loadError: 'Could not load Home', loadErrorDescription: 'Try loading it again.', retry: 'Retry',
         actionError: 'Could not complete this action. Please try again.',
+        searchHint: 'Search songs or artists', continue: 'Keep listening', settings: 'Settings',
+        pause: 'Pause', shuffleAll: 'Shuffle all', playlists: 'Playlists', albums: 'Albums', artists: 'Artists',
+        songsCount: '{n} songs', playlistsCount: '{n} playlists', albumsCount: '{n} albums', artistsCount: '{n} artists',
+        recentlyPlayed: 'Recently played', recentlyAdded: 'Added to your library', albumsSection: 'Your albums',
+        today: 'Today', yesterday: 'Yesterday', seeAll: 'See all',
     },
 };
 
 export default function NativeHomeScreen() {
-    const { theme, config } = useTheme();
+    const { theme, config, isDark } = useTheme();
     const { t, language, locale } = useI18n();
     const performance = usePerformanceProfile();
     const insets = useSafeAreaInsets();
@@ -83,7 +98,12 @@ export default function NativeHomeScreen() {
     const recent = usePlayerStore(s => s.recentlyPlayed);
     const artwork = usePlayerStore(s => s.currentTrack?.artwork || s.currentTrack?.artworkThumb);
     const userName = useOnboardingStore(s => s.userName);
-    const { colors } = useDynamicColors(artwork, { enabled: performance.enableDynamicColors, applyToTheme: false });
+    const avatar = useOnboardingStore(s => s.userAvatarUri);
+    const current = usePlayerStore(s => s.currentTrack);
+    const isPlaying = usePlayerStore(s => s.isPlaying);
+    // Coarse progress (1%) so the bridge sees a handful of updates per song, not every tick.
+    const progress = usePlayerStore(s => (s.duration > 0 ? Math.round((s.position / s.duration) * 100) / 100 : 0));
+    useDynamicColors(artwork, { enabled: performance.enableDynamicColors && config.dynamicColors, applyToTheme: false });
     const snapshot = useMemo(() => ({ tracks, albums, playlists }), [tracks, albums, playlists]);
     const deferred = useDeferredValue(snapshot);
     // Only display metadata crosses the bridge. Kotlin owns selection, sorting, recycling and gestures.
@@ -97,19 +117,24 @@ export default function NativeHomeScreen() {
     }), [deferred]);
     // A new song must not serialize/reparse the whole library.
     const recentlyPlayed = useMemo(() => JSON.stringify(recent.slice(0, 10).map(displayTrack)), [recent]);
+    // "Seguir escuchando": the loaded track, else the last one played, else nothing.
+    const resumeTrack = current ?? recent[0] ?? null;
+    const nowPlaying = useMemo(() => resumeTrack ? JSON.stringify({
+        ...displayTrack(resumeTrack), loaded: !!current, playing: !!current && isPlaying, progress: current ? progress : 0,
+    }) : '', [resumeTrack, current, isPlaying, progress]);
     const appearance = useMemo(() => ({
         background: theme.colors.background, onBackground: theme.colors.onBackground,
-        primary: colors.primary || theme.colors.primary, onPrimary: theme.colors.onPrimary,
+        surface: theme.colors.surface,
+        primary: theme.colors.primary, onPrimary: theme.colors.onPrimary,
         primaryContainer: theme.colors.primaryContainer, onPrimaryContainer: theme.colors.onPrimaryContainer,
         surfaceVariant: theme.colors.surfaceVariant, onSurface: theme.colors.onSurface,
         onSurfaceVariant: theme.colors.onSurfaceVariant, outline: theme.colors.outline,
-    }), [colors.primary, theme.colors]);
+        dark: String(isDark), motion: config.lightweightMode ? 'off' : 'on',
+    }), [theme.colors, isDark, config.lightweightMode]);
     const labels = useMemo(() => ({
         ...actionLabels[language], locale, appName: t('common.appName'),
         morning: t('home.greeting.morning'), afternoon: t('home.greeting.afternoon'), night: t('home.greeting.night'),
-        play: t('home.play'), seeAll: t('home.seeAll'), picks: t('home.picks'),
-        recentlyPlayed: t('home.recentlyPlayed'), recentDownloads: t('home.recentDownloads'),
-        recentlyAdded: t('home.recentlyAdded'), albumsSection: t('home.albumsSection'),
+        play: t('home.play'),
         emptyTitle: t('home.empty.title'), emptyDescription: t('home.empty.description'),
         scan: t('home.empty.action'), scanning: t('settings.library.scanning'),
         cancel: t('common.cancel'), create: t('common.create'),
@@ -121,6 +146,24 @@ export default function NativeHomeScreen() {
         const run = async () => {
             switch (event.action) {
                 case 'library': router.push('/library'); return;
+                case 'search': router.push('/tidal'); return;
+                case 'settings': router.push('/settings'); return;
+                case 'playlists': router.push('/playlists'); return;
+                case 'albums': case 'artists':
+                    useLibraryTabRequest.getState().request(event.action);
+                    router.push('/library');
+                    return;
+                case 'openPlayer': player.setPlayerVisible(true); return;
+                case 'togglePlay':
+                    if (player.isPlaying) await player.pause(); else await player.resume();
+                    return;
+                case 'shuffle': {
+                    const all = values<Track>(library.tracks);
+                    if (!all.length) return;
+                    const order = balancedShuffle(all, { recentIds: player.recentlyPlayed.slice(0, 20).map(item => item.id) });
+                    await player.play(order[0], order);
+                    return;
+                }
                 case 'album':
                     if (library.albums.has(event.id)) router.push({ pathname: '/album/[id]', params: { id: event.id } });
                     return;
@@ -189,7 +232,8 @@ export default function NativeHomeScreen() {
 
     if (!NativeView) return null;
     return <NativeView style={styles.screen} catalog={catalog} recentlyPlayed={recentlyPlayed}
-        appearance={appearance} labels={labels} userName={userName || ''} scanning={scanning}
+        appearance={appearance} labels={labels} userName={userName || ''} avatar={avatar || ''} nowPlaying={nowPlaying}
+        scanning={scanning}
         lightweight={config.lightweightMode} topInset={insets.top} bottomInset={androidTabPageBottom(width, 180, insets.bottom)}
         onAction={onAction} />;
 }

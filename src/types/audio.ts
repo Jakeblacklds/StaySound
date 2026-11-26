@@ -186,6 +186,9 @@ export interface DownloadState {
     status: 'idle' | 'downloading' | 'done' | 'error';
     progress: number;
     error?: string;
+    /** Soulseek: which of the six steps it is on, and what to tell the listener. */
+    step?: number;
+    stageText?: string;
     updatedAt: number;
 }
 

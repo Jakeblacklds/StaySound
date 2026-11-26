@@ -111,9 +111,10 @@ export default function NativePlaylistScreen({ screen, id = '' }: { screen: Scre
   }), [playlists, tracks, members, screen, id]);
   const selection = useMemo(() => JSON.stringify({ screen, id }), [screen, id]);
   const appearance = useMemo(() => ({ background: theme.colors.background, surface: theme.colors.surface,
-    surfaceVariant: theme.colors.surfaceVariant, primary: theme.colors.primary, onPrimary: theme.colors.onPrimary,
-    text: theme.colors.onBackground, subtle: theme.colors.onSurfaceVariant, outline: theme.colors.outline, error: theme.colors.error,
-    dark: String(isDark), lightweight: String(config.lightweightMode) }), [theme, config.lightweightMode, isDark]);
+    surfaceVariant: theme.colors.surfaceVariant, primary: theme.colors.primary, secondary: theme.colors.secondary, onPrimary: theme.colors.onPrimary,
+    text: theme.colors.onBackground, subtle: theme.colors.onSurfaceVariant, outline: theme.colors.outline,
+    outlineVariant: theme.colors.outlineVariant || '', error: theme.colors.error,
+    dark: String(isDark), motion: config.lightweightMode ? 'off' : 'on', lightweight: String(config.lightweightMode) }), [theme, config.lightweightMode, isDark]);
   const labels = useMemo(() => ({ title: t('playlists.title'), emptyTitle: t('playlists.empty.title'),
     emptyDescription: t('playlists.empty.description'), create: t('playlists.create') }), [t]);
   const playback = useMemo(() => JSON.stringify({ id: current?.id ?? '', tidalId: String(current?.tidalId ?? ''),

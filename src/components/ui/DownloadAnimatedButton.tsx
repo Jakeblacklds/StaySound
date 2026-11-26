@@ -89,7 +89,7 @@ export const DownloadAnimatedButton: React.FC<DownloadAnimatedButtonProps> = ({
             hitSlop={12}
             style={styles.container}
         >
-            <Animated.View style={[styles.inner, { width: size + 10, height: size + 10, borderColor: theme.colors.outlineVariant }, animatedContainerStyle]}>
+            <Animated.View style={[styles.inner, { width: size + 10, height: size + 10, borderColor: theme.colors.outlineVariant ?? theme.colors.outline }, animatedContainerStyle]}>
                 {status !== 'idle' ? (
                     <Animated.View style={[styles.fill, { backgroundColor: status === 'error' ? theme.colors.error : theme.colors.primary }, fillStyle]}>
                         {status === 'downloading' ? <Animated.View style={[styles.shimmer, shimmerStyle]} /> : null}
@@ -99,7 +99,15 @@ export const DownloadAnimatedButton: React.FC<DownloadAnimatedButtonProps> = ({
                     <Ionicons
                         name={status === 'done' ? 'checkmark' : status === 'error' ? 'alert' : 'arrow-down'}
                         size={size - 1}
-                        color={status === 'idle' ? theme.colors.onSurfaceVariant : theme.colors.onPrimary}
+                        color={
+                            status === 'idle'
+                                ? theme.colors.onSurfaceVariant
+                                : status === 'done' || (status === 'downloading' && progress >= 55)
+                                    ? theme.colors.onPrimary
+                                    : status === 'error'
+                                        ? theme.colors.error
+                                        : theme.colors.primary
+                        }
                     />
                 </View>
             </Animated.View>

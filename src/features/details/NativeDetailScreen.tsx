@@ -4,6 +4,7 @@ import { generateArtistId } from '@/src/services/metadataService';
 import { passTracksNearby } from '@/src/services/nearbyShareService';
 import { useLibraryStore, useNotificationStore, usePlayerStore } from '@/src/stores';
 import { usePerformanceProfile, useTheme } from '@/src/theme';
+import { ensureColorContrast, mixHexColors, pickReadableColor } from '@/src/utils/colorContrast';
 import { Track } from '@/src/types';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import { router, useFocusEffect } from '@/src/navigation/navigation';
@@ -47,7 +48,7 @@ const labelsByLanguage = {
 };
 
 export default function NativeDetailScreen({ kind, id }: { kind: Kind; id: string }) {
-    const { theme, config } = useTheme();
+    const { theme, config, isDark } = useTheme();
     const performance = usePerformanceProfile();
     const { language } = useI18n();
     const insets = useSafeAreaInsets();
@@ -84,12 +85,32 @@ export default function NativeDetailScreen({ kind, id }: { kind: Kind; id: strin
     const artistInfo = useMemo(() => ({
         photo: info?.photo_url || '', biography: info?.biography || '', loading: String(isLoading),
     }), [info, isLoading]);
-    const appearance = useMemo(() => ({
-        background: theme.colors.background, surface: theme.colors.surfaceVariant,
-        primary: colors.primary, onPrimary: colors.onPrimary, text: colors.text,
-        paletteBackground: colors.background, dark: String(colors.isDark),
-        lightweight: String(config.lightweightMode || !performance.enableAnimatedBackgrounds),
-    }), [theme.colors, colors, config.lightweightMode, performance.enableAnimatedBackgrounds]);
+    const appearance = useMemo(() => {
+        const useLocalPalette = performance.enableDynamicColors && config.dynamicColors;
+        const primary = isDark
+            ? (useLocalPalette ? ensureColorContrast(colors.primary, theme.colors.background, {
+                minRatio: 4.5, targetColor: '#FFFFFF', fallbackColor: theme.colors.primary,
+            }) : theme.colors.primary)
+            : (useLocalPalette ? ensureColorContrast(colors.primary, theme.colors.background, {
+                minRatio: 4.5, targetColor: '#0B0B0C', fallbackColor: theme.colors.primary,
+            }) : theme.colors.primary);
+        const onPrimary = pickReadableColor(primary, ['#FFFFFF', '#0B0B0C', theme.colors.onPrimary]);
+        const paletteBackground = isDark
+            ? (useLocalPalette ? colors.background : theme.colors.background)
+            : (useLocalPalette ? mixHexColors(theme.colors.background, colors.primary, 0.14) : theme.colors.background);
+        return {
+            background: theme.colors.background,
+            surface: theme.colors.surfaceVariant,
+            outlineVariant: theme.colors.outlineVariant || '',
+            primary,
+            onPrimary,
+            text: isDark ? (useLocalPalette ? colors.text : theme.colors.onBackground) : theme.colors.onBackground,
+            paletteBackground,
+            dark: String(isDark),
+            motion: config.lightweightMode ? 'off' : 'on',
+            lightweight: String(config.lightweightMode || !performance.enableAnimatedBackgrounds),
+        };
+    }, [theme.colors, colors, isDark, config.dynamicColors, config.lightweightMode, performance.enableDynamicColors, performance.enableAnimatedBackgrounds]);
     const focused = useRef(false);
     useFocusEffect(useCallback(() => { focused.current = true; return () => { focused.current = false; }; }, []));
     const onAction = useCallback(({ nativeEvent: event }: NativeSyntheticEvent<DetailAction>) => {
@@ -132,7 +153,7 @@ export default function NativeDetailScreen({ kind, id }: { kind: Kind; id: strin
     if (!NativeView) return null;
     // The Kotlin container owns Android hardware and predictive Back.
     return <>
-        <StatusBar barStyle={colors.isDark ? 'light-content' : 'dark-content'} />
+        <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
         <NativeView style={styles.screen} catalog={catalog} selection={selection} artistInfo={artistInfo}
             appearance={appearance} labels={labelsByLanguage[language]} currentTrackId={currentTrackId}
             topInset={insets.top} bottomInset={120 + insets.bottom} onAction={onAction} />

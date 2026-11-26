@@ -40,7 +40,7 @@ internal object SearchMotion {
 internal class DownloadStateButton(context: Context, private val style: SearchStyle) :
     expo.modules.playerchrome.DownloadStateButton(context) {
     override fun onDraw(canvas: Canvas) {
-        accent = style.color("primary"); errorInk = style.ink("error")
+        accent = style.ink("primary"); errorInk = style.ink("error")
         super.onDraw(canvas)
     }
 }
@@ -62,7 +62,11 @@ internal class SkeletonRowView(context: Context, private val style: SearchStyle)
     }
 
     override fun onDraw(canvas: Canvas) {
-        val base = ColorUtils.setAlphaComponent(style.color("surfaceVariant"), 150)
+        val base = if (style.dark) {
+            ColorUtils.setAlphaComponent(style.color("surfaceVariant"), 150)
+        } else {
+            ColorUtils.blendARGB(style.color("background"), style.color("onSurface"), 0.08f)
+        }
         paint.color = base
         val art = 52f * density
         val copyStart = art + 14f * density
@@ -79,7 +83,11 @@ internal class SkeletonRowView(context: Context, private val style: SearchStyle)
         val span = width * 1.6f
         val phase = (SystemClock.uptimeMillis() % 1500L) / 1500f
         val x = -width * 0.6f + span * phase
-        val highlight = ColorUtils.setAlphaComponent(style.color("onSurface"), 22)
+        val highlight = if (style.dark) {
+            ColorUtils.setAlphaComponent(style.color("onSurface"), 22)
+        } else {
+            0xB8FFFFFF.toInt()
+        }
         shine.shader = LinearGradient(x - 90f * density, 0f, x + 90f * density, 0f,
             intArrayOf(0, highlight, 0), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
         rect.set(0f, 0f, art, art); canvas.drawRoundRect(rect, 12f * density, 12f * density, shine)

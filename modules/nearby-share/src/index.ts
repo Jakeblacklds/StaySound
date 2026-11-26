@@ -29,6 +29,7 @@ interface NativeNearbyShare {
     hasPermissions(): boolean;
     requestPermissions(): Promise<boolean>;
     setReceiving(enabled: boolean, name: string): Promise<void>;
+    setAppearance?(dark: boolean, surface: string): void;
     send(bundle: NearbySendBundle): Promise<NearbySendResult>;
     sendMany(bundles: NearbySendBundle[]): Promise<NearbySendResult>;
     finishReceive(transferId: string, ok: boolean, message: string): Promise<void>;
@@ -57,6 +58,10 @@ export async function requestNearbyPermissions(): Promise<boolean> {
 
 export async function setNearbyReceiving(enabled: boolean, name: string): Promise<void> {
     await Native?.setReceiving(enabled, name);
+}
+
+export function setNearbyAppearance(dark: boolean, surface: string): void {
+    try { Native?.setAppearance?.(dark, surface); } catch { /* older native APK without setAppearance */ }
 }
 
 export async function sendNearby(bundle: NearbySendBundle): Promise<NearbySendResult> {

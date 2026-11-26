@@ -111,6 +111,7 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
     private val appearance = expo.modules.playerchrome.AppearanceTween(this, frameMs = 48) { value ->
         if (style.colors != value) {
             style.colors = value; paint(); rows.notifyItemRangeChanged(0, rows.itemCount); creator?.paint()
+            if (wide && pane.visibility == VISIBLE) catalog.find(selection.id)?.let(paneHero::bind)
             sheet?.let { it.paint(); it.panel.paint() }
         }
     }
@@ -139,6 +140,8 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         }
         response.optString("message").takeIf { it.isNotBlank() && isAttachedToWindow }?.let { message ->
             Snackbar.make(frame, message, Snackbar.LENGTH_LONG).apply {
+                setBackgroundTint(style.ink)
+                setTextColor(style.background)
                 (view.layoutParams as? FrameLayout.LayoutParams)?.let { it.bottomMargin = bottomInset; view.layoutParams = it }
             }.show()
         }
@@ -182,7 +185,7 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         val panel = AddSongsPanel(style, p.id, { catalog }, { action, id, name, requestId ->
             emit(action, id = id, name = name, requestId = requestId)
         }) { sheet?.dismiss() }
-        sheet = AddSongsSheet(ui, style, panel).apply {
+        sheet = AddSongsSheet(expo.modules.playerchrome.stayThemeContext(context, style.dark), style, panel).apply {
             setOnDismissListener { if (sheet === this) { sheet = null; revealArrivals() } }
             show()
         }
@@ -212,7 +215,7 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         backdrop.visibility = if (selection.screen == "detail" && !style.lightweight) VISIBLE else GONE
         backdrop.bind(p?.artwork.orEmpty())
         wash.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
-            style.alpha(style.background, 210), style.alpha(style.background, 245), style.background))
+            style.alpha(style.background, if (style.dark) 210 else 232), style.alpha(style.background, 245), style.background))
         toolbar.removeAllViews(); toolbar.setPadding(style.dp(16), style.dp(8), style.dp(16), style.dp(6))
         if (selection.screen == "list") {
             toolbar.addView(style.text(labels["title"] ?: "Playlists", 30f, 900), LinearLayout.LayoutParams(0, -2, 1f))
@@ -265,8 +268,10 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
     private fun icon(kind: String, label: String, fill: Boolean = false, click: () -> Unit): FrameLayout = FrameLayout(ui).apply {
         layoutParams = LinearLayout.LayoutParams(style.dp(if (fill) 72 else 48), style.dp(if (fill) 72 else 48))
         addView(PlaylistGlyph(style, kind, if (fill) style.onPrimary else style.primary), FrameLayout.LayoutParams(style.dp(if (fill) 30 else 24), style.dp(if (fill) 30 else 24), Gravity.CENTER))
-        background = style.shape(if (fill) style.primary else style.alpha(style.surface, 220), if (fill) 36 else 24)
-        foreground = style.ripple(36); contentDescription = label; isClickable = true; isFocusable = true
+        background = if (fill) style.shape(style.primary, 36)
+            else if (style.dark) style.shape(style.alpha(style.surface, 220), 24)
+            else style.shape(style.variant, 24, style.outlineVariant)
+        foreground = style.ripple(36, onDark = if (fill) !style.dark else style.dark); contentDescription = label; isClickable = true; isFocusable = true
         setOnClickListener { click() }
         accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
@@ -274,10 +279,16 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
             }
         }
     }
-    private fun field(hint: String, value: String = "", multiline: Boolean = false): Pair<TextInputLayout, TextInputEditText> {
-        val shell = TextInputLayout(ui).apply {
+    private fun field(hint: String, value: String = "", multiline: Boolean = false, ctx: Context = expo.modules.playerchrome.stayThemeContext(context, style.dark)): Pair<TextInputLayout, TextInputEditText> {
+        val strokes = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+            intArrayOf(style.primary, style.outline),
+        )
+        val shell = TextInputLayout(ctx).apply {
             this.hint = hint; boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
-            boxStrokeColor = style.primary; defaultHintTextColor = ColorStateList.valueOf(style.subtle)
+            setBoxStrokeColorStateList(strokes)
+            defaultHintTextColor = ColorStateList.valueOf(style.subtle)
+            hintTextColor = ColorStateList.valueOf(style.primary)
             setBoxCornerRadii(style.dp(14).toFloat(), style.dp(14).toFloat(), style.dp(14).toFloat(), style.dp(14).toFloat())
         }
         val input = TextInputEditText(shell.context).apply {
@@ -515,10 +526,12 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
             number.text = "${index + 1}"; title.text = song.title; artist.text = song.subtitle
             artist.setTextColor(style.subtle)
             art.bind(song.artwork); foreground = style.ripple()
-            more.background = style.shape(style.alpha(style.surface, 220), 24)
+            more.background = if (style.dark) style.shape(style.alpha(style.surface, 220), 24)
+                else style.shape(style.variant, 24, style.outlineVariant)
+            more.foreground = style.ripple(24)
             (more.getChildAt(0) as? PlaylistGlyph)?.ink = style.primary
             more.contentDescription = "Opciones de ${song.title}"
-            ring.accent = style.primary; ring.errorInk = style.color("error", android.graphics.Color.RED)
+            ring.accent = style.primary; ring.errorInk = style.color("error", if (style.dark) 0xFFFFB4AB.toInt() else 0xFFC62828.toInt())
             state()
             arriving = next.memberId in arrivals && sheet == null
             if (arriving) { arrivals.remove(next.memberId); arrive() }
@@ -576,12 +589,14 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
     }
     private fun menu(title: String, options: List<Pair<String, () -> Unit>>) {
         dialog?.dismiss()
-        dialog = MaterialAlertDialogBuilder(ui).setTitle(title).setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
+        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
+        dialog = MaterialAlertDialogBuilder(themed).setTitle(title).setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
             .setNegativeButton("Cancel", null).show()
     }
     private fun confirm(title: String, message: String, label: String, action: () -> Unit) {
         dialog?.dismiss()
-        dialog = MaterialAlertDialogBuilder(ui).setTitle(title).setMessage(message).setNegativeButton("Cancel", null)
+        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
+        dialog = MaterialAlertDialogBuilder(themed).setTitle(title).setMessage(message).setNegativeButton("Cancel", null)
             .setPositiveButton(label) { _, _ -> action() }.show()
     }
     private fun trackMenu(entry: Entry) {
@@ -626,7 +641,8 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
                 confirm("¿Eliminar playlist?", "Se eliminará \"${p.name}\". Las canciones permanecerán en tu biblioteca.", "Eliminar") { emit("deletePlaylist") }
             })
             setCover(artwork)
-            alert = MaterialAlertDialogBuilder(ui).setTitle("Edit playlist").setView(ScrollView(ui).apply { addView(content) })
+            val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
+            alert = MaterialAlertDialogBuilder(themed).setTitle("Edit playlist").setView(ScrollView(themed).apply { addView(content) })
                 .setNegativeButton("Cancel", null).setPositiveButton("Save", null).create()
             alert?.setOnDismissListener {
                 if (!committed) emit("cancelCover", requestId = requestId)
@@ -665,15 +681,20 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         }
         fun paint(active: Boolean) {
             isSelected = active
-            background = style.shape(style.alpha(if (active) style.variant else style.surface, 150), 24, style.alpha(if (active) style.primary else style.outline, 70))
+            val fill = if (active) style.variant else if (style.dark) style.alpha(style.surface, 150) else style.surface
+            val border = if (active) style.primary else if (style.dark) style.alpha(style.outline, 70) else style.outlineVariant
+            background = style.shape(fill, 24, border)
+            foreground = style.ripple(24)
             indicator.background = style.shape(if (active) style.primary else android.graphics.Color.TRANSPARENT, 2)
             title.setTextColor(if (active) style.ink else style.subtle); subtitle.setTextColor(style.subtle)
+            chevron.ink = if (active) style.primary else style.subtle
             chevron.rotation = if (active) 270f else 180f
         }
     }
     private inner class Creator : LinearLayout(ui) {
         private var path = ""
         private var loading = false
+        private val kicker = style.text("Crear playlist", 12f, 800, style.primary)
         private val hero = style.text("¿Cómo quieres\nempezar?", 34f, 800)
         private val manual = column()
         private val spotify = column()
@@ -687,7 +708,7 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         private val manualOption = PathChoice("Crear desde cero", "Ponle nombre y agrega canciones de tu biblioteca") { select("manual") }
         init {
             orientation = VERTICAL
-            addView(gap(28)); addView(style.text("Crear playlist", 12f, 800, style.primary)); addView(gap(6)); addView(hero); addView(gap(28))
+            addView(gap(28)); addView(kicker); addView(gap(6)); addView(hero); addView(gap(28))
             addView(spotifyOption); addView(gap(16))
             spotify.addView(url.first); spotify.addView(importButton); spotify.addView(progress); spotify.addView(error); addView(spotify)
             addView(gap(12)); addView(manualOption); addView(gap(16))
@@ -700,7 +721,20 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
             create.isEnabled = false; setLoading(false); updatePath(); paint()
         }
         fun paint() {
+            kicker.setTextColor(style.primary)
             hero.setTextColor(style.ink)
+            error.setTextColor(style.color("error", if (style.dark) 0xFFFFB4AB.toInt() else 0xFFC62828.toInt()))
+            progress.setIndicatorColor(style.primary)
+            val strokes = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                intArrayOf(style.primary, style.outline),
+            )
+            listOf(name, url).forEach { (shell, input) ->
+                shell.setBoxStrokeColorStateList(strokes)
+                shell.defaultHintTextColor = ColorStateList.valueOf(style.subtle)
+                shell.hintTextColor = ColorStateList.valueOf(style.primary)
+                input.setTextColor(style.ink); input.setHintTextColor(style.subtle)
+            }
             listOf(create, importButton).forEach { it.backgroundTintList = ColorStateList.valueOf(style.primary); it.setTextColor(style.onPrimary) }
             spotifyOption.paint(path == "spotify"); manualOption.paint(path == "manual")
         }

@@ -45,10 +45,11 @@ internal class SearchSheets(private val context: Context, private val style: Sea
         if (kind == next && dialog?.isShowing == true) return
         dismiss()
         kind = next
-        val sheet = BottomSheetDialog(context)
+        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
+        val sheet = BottomSheetDialog(themed)
         dialog = sheet
-        val container = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val body = ScrollView(context).apply { isFillViewport = false; addView(container) }
+        val container = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL }
+        val body = ScrollView(themed).apply { isFillViewport = false; addView(container) }
         content = container; scroll = body
         sheet.setContentView(body)
         sheet.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -68,40 +69,55 @@ internal class SearchSheets(private val context: Context, private val style: Sea
             insets
         }
         rebuild()
-        sheet.setOnShowListener { sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED }
+        sheet.setOnShowListener {
+            expo.modules.playerchrome.stayStyleBottomSheet(sheet, style.color("surface"), style.dark, style.dp(24).toFloat())
+            sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+        }
         sheet.show()
         ViewCompat.requestApplyInsets(body)
         if (next == "mirrors") emit("mirrorsVisible", "", "true")
     }
 
     private fun params() = LinearLayout.LayoutParams(-1, -2)
-    private fun button(title: String, selected: Boolean = false, action: () -> Unit) = MaterialButton(
-        context, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+    private fun button(title: String, selected: Boolean = false, ctx: Context = content?.context ?: context, action: () -> Unit) = MaterialButton(
+        ctx, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
         text = title; isAllCaps = false; minimumHeight = style.dp(56)
         gravity = Gravity.CENTER_VERTICAL or Gravity.START
         textSize = 15f; typeface = style.font(if (selected) 700 else 500)
         setPadding(style.dp(12), style.dp(10), style.dp(12), style.dp(10))
-        setTextColor(style.ink(if (selected) "primary" else "onSurface", "surface"))
+        val accent = style.ink("primary", "surface")
+        setTextColor(if (selected) accent else style.ink("onSurface", "surface"))
+        rippleColor = ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, if (style.dark) 38 else 26))
         if (selected) {
-            icon = context.stayIcon("check")
-            iconTint = ColorStateList.valueOf(style.ink("primary", "surface"))
+            icon = ctx.stayIcon("check")
+            iconTint = ColorStateList.valueOf(accent)
         }
         setOnClickListener { action() }
     }
     private fun option(title: String, description: String = "", selected: Boolean = false,
         enabled: Boolean = true, action: () -> Unit) {
-        val item = button(if (description.isEmpty()) title else "$title\n$description", selected, action)
+        val item = button(if (description.isEmpty()) title else "$title\n$description", selected, action = action)
         item.isEnabled = enabled; item.alpha = if (enabled) 1f else 0.5f
         item.contentDescription = "$title. $description" + if (selected) ". Seleccionado" else ""
         content?.addView(item, params())
     }
     private fun rebuild() {
         val container = content ?: return
+        val themed = container.context
         val offset = scroll?.scrollY ?: 0
         container.removeAllViews()
-        container.setPadding(style.dp(16), style.dp(18), style.dp(16), style.dp(24))
-        container.setBackgroundColor(style.color("surface"))
-        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
+        container.setPadding(style.dp(16), style.dp(10), style.dp(16), style.dp(24))
+        container.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        dialog?.let {
+            expo.modules.playerchrome.stayStyleBottomSheet(it, style.color("surface"), style.dark, style.dp(24).toFloat())
+        }
+        val handle = android.widget.FrameLayout(themed).apply {
+            addView(android.view.View(themed).apply {
+                background = style.shape(androidx.core.graphics.ColorUtils.setAlphaComponent(style.ink("onSurface", "surface"), if (style.dark) 64 else 48), 2)
+            }, android.widget.FrameLayout.LayoutParams(style.dp(34), style.dp(4), Gravity.CENTER))
+        }
+        container.addView(handle, LinearLayout.LayoutParams(-1, style.dp(20)))
+        val header = LinearLayout(themed).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, style.dp(4), 0, style.dp(8)) }
         val heading = style.text(22f, 700).apply {
             setTextColor(style.ink("onSurface", "surface")); isAccessibilityHeading = true
             text = when (kind) { "quality" -> "Fidelidad"; "mirrors" -> "Servidores"
@@ -167,11 +183,21 @@ internal class SearchSheets(private val context: Context, private val style: Sea
                 }
                 container.addView(note, params())
                 fun input(label: String, secret: Boolean): TextInputEditText {
-                    val field = TextInputLayout(context).apply {
+                    val accent = style.ink("primary", "surface")
+                    val muted = style.ink("onSurfaceVariant", "surface")
+                    val strokeStates = ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                        intArrayOf(accent, style.color("outline")),
+                    )
+                    val field = TextInputLayout(themed).apply {
                         hint = label; boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
-                        defaultHintTextColor = ColorStateList.valueOf(style.ink("onSurfaceVariant", "surface"))
-                        boxStrokeColor = style.color("primary")
-                        if (secret) endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
+                        defaultHintTextColor = ColorStateList.valueOf(muted)
+                        hintTextColor = ColorStateList.valueOf(accent)
+                        setBoxStrokeColorStateList(strokeStates)
+                        if (secret) {
+                            endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
+                            setEndIconTintList(ColorStateList.valueOf(muted))
+                        }
                     }
                     val edit = TextInputEditText(field.context).apply {
                         setSingleLine(true); textSize = 16f; minimumHeight = style.dp(56)
@@ -187,10 +213,11 @@ internal class SearchSheets(private val context: Context, private val style: Sea
                 }
                 username = input("Usuario", false).apply { setText(credentials["username"].orEmpty()) }
                 password = input("Contraseña", true).apply { setText(credentials["password"].orEmpty()) }
-                save = MaterialButton(context).apply {
+                val saveBg = style.ink("primary", "surface")
+                save = MaterialButton(themed).apply {
                     isAllCaps = false; minimumHeight = style.dp(48)
-                    backgroundTintList = ColorStateList.valueOf(style.color("primary"))
-                    setTextColor(style.ink("onPrimary", "primary"))
+                    backgroundTintList = ColorStateList.valueOf(saveBg)
+                    setTextColor(expo.modules.playerchrome.stayContrastInk(saveBg))
                     setOnClickListener {
                         val user = username?.text?.toString()?.trim().orEmpty()
                         val secret = password?.text?.toString()?.trim().orEmpty()

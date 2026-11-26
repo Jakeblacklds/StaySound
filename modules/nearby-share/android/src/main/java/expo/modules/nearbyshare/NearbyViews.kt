@@ -29,11 +29,11 @@ internal fun Context.shareText(size: Float, weight: Int, ink: Int) = TextView(th
 
 internal fun roundSurface(ink: Int, radius: Float) = GradientDrawable().apply { setColor(ink); cornerRadius = radius }
 
-/** Accent from the request may be too dark to read on the sheet; lift it until it is. */
-internal fun readableAccent(accent: Int): Int {
+/** Accent from the request may lack contrast on the sheet; clamp lightness for the sheet's mode. */
+internal fun readableAccent(accent: Int, dark: Boolean = true): Int {
     val hsl = FloatArray(3)
     ColorUtils.colorToHSL(accent, hsl)
-    hsl[2] = hsl[2].coerceIn(0.58f, 0.78f)
+    hsl[2] = if (dark) hsl[2].coerceIn(0.58f, 0.78f) else hsl[2].coerceIn(0.18f, 0.44f)
     return ColorUtils.HSLToColor(hsl)
 }
 

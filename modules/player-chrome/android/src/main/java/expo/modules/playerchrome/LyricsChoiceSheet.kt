@@ -36,10 +36,12 @@ class LyricsChoiceSheet(
         val density = context.resources.displayMetrics.density
         fun dp(value: Float) = value * density
         fun px(value: Int) = (value * density).toInt()
-        val ui = ContextThemeWrapper(context, com.google.android.material.R.style.Theme_Material3_DayNight_NoActionBar)
+        val ui = stayThemeContext(context, dark)
         val sheet = BottomSheetDialog(ui)
         dialog = sheet
-        val ink = if (dark) Color.WHITE else 0xff19191d.toInt()
+        val sheetBg = if (dark) 0xff151519.toInt() else 0xfff8f8fa.toInt()
+        val safeAccent = stayReadableAccent(accent, sheetBg, dark)
+        val ink = if (dark) Color.WHITE else 0xff0b0b0c.toInt()
         val secondary = withAlpha(ink, .67f)
         fun copy(value: String, size: Float, weight: Int = 500, color: Int = ink) = ui.chromeText(size, weight).apply {
             text = value; setTextColor(color); importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
@@ -49,7 +51,7 @@ class LyricsChoiceSheet(
         val body = LinearLayout(ui).apply {
             orientation = LinearLayout.VERTICAL; clipToOutline = true
             background = GradientDrawable().apply {
-                setColor(if (dark) 0xff151519.toInt() else 0xfff7f7f9.toInt())
+                setColor(sheetBg)
                 cornerRadii = floatArrayOf(dp(24f), dp(24f), dp(24f), dp(24f), 0f, 0f, 0f, 0f)
             }
             setPadding(0, 0, 0, maxOf(bottomInsetPx, px(16)))
@@ -73,7 +75,8 @@ class LyricsChoiceSheet(
             val wordLevel = choice.optBoolean("wordLevel")
             val row = LinearLayout(ui).apply {
                 gravity = Gravity.CENTER_VERTICAL; minimumHeight = px(72); setPadding(px(20), px(12), px(20), px(12)); isFocusable = true
-                if (selected) background = surface(withAlpha(accent, .1f), 0f)
+                if (selected) background = surface(withAlpha(safeAccent, .1f), 0f)
+                foreground = stayRipple(safeAccent, 0f, dark)
             }
             val info = LinearLayout(ui).apply { orientation = LinearLayout.VERTICAL }
             val badges = LinearLayout(ui).apply { gravity = Gravity.CENTER_VERTICAL }
@@ -81,7 +84,7 @@ class LyricsChoiceSheet(
                 setPadding(px(7), px(3), px(7), px(3)); background = surface(withAlpha(tint, .14f), dp(6f))
             }
             badges.addView(copy(choice.optString("provider").ifEmpty { "Letra" }, 16f, 600), LinearLayout.LayoutParams(-2, -2).apply { rightMargin = px(10) })
-            badges.addView(badge(if (wordLevel) "palabra por palabra" else "línea por línea", if (wordLevel) accent else secondary))
+            badges.addView(badge(if (wordLevel) "palabra por palabra" else "línea por línea", if (wordLevel) safeAccent else secondary))
             info.addView(badges)
             val seconds = choice.optDouble("duration", 0.0).toInt()
             val duration = if (seconds > 0) "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}" else ""
@@ -96,7 +99,7 @@ class LyricsChoiceSheet(
             ).filter { it.isNotEmpty() }.joinToString(" / ")
             if (detail.isNotEmpty()) info.addView(copy(detail, 11.5f, 400, secondary), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(5) })
             row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-            if (selected) row.addView(copy("En uso", 11f, 700, accent), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(8) })
+            if (selected) row.addView(copy("En uso", 11f, 700, safeAccent), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(8) })
             row.contentDescription = "${choice.optString("provider")}, ${if (wordLevel) "palabra por palabra" else "línea por línea"}${if (selected) ", en uso" else ""}"
             row.setOnClickListener { dismiss(); if (!selected) onChoose(id) }
             list.addView(row)
@@ -107,6 +110,7 @@ class LyricsChoiceSheet(
         sheet.setContentView(body)
         sheet.setOnDismissListener { if (dialog === sheet) dialog = null }
         sheet.setOnShowListener {
+            stayStyleBottomSheet(sheet, Color.TRANSPARENT, dark, dp(24f))
             val container = sheet.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)
             container?.setBackgroundColor(Color.TRANSPARENT)
             container?.layoutParams = container?.layoutParams?.apply { height = (heightPx * .68f).toInt().coerceAtLeast(px(260)) }

@@ -121,7 +121,9 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
     }
     private fun repaint() {
         back.contentDescription = style.label("back")
-        back.background = style.shape(ColorUtils.setAlphaComponent(style.surface, 180), 20)
+        back.background = if (style.dark) style.shape(ColorUtils.setAlphaComponent(style.surface, 180), 20)
+            else style.shape(ColorUtils.setAlphaComponent(style.background, 232), 20, style.outlineVariant)
+        back.foreground = style.ripple(20)
         backGlyph.tint = style.ink
         rows.notifyItemRangeChanged(0, rows.itemCount)
         if (wide) page?.let(paneHero::bind)
@@ -132,8 +134,11 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
     private fun paintBackdrop() {
         frame.setBackgroundColor(style.background)
         val tone = style.color("paletteBackground", style.background)
-        wash.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
-            ColorUtils.setAlphaComponent(tone, 195), ColorUtils.setAlphaComponent(tone, 225), style.background))
+        wash.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, if (style.dark) {
+            intArrayOf(ColorUtils.setAlphaComponent(tone, 195), ColorUtils.setAlphaComponent(tone, 225), style.background)
+        } else {
+            intArrayOf(ColorUtils.setAlphaComponent(tone, 215), ColorUtils.setAlphaComponent(style.background, 238), style.background)
+        })
         backdrop.visibility = if (style.lightweight) GONE else VISIBLE
         wash.visibility = if (style.lightweight) GONE else VISIBLE
         if (!isAttachedToWindow) return
@@ -150,7 +155,8 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
     private fun emit(name: String, id: String) { page?.action(name, id)?.let { onAction(it.payload()) } }
     private fun queueMenu(track: DetailTrack) {
         dialog?.dismiss()
-        dialog = MaterialAlertDialogBuilder(ui).setTitle(track.title)
+        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
+        dialog = MaterialAlertDialogBuilder(themed).setTitle(track.title)
             .setItems(arrayOf(style.label("queue"))) { _, _ -> emit("queue", track.id) }
             .setNegativeButton(style.label("cancel"), null).show()
         // Dialog owns Back while open. Otherwise Android Back belongs to the existing router stack.
@@ -349,7 +355,9 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
         }
         fun bind(track: DetailTrack, index: Int) {
             val playing = currentTrackId == track.id
-            setBackgroundColor(if (playing) ColorUtils.setAlphaComponent(style.primary, 32) else Color.TRANSPARENT)
+            setBackgroundColor(if (playing) ColorUtils.setAlphaComponent(style.primary, if (style.dark) 32 else 22) else Color.TRANSPARENT)
+            foreground = style.ripple(0)
+            queue.foreground = style.ripple()
             number.text = if (playing) "▶" else (index + 1).toString(); number.setTextColor(if (playing) style.primary else style.subtle)
             art.visibility = if (page?.selection?.kind == "artist") VISIBLE else GONE
             art.bind(track.thumbnail.ifEmpty { track.artwork }, track.artwork)
@@ -399,6 +407,7 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
                 card.addView(subtitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = style.dp(4) })
             }
             fun bind(album: DetailAlbum) {
+                card.foreground = style.ripple()
                 art.bind(album.artwork, album.thumbnail); title.text = album.title; title.setTextColor(style.ink)
                 subtitle.text = album.artist; subtitle.setTextColor(style.subtle)
                 card.contentDescription = "${album.title}, ${album.artist}"

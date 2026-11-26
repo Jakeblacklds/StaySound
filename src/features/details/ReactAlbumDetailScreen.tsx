@@ -76,29 +76,29 @@ export default function AlbumDetailScreen() {
                     <View style={styles.albumInfo}>
                         <Text
                             variant="labelMedium"
-                            style={[styles.albumKicker, { color: albumColors.primary }]}
+                            style={[styles.albumKicker, { color: isDark ? albumColors.primary : theme.colors.primary }]}
                         >
                             ÁLBUM
                         </Text>
                         <Text
-                            style={[styles.albumTitle, { color: albumColors.text }]}
+                            style={[styles.albumTitle, { color: isDark ? albumColors.text : theme.colors.onBackground }]}
                             numberOfLines={3}
                         >
                             {album.name}
                         </Text>
-                        <Text style={[styles.albumArtist, { color: albumColors.primary }]} numberOfLines={2}>
+                        <Text style={[styles.albumArtist, { color: isDark ? albumColors.primary : theme.colors.primary }]} numberOfLines={2}>
                             {album.artist}
                         </Text>
-                        <Text style={[styles.albumMeta, { color: albumColors.isDark ? 'rgba(255,255,255,0.68)' : 'rgba(0,0,0,0.56)' }]}>
+                        <Text style={[styles.albumMeta, { color: isDark ? 'rgba(255,255,255,0.68)' : theme.colors.onSurfaceVariant }]}>
                             {tracks.length} canciones · {formatDuration(totalDuration)}
                         </Text>
                         {tracks[0] ? (
                             <Pressable
                                 onPress={() => handleTrackPress(tracks[0])}
-                                style={[styles.playAlbumButton, { backgroundColor: albumColors.primary }]}
+                                style={[styles.playAlbumButton, { backgroundColor: isDark ? albumColors.primary : theme.colors.primary }]}
                             >
-                                <CustomIcon name="Play" size={18} color={albumColors.onPrimary} />
-                                <Text style={[styles.playAlbumLabel, { color: albumColors.onPrimary }]}>Reproducir</Text>
+                                <CustomIcon name="Play" size={18} color={isDark ? albumColors.onPrimary : theme.colors.onPrimary} />
+                                <Text style={[styles.playAlbumLabel, { color: isDark ? albumColors.onPrimary : theme.colors.onPrimary }]}>Reproducir</Text>
                             </Pressable>
                         ) : null}
                     </View>
@@ -107,13 +107,13 @@ export default function AlbumDetailScreen() {
                 {/* Track list header */}
                 <Text
                     variant="titleSmall"
-                    style={[styles.trackListTitle, { color: albumColors.text, opacity: 0.6 }]}
+                    style={[styles.trackListTitle, { color: isDark ? albumColors.text : theme.colors.onBackground, opacity: 0.65 }]}
                 >
                     TRACKS
                 </Text>
             </View>
         );
-    }, [album, albumColors, handleTrackPress, theme.colors.onSurfaceVariant, theme.colors.surfaceVariant, tracks, totalDuration]);
+    }, [album, albumColors, handleTrackPress, isDark, theme.colors, tracks, totalDuration]);
 
     if (!album) {
         return (
@@ -125,7 +125,7 @@ export default function AlbumDetailScreen() {
 
     return (
         <View style={styles.container}>
-            <StatusBar barStyle={albumColors.isDark ? 'light-content' : 'dark-content'} />
+            <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
             <TidalAtmosphere sourceUri={album.artwork || album.artworkThumb} mode="artwork" />
 
             {/* Back Button */}

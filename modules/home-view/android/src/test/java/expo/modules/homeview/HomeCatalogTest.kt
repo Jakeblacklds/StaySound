@@ -10,53 +10,60 @@ class HomeCatalogTest {
         .put("id", id).put("title", "Song $id").put("dateAdded", added)
         .apply { downloaded?.let { put("downloadedAt", it) } }
     private fun catalog(songs: List<JSONObject>, albums: List<JSONObject> = emptyList()) = HomeCatalog(
-        JSONObject().put("songs", JSONArray(songs)).put("albums", JSONArray(albums)).toString(), 42L)
+        JSONObject().put("songs", JSONArray(songs)).put("albums", JSONArray(albums)).toString())
+    /** Every song lands on one fixed day unless it is newer than 1000. */
+    private val days: (Long) -> String = { if (it >= 1000) "Hoy" else "Antes" }
 
-    @Test fun emptyLibraryKeepsHistoryAndScanAction() {
-        val rows = catalog(emptyList()).rows(listOf(HomeItem("stream", "Stream")), false)
-        assertEquals(listOf("hero", "recentlyPlayed", "empty"), rows.map { it.key })
+    @Test fun emptyLibraryKeepsTopHistoryAndScanAction() {
+        val rows = catalog(emptyList()).rows(listOf(HomeItem("stream", "Stream")), days)
+        assertEquals(listOf("top", "recentlyPlayed", "empty"), rows.map { it.key })
         assertEquals("stream", rows[1].items.single().id)
     }
-    @Test fun sectionsRetainTheirOrderAndLimits() {
-        val songs = (1..30).map { song("$it", it.toLong(), it.toLong()) }
-        val rows = catalog(songs).rows((1..20).map { HomeItem("r$it", "Recent") }, false)
-        assertEquals(listOf("hero", "picks", "recentlyPlayed", "recentDownloads", "recentlyAdded"), rows.map { it.key })
-        assertEquals(listOf(5, 10, 10, 12, 15), rows.map { it.items.size })
-        assertEquals("30", rows.first { it.key == "recentDownloads" }.items.first().id)
-        assertEquals("30", rows.first { it.key == "recentlyAdded" }.items.first().id)
+    @Test fun addedSongsAreGroupedByDayNewestFirstAndCapped() {
+        val songs = (1..30).map { song("$it", if (it > 27) 1000L + it else it.toLong()) }
+        val rows = catalog(songs).rows((1..20).map { HomeItem("r$it", "Recent") }, days)
+        assertEquals(10, rows.first { it.key == "recentlyPlayed" }.items.size)
+        val added = rows.dropWhile { it.key != "section:recentlyAdded" }.drop(1).takeWhile { !it.key.startsWith("section:") && it.key != "empty" }
+        assertEquals(listOf("day:Hoy", "track:30", "track:29", "track:28", "day:Antes", "track:27", "track:26", "track:25", "track:24", "track:23"),
+            added.map { it.key })
+        assertEquals("Hoy", added.first().text)
     }
-    @Test fun picksMatchExistingSignedHashAndRemainStableWhenHistoryChanges() {
-        val input = (1..25).map { song("track_$it") }
-        val catalog = catalog(input)
-        val expected = input.sortedBy { (it.getString("id") + 42L).hashCode() }.take(10).map { it.getString("id") }
-        assertEquals(expected, catalog.picks.map { it.id })
-        assertEquals(catalog.rows(emptyList(), false).first(), catalog.rows(listOf(HomeItem("recent", "Recent")), false).first())
-        assertEquals(8, catalog.rows(emptyList(), true).first().items.size)
+    @Test fun countsCoverTheWholeLibrary() {
+        val songs = listOf(song("a").put("artist", "Rosalía"), song("b").put("artist", "rosalía "), song("c").put("artist", "Karol G"), song("d"))
+        val albums = (1..9).map { JSONObject().put("id", "al$it").put("trackIds", JSONArray()) }
+        val counts = catalog(songs, albums).counts
+        assertEquals(HomeCounts(songs = 4, playlists = 0, albums = 9, artists = 2), counts)
     }
-    @Test fun albumRecencyUsesLatestMemberAndMissingMembersDoNotWin() {
+    @Test fun albumRecencyUsesLatestMemberAndPairsTwoPerRow() {
         val older = JSONObject().put("id", "old").put("title", "Old").put("trackIds", JSONArray(listOf("a", "missing")))
         val newest = JSONObject().put("id", "new").put("title", "New").put("trackIds", JSONArray(listOf("b")))
         val empty = JSONObject().put("id", "empty").put("trackIds", JSONArray())
-        val row = catalog(listOf(song("a", 10), song("b", 100)), listOf(older, empty, newest))
-            .rows(emptyList(), false).first { it.key == "albumsSection" }
-        assertEquals(listOf("new", "old", "empty"), row.items.map { it.id })
-    }
-    @Test fun missingDownloadDatesAreExcludedButEpochZeroIsValid() {
-        val rows = catalog(listOf(song("none"), song("zero", downloaded = 0),
-            song("null").put("downloadedAt", JSONObject.NULL), song("text").put("downloadedAt", "3")))
-            .rows(emptyList(), false)
-        assertEquals(listOf("zero"), rows.first { it.key == "recentDownloads" }.items.map { it.id })
+        val rows = catalog(listOf(song("a", 10), song("b", 100)), listOf(older, empty, newest)).rows(emptyList(), days)
+        val pairs = rows.filter { it.key.startsWith("albums:") }
+        assertEquals(listOf(listOf("new", "old"), listOf("empty")), pairs.map { row -> row.items.map { it.id } })
     }
     @Test fun duplicateIdsAreRemovedAndHistoryUsesCurrentMetadata() {
         val rows = catalog(listOf(song("a"), song("a"), song("b")))
-            .rows(listOf(HomeItem("a", "Stale title"), HomeItem("remote", "Remote")), false)
-        assertEquals(2, rows.first { it.key == "picks" }.items.size)
+            .rows(listOf(HomeItem("a", "Stale title"), HomeItem("remote", "Remote")), days)
+        assertEquals(2, rows.count { it.key.startsWith("track:") })
         assertEquals(listOf("Song a", "Remote"), rows.first { it.key == "recentlyPlayed" }.items.map { it.title })
     }
     @Test fun playlistsSortByUpdateTimeAndMalformedCatalogSurfacesFailure() {
         val json = """{"playlists":[{"id":"a","name":"A","updatedAt":1},{"id":"b","name":"B","updatedAt":2}]}"""
-        assertEquals(listOf("b", "a"), HomeCatalog(json, 1).playlists.map { it.id })
-        assertTrue(runCatching { HomeCatalog("invalid json", 1) }.isFailure)
+        assertEquals(listOf("b", "a"), HomeCatalog(json).playlists.map { it.id })
+        assertTrue(runCatching { HomeCatalog("invalid json") }.isFailure)
+    }
+    @Test fun qualityBadgeAndDuration() {
+        assertEquals("24-BIT", HomeItem("1", "S", codec = "flac", bitDepth = 24).qualityBadge)
+        assertEquals("FLAC", HomeItem("1", "S", codec = "flac", bitDepth = 16).qualityBadge)
+        assertEquals("", HomeItem("1", "S").qualityBadge)
+        assertEquals("4:18", HomeItem("1", "S", duration = 258_000).durationLabel)
+        assertEquals("", HomeItem("1", "S").durationLabel)
+    }
+    @Test fun nowPlayingParsesAndClampsProgress() {
+        val parsed = HomeNowPlaying.parse("""{"id":"x","title":"T","artist":"A","playing":true,"loaded":true,"progress":1.7}""")!!
+        assertEquals("x", parsed.item.id); assertTrue(parsed.playing); assertEquals(1f, parsed.progress)
+        assertNull(HomeNowPlaying.parse(""))
     }
     @Test fun artworkUsesFullResolutionWithThumbnailAsFallback() {
         val full = HomeItem("1", "Song", artwork = "content://full", thumbnail = "file:///thumb.jpg")

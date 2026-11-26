@@ -271,13 +271,15 @@ internal class SkeletonRow(private val style: PlaylistStyle) : View(style.contex
         canvas.drawRoundRect(rect, bar / 2, bar / 2, with)
     }
     override fun onDraw(canvas: Canvas) {
-        paint.color = style.alpha(style.variant, 150)
+        paint.color = if (style.dark) style.alpha(style.variant, 150)
+            else androidx.core.graphics.ColorUtils.blendARGB(style.background, style.ink, 0.08f)
         shapes(canvas, paint)
         if (!Motion.enabled() || style.lightweight) return
         val phase = (SystemClock.uptimeMillis() % 1500L) / 1500f
         val x = -width * .6f + width * 1.6f * phase
+        val shimmer = if (style.dark) style.alpha(style.ink, 24) else 0xB8FFFFFF.toInt()
         shine.shader = LinearGradient(x - 90f * density, 0f, x + 90f * density, 0f,
-            intArrayOf(0, style.alpha(style.ink, 24), 0), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(0, shimmer, 0), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
         shapes(canvas, shine)
         if (isShown) postInvalidateOnAnimation()
     }
@@ -450,8 +452,10 @@ internal class PillButton(private val style: PlaylistStyle, icon: String, privat
     }
     fun paint() {
         val ink = if (filled) style.onPrimary else style.ink
-        background = style.shape(if (filled) style.primary else style.alpha(style.ink, 26), 999)
-        foreground = style.ripple(999)
+        background = if (filled) style.shape(style.primary, 999)
+            else if (style.dark) style.shape(style.alpha(style.ink, 26), 999)
+            else style.shape(style.variant, 999, style.outlineVariant)
+        foreground = style.ripple(999, onDark = if (filled) !style.dark else style.dark)
         glyph.ink = ink; label.setTextColor(ink); invalidate()
     }
     /** 0 hides the fill. Changes ease so a finished song advances the pill instead of jumping it. */
@@ -468,7 +472,7 @@ internal class PillButton(private val style: PlaylistStyle, icon: String, privat
         rect.set(0f, 0f, width.toFloat(), height.toFloat())
         clip.rewind(); clip.addRoundRect(rect, height / 2f, height / 2f, Path.Direction.CW)
         canvas.save(); canvas.clipPath(clip)
-        paint.color = style.alpha(style.primary, 120)
+        paint.color = style.alpha(style.primary, if (style.dark) 110 else 44)
         canvas.drawRect(0f, 0f, width * shown, height.toFloat(), paint)
         canvas.restore()
     }

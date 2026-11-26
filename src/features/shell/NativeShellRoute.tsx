@@ -16,7 +16,7 @@ export default function NativeShellRoute({ kind }: { kind: 'lyrics' | 'modal' })
     const playing = usePlayerStore(s => s.isPlaying);
     const position = usePlayerStore(s => s.positionShared);
     const lyricsSources = useSettingsStore(s => s.lyricsSources);
-    const { theme } = useTheme();
+    const { theme, isDark } = useTheme();
     const insets = useSafeAreaInsets();
     const focused = useIsFocused();
     const [karaoke, setKaraoke] = useState(true);
@@ -66,9 +66,9 @@ export default function NativeShellRoute({ kind }: { kind: 'lyrics' | 'modal' })
             album: option.albumName, duration: option.durationSec, provider: option.providerLabel,
             wordLevel: option.wordLevel, exact: option.isExactMatch,
         })),
-        colors: theme.colors,
+        colors: theme.colors, dark: isDark,
     }), [kind, id, track?.title, track?.artist, playing, karaoke, loading, payload, lineSynced, resolved, result?.error,
-        selected?.id, choices, theme.colors]);
+        selected?.id, choices, theme.colors, isDark]);
     const lyrics = useMemo(() => JSON.stringify(payload?.lyrics || []), [payload]);
     const animatedProps = useAnimatedProps(() => ({ positionMs: position.value }));
     return NativeShellScreen ? <NativeShellScreen style={{ flex: 1 }} model={model} lyrics={lyrics}

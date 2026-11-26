@@ -123,7 +123,9 @@ module.exports = {
                 'expo-splash-screen',
                 {
                     android: {
-                        backgroundColor: '#080B12',
+                        // Matches the neutral default theme so the first-spin intro starts seamlessly.
+                        backgroundColor: '#FFFFFF',
+                        dark: { backgroundColor: '#131313' },
                         drawable: {
                             icon: './assets/splashscreen-transparent.xml',
                         },

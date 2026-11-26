@@ -4978,8 +4978,10 @@ input[type="range"]::-moz-range-thumb {
 .fp-local-lyrics-button:hover,
 .fp-local-lyrics-empty button:hover { transform: translateY(-1px); }
 .fp-local-lyrics-actions {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
 }
 .fp-local-lyrics-button.secondary {

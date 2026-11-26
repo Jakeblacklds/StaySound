@@ -207,16 +207,20 @@ internal class AddSongsPanel(
         search.setTextColor(style.ink); search.setHintTextColor(style.subtle)
         clearGlyph.ink = style.subtle; clear.foreground = style.ripple(24)
         paintDock(); filters.repaint()
-        val raised = androidx.core.graphics.ColorUtils.blendARGB(style.background, style.ink, .13f)
-        tray.background = style.shape(raised, 999, style.alpha(style.ink, 28))
-        discs.forEach { it.foreground = style.shape(0, 16, raised).apply { setStroke(style.dp(2), raised) } }
+        val raised = if (style.dark) androidx.core.graphics.ColorUtils.blendARGB(style.background, style.ink, .13f)
+            else style.surface
+        tray.background = style.shape(raised, 999, if (style.dark) style.alpha(style.ink, 28) else style.outlineVariant)
+        tray.elevation = if (style.dark) 0f else style.dp(6).toFloat()
+        discs.forEach { it.paint(); it.foreground = style.shape(0, 16, raised).apply { setStroke(style.dp(2), raised) } }
         count.tint(style.ink); countLabel.setTextColor(style.ink); pending.setTextColor(style.subtle)
-        finish.background = style.shape(style.primary, 999); finish.setTextColor(style.onPrimary)
+        finish.background = style.shape(style.primary, 999); finish.foreground = style.ripple(999, onDark = !style.dark); finish.setTextColor(style.onPrimary)
         rows.notifyItemRangeChanged(0, rows.itemCount)
     }
     private fun paintDock() {
         val focused = search.hasFocus()
-        dock.background = style.shape(style.alpha(style.ink, 20), 26, if (focused) style.primary else style.alpha(style.ink, 30))
+        val fill = if (style.dark) style.alpha(style.ink, 20) else style.variant
+        val border = if (focused) style.primary else if (style.dark) style.alpha(style.ink, 30) else style.outlineVariant
+        dock.background = style.shape(fill, 26, border)
         dockGlyph.ink = if (focused) style.primary else style.subtle
     }
 
@@ -500,10 +504,7 @@ internal class AddSongsSheet(context: Context, private val style: PlaylistStyle,
         }
     }
     fun paint() {
-        findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.apply {
-            val r = style.dp(28).toFloat()
-            background = GradientDrawable().apply { setColor(style.background); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f) }
-            clipToOutline = true
-        }
+        expo.modules.playerchrome.stayStyleBottomSheet(this, style.background, style.dark, style.dp(28).toFloat())
+        findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.clipToOutline = true
     }
 }

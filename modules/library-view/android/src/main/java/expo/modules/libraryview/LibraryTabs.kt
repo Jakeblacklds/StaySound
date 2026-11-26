@@ -21,6 +21,7 @@ import com.facebook.react.common.assets.ReactFontManager
 internal class LibraryTabs(context: Context, private val select: (String) -> Unit) : LinearLayout(context) {
     private val keys = listOf("songs", "albums", "artists")
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var active = "songs"
     private var underlineLeft = 0f
     private var underlineRight = 0f
@@ -51,17 +52,18 @@ internal class LibraryTabs(context: Context, private val select: (String) -> Uni
         }
         setWillNotDraw(false)
     }
-    fun update(labels: Map<String, String>, selection: String, accent: Int, muted: Int) {
+    fun update(labels: Map<String, String>, selection: String, accent: Int, muted: Int, divider: Int = Color.TRANSPARENT) {
         val changed = selection != active
         active = selection
         paint.color = accent
+        dividerPaint.color = divider
         keys.forEachIndexed { index, key ->
             (getChildAt(index) as TextView).apply {
                 text = labels[key]
                 isSelected = selection == key
                 setTextColor(if (isSelected) accent else muted)
                 alpha = 1f
-                background = RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 32)),
+                background = RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 28)),
                     null, GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(12).toFloat() })
             }
         }
@@ -100,6 +102,10 @@ internal class LibraryTabs(context: Context, private val select: (String) -> Uni
     }
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
+        if (dividerPaint.color != Color.TRANSPARENT) {
+            val h = dp(1).coerceAtLeast(1).toFloat()
+            canvas.drawRect(0f, height - h, width.toFloat(), height.toFloat(), dividerPaint)
+        }
         canvas.drawRoundRect(underlineLeft, height - dp(4).toFloat(), underlineRight, height - dp(1).toFloat(), density * 1.5f, density * 1.5f, paint)
     }
     override fun onDetachedFromWindow() { animator?.cancel(); super.onDetachedFromWindow() }

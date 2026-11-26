@@ -52,4 +52,59 @@ class KaraokeTouchControllerTest {
         controller.cancelManualScroll()
         assertFalse(controller.isManualScrolling)
     }
+
+    private fun flick(controller: KaraokeTouchController, fromY: Float, toY: Float, onSeek: (Long) -> Unit = {}) {
+        val t = SystemClock.uptimeMillis()
+        fun send(action: Int, y: Float, at: Long) {
+            val event = MotionEvent.obtain(t, at, action, 100f, y, 0)
+            controller.onTouchEvent(event, null, emptyList(), layout, {}, onSeek)
+            event.recycle()
+        }
+        send(MotionEvent.ACTION_DOWN, fromY, t)
+        for (i in 1..6) send(MotionEvent.ACTION_MOVE, fromY + (toY - fromY) * i / 6, t + i * 8L)
+        send(MotionEvent.ACTION_UP, toY, t + 56L)
+    }
+
+    private fun runFrames(controller: KaraokeTouchController, frames: Int, frameMs: Long = 8L): Long {
+        var now = System.nanoTime()
+        repeat(frames) { now += frameMs * 1_000_000L; controller.onFrame(now) }
+        return now
+    }
+
+    @Test fun `a flick keeps coasting after the finger lifts`() {
+        val controller = KaraokeTouchController(1f).apply { setScrollBounds(min = -100_000f, max = 0f) }
+        flick(controller, 600f, 300f)
+        val atRelease = controller.scrollY
+        runFrames(controller, 30)
+        assertTrue("coasted past the release point", controller.scrollY < atRelease - 100f)
+        assertTrue("still browsing while it coasts", controller.isManualScrolling)
+    }
+
+    @Test fun `the coast is the same at 60 and 120 Hz`() {
+        val a = KaraokeTouchController(1f).apply { setScrollBounds(min = -100_000f, max = 0f) }
+        val b = KaraokeTouchController(1f).apply { setScrollBounds(min = -100_000f, max = 0f) }
+        flick(a, 600f, 300f); flick(b, 600f, 300f)
+        runFrames(a, 120, 16L); runFrames(b, 240, 8L)
+        assertEquals(a.scrollY, b.scrollY, 40f)
+    }
+
+    @Test fun `a tap on a coasting list stops it without seeking`() {
+        val controller = KaraokeTouchController(1f).apply {
+            setScrollBounds(min = -100_000f, max = 0f)
+            setSeekOnTapEnabled(true)
+        }
+        flick(controller, 600f, 300f)
+        runFrames(controller, 5)
+        var seeked = false
+        val t = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(t, t + 30, action, 100f, 300f, 0)
+            controller.onTouchEvent(event, null, emptyList(), layout, {}, { seeked = true })
+            event.recycle()
+        }
+        val stopped = controller.scrollY
+        runFrames(controller, 20)
+        assertFalse(seeked)
+        assertEquals(stopped, controller.scrollY, 0.01f)
+    }
 }

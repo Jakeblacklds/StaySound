@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StaySound · Buscar que conoce tu gusto</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root { --page: #E9E9EB; --text: #111; --muted: #6B6B70; --panel: #fff; --pline: #DCDCDF;
+    --bg: #FFFFFF; --ink: #0B0B0C; --sub: #6E6E73; --faint: #A1A1A6; --card: #F2F2F3; --line: #E6E6E8; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --page: #0B0B0C; --text: #F2F2F3; --muted: #9A9AA0; --panel: #161618; --pline: #2A2A2D; } }
+  :root[data-theme="dark"] { --page: #0B0B0C; --text: #F2F2F3; --muted: #9A9AA0; --panel: #161618; --pline: #2A2A2D; }
+  .dark-app { --bg: #0E0E0F; --ink: #F4F4F5; --sub: #9C9CA1; --faint: #6A6A70; --card: #1B1B1D; --line: #262629; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--page); color: var(--text); font-family: 'Hanken Grotesk', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  main { min-height: 100vh; display: flex; flex-wrap: wrap; gap: 40px; align-items: flex-start; justify-content: center; padding: 32px 16px; }
+  aside { width: 400px; max-width: 100%; padding-top: 8px; }
+  aside h1 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 8px; }
+  aside > p { color: var(--muted); line-height: 1.55; margin: 0 0 16px; font-size: 15px; }
+  .toggle { display: flex; gap: 8px; margin: 0 0 18px; }
+  .toggle button { font: inherit; font-weight: 600; font-size: 14px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--pline); background: transparent; color: var(--text); cursor: pointer; }
+  .toggle button.on { background: var(--text); color: var(--page); border-color: var(--text); }
+  .card { background: var(--panel); border: 1px solid var(--pline); border-radius: 16px; padding: 14px 16px; margin-bottom: 10px; }
+  .card h3 { margin: 0 0 4px; font-size: 15.5px; letter-spacing: -0.01em; }
+  .card p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.5; }
+  .card code { font-size: 12.5px; background: color-mix(in srgb, var(--text) 7%, transparent); padding: 1px 5px; border-radius: 5px; }
+  aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 24px 0 10px; }
+  aside ul { margin: 0; padding-left: 18px; line-height: 1.6; font-size: 14.5px; }
+  aside li { margin-bottom: 6px; }
+
+  .phone { width: 360px; max-width: 100%; height: 780px; border-radius: 46px; padding: 10px; background: #1A1A1C; box-shadow: 0 30px 80px rgba(0,0,0,.25), inset 0 0 0 2px #2C2C2F; flex-shrink: 0; position: sticky; top: 24px; }
+  .screen { position: relative; height: 100%; border-radius: 37px; overflow: hidden; background: var(--bg); color: var(--ink); }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; padding-bottom: 150px; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .status { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 6px 26px 0; font-size: 13px; font-weight: 600; }
+  .status i { display: inline-block; width: 22px; height: 10px; border: 1.3px solid currentColor; border-radius: 3px; position: relative; }
+  .status i::after { content: ''; position: absolute; inset: 1.5px 5px 1.5px 1.5px; background: currentColor; border-radius: 1px; }
+  .title { padding: 4px 16px 0; font-size: 28px; font-weight: 800; letter-spacing: -0.03em; }
+  .search { margin: 12px 16px 0; height: 48px; border-radius: 14px; background: var(--card); display: flex; align-items: center; gap: 10px; padding: 0 14px; color: var(--sub); font-size: 15px; font-weight: 500; }
+  .recent { display: flex; gap: 8px; overflow-x: auto; padding: 12px 16px 0; scrollbar-width: none; }
+  .recent::-webkit-scrollbar { display: none; }
+  .recent span { flex-shrink: 0; height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--line); display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 600; }
+  .recent span svg { color: var(--faint); }
+
+  section { padding: 0 16px; }
+  .h { margin: 28px 0 12px; }
+  .h h3 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
+  .h small { display: block; font-size: 13px; color: var(--sub); margin-top: 2px; }
+  .rail { display: flex; gap: 12px; overflow-x: auto; margin: 0 -16px; padding: 0 16px; scrollbar-width: none; }
+  .rail::-webkit-scrollbar { display: none; }
+
+  /* mixes */
+  .mix { width: 150px; flex-shrink: 0; }
+  .mix .art { width: 150px; height: 150px; border-radius: 12px; display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; position: relative; }
+  .mix .art > div { width: 100%; height: 100%; }
+  .mix .art b { position: absolute; left: 8px; bottom: 8px; font-size: 12px; font-weight: 800; letter-spacing: .02em; background: var(--bg); color: var(--ink); padding: 3px 7px; border-radius: 6px; }
+  .mix .t { font-size: 14px; font-weight: 600; margin-top: 8px; line-height: 1.3; }
+  .mix .a { font-size: 12.5px; color: var(--sub); margin-top: 2px; }
+
+  /* new releases */
+  .rel { display: flex; gap: 12px; align-items: center; padding: 8px 0; }
+  .rel .cover { width: 64px; height: 64px; border-radius: 9px; flex-shrink: 0; }
+  .rel .meta { flex: 1; min-width: 0; }
+  .rel .when { font-size: 12px; font-weight: 700; color: var(--sub); letter-spacing: .02em; }
+  .rel .t { font-size: 15px; font-weight: 700; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+  .rel .a { font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .round { width: 40px; height: 40px; border-radius: 50%; border: 1px solid var(--line); display: grid; place-items: center; flex-shrink: 0; color: var(--ink); }
+  .round.fill { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+  /* because you listened */
+  .row { display: flex; align-items: center; gap: 12px; height: 60px; }
+  .row .cover { width: 48px; height: 48px; border-radius: 7px; flex-shrink: 0; }
+  .row .meta { flex: 1; min-width: 0; }
+  .row .t { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+  .row .a { font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tag { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); color: var(--sub); margin-left: 4px; }
+  .dl { width: 36px; height: 40px; display: grid; place-items: center; color: var(--sub); }
+  .playall { display: flex; gap: 8px; margin: 0 0 6px; }
+  .playall span { height: 36px; padding: 0 14px; border-radius: 18px; display: flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 700; }
+  .playall .p { background: var(--ink); color: var(--bg); }
+  .playall .s { border: 1px solid var(--line); }
+
+  /* artists */
+  .artist { width: 104px; flex-shrink: 0; text-align: center; }
+  .artist .face { width: 104px; height: 104px; border-radius: 50%; }
+  .artist .t { font-size: 14px; font-weight: 600; margin-top: 8px; }
+  .artist .a { font-size: 12px; color: var(--sub); margin-top: 1px; line-height: 1.3; }
+
+  /* playlists */
+  .pl { width: 140px; flex-shrink: 0; }
+  .pl .cover { width: 140px; height: 140px; border-radius: 10px; position: relative; overflow: hidden; }
+  .pl .cover span { position: absolute; left: 10px; top: 10px; right: 10px; font-size: 15px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1; color: #fff; }
+  .pl .t { font-size: 14px; font-weight: 600; margin-top: 8px; }
+  .pl .a { font-size: 12.5px; color: var(--sub); }
+
+  .mini { position: absolute; left: 8px; right: 8px; bottom: 76px; height: 58px; border-radius: 14px; background: var(--ink); color: var(--bg); display: flex; align-items: center; gap: 11px; padding: 0 8px; box-shadow: 0 8px 24px rgba(0,0,0,.16); }
+  .mini .cover { width: 42px; height: 42px; border-radius: 7px; }
+  .mini .meta { flex: 1; } .mini .t { font-size: 14px; font-weight: 700; } .mini .a { font-size: 12.5px; opacity: .65; }
+  nav { position: absolute; left: 0; right: 0; bottom: 0; height: 70px; background: var(--bg); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr); padding-bottom: 8px; }
+  nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 600; color: var(--faint); text-decoration: none; }
+  nav a.on { color: var(--ink); }
+
+  .cover, .face, .art > div { position: relative; overflow: hidden; }
+  .c1 { background: radial-gradient(circle at 50% 50%, #F2C14E 0 26%, transparent 26.5%), #D9472B; }
+  .c2 { background: linear-gradient(#1F3B5A 0 62%, #E8DCC4 62%); }
+  .c3 { background: repeating-linear-gradient(90deg, #111 0 8px, #EEE 8px 16px); }
+  .c4 { background: radial-gradient(circle at 30% 70%, #9BC4A5 0 34%, transparent 34.5%), #2F4A3A; }
+  .c5 { background: linear-gradient(135deg, #F4B6C2 0 50%, #6B2D5C 50%); }
+  .c6 { background: #E9E4D8; }
+  .c7 { background: radial-gradient(circle, #0B0B0C 0 18%, #3A3A3D 18.5% 20%, #0B0B0C 20.5% 40%, #3A3A3D 40.5% 42%, #0B0B0C 42.5%), #0B0B0C; }
+  .c8 { background: linear-gradient(#F0E3A0 0 33%, #E9A23B 33% 66%, #B5452E 66%); }
+  .c9 { background: conic-gradient(from 200deg, #3C5BD8, #84D2F6, #3C5BD8); }
+  .f1 { background: radial-gradient(circle at 50% 38%, #E8C4A8 0 22%, transparent 22.5%), radial-gradient(circle at 50% 100%, #2B2B2E 0 45%, transparent 45.5%), #B9C7D6; }
+  .f2 { background: radial-gradient(circle at 50% 38%, #C9946F 0 22%, transparent 22.5%), radial-gradient(circle at 50% 100%, #7A2E2E 0 45%, transparent 45.5%), #E8DFC9; }
+  .f3 { background: radial-gradient(circle at 50% 38%, #F0CDB2 0 22%, transparent 22.5%), radial-gradient(circle at 50% 100%, #1F4E5A 0 45%, transparent 45.5%), #F3C9D3; }
+  .f4 { background: radial-gradient(circle at 50% 38%, #A8714F 0 22%, transparent 22.5%), radial-gradient(circle at 50% 100%, #3D3D70 0 45%, transparent 45.5%), #CFE3C8; }
+  .p1 { background: linear-gradient(160deg, #B5452E, #4A1A12); }
+  .p2 { background: linear-gradient(160deg, #3C5BD8, #10183D); }
+  .p3 { background: linear-gradient(160deg, #2F4A3A, #0E1A13); }
+</style>
+</head>
+<body>
+<main>
+  <div class="phone"><div class="screen" id="app">
+    <div class="scroll">
+      <div class="status"><span>9:41</span><i></i></div>
+      <div class="title">Buscar</div>
+      <div class="search">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        Canciones, artistas o discos
+      </div>
+      <div class="recent">
+        <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>peso pluma</span>
+        <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>la llorona</span>
+        <span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Rels B</span>
+      </div>
+
+      <section>
+        <div class="h"><h3>Tus mezclas</h3><small>Se renuevan cada mañana</small></div>
+        <div class="rail">
+          <div class="mix"><div class="art"><div class="c4"></div><div class="c8"></div><div class="c1"></div><div class="c3"></div><b>1</b></div><div class="t">Bad Bunny, Karol G, Feid y más</div><div class="a">50 canciones · 22 nuevas</div></div>
+          <div class="mix"><div class="art"><div class="c2"></div><div class="c7"></div><div class="c6"></div><div class="c9"></div><b>2</b></div><div class="t">Natalia Lafourcade, Carla Morrison y más</div><div class="a">50 canciones · 19 nuevas</div></div>
+          <div class="mix"><div class="art"><div class="c5"></div><div class="c9"></div><div class="c3"></div><div class="c2"></div><b>3</b></div><div class="t">Rosalía, Bad Gyal, Ralphie Choo y más</div><div class="a">50 canciones · 25 nuevas</div></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="h"><h3>Nuevo de tus artistas</h3><small>Lanzamientos de los últimos 30 días</small></div>
+        <div class="rel"><div class="cover c8"></div><div class="meta"><div class="when">HACE 3 DÍAS · SENCILLO</div><div class="t">Si Antes Te Hubiera Conocido</div><div class="a">Karol G</div></div><div class="round fill"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg></div></div>
+        <div class="rel"><div class="cover c2"></div><div class="meta"><div class="when">HACE 12 DÍAS · ÁLBUM</div><div class="t">Cancionera</div><div class="a">Natalia Lafourcade · 14 canciones</div></div><div class="round fill"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg></div></div>
+      </section>
+
+      <section>
+        <div class="h"><h3>Porque escuchaste Nuevayol</h3><small>Bad Bunny · y artistas que suenan parecido</small></div>
+        <div class="playall"><span class="p"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg>Escuchar todo</span><span class="s">Guardar como playlist</span></div>
+        <div class="row"><div class="cover c3"></div><div class="meta"><div class="t">Gatita</div><div class="a">Bellakath<span class="tag">HI-RES</span></div></div><span class="dl"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span></div>
+        <div class="row"><div class="cover c4"></div><div class="meta"><div class="t">Classy 101</div><div class="a">Feid, Young Miko</div></div><span class="dl"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></span></div>
+        <div class="row"><div class="cover c1"></div><div class="meta"><div class="t">Perro Negro</div><div class="a">Bad Bunny, Feid · <b style="font-weight:600">en tu biblioteca</b></div></div><span class="dl"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></span></div>
+      </section>
+
+      <section>
+        <div class="h"><h3>Artistas que te pueden gustar</h3><small>Parecidos a los que más escuchas</small></div>
+        <div class="rail">
+          <div class="artist"><div class="face f1"></div><div class="t">Ralphie Choo</div><div class="a">Porque escuchas Rosalía</div></div>
+          <div class="artist"><div class="face f2"></div><div class="t">Silvana Estrada</div><div class="a">Porque escuchas Natalia Lafourcade</div></div>
+          <div class="artist"><div class="face f3"></div><div class="t">Young Miko</div><div class="a">Porque escuchas Karol G</div></div>
+          <div class="artist"><div class="face f4"></div><div class="t">Mora</div><div class="a">Porque escuchas Bad Bunny</div></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="h"><h3>Discos parecidos a los tuyos</h3><small>Por tu disco más escuchado: El Mal Querer</small></div>
+        <div class="rail">
+          <div class="pl"><div class="cover c9"></div><div class="t">Malamente (Remixes)</div><div class="a">Varios</div></div>
+          <div class="pl"><div class="cover c5"></div><div class="t">Cupido</div><div class="a">Tini</div></div>
+          <div class="pl"><div class="cover c6"></div><div class="t">Lo Que Queda</div><div class="a">Silvana Estrada</div></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="h"><h3>Playlists de Tidal para ti</h3><small>Esenciales de tus artistas</small></div>
+        <div class="rail">
+          <div class="pl"><div class="cover p1"><span>Bad Bunny Essentials</span></div><div class="t">Bad Bunny: Esenciales</div><div class="a">TIDAL · 40 canciones</div></div>
+          <div class="pl"><div class="cover p2"><span>Rosalía Essentials</span></div><div class="t">Rosalía: Esenciales</div><div class="a">TIDAL · 35 canciones</div></div>
+          <div class="pl"><div class="cover p3"><span>Natalia Lafourcade Essentials</span></div><div class="t">Natalia Lafourcade</div><div class="a">TIDAL · 30 canciones</div></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="mini"><div class="cover c1"></div><div class="meta"><div class="t">Nuevayol</div><div class="a">Bad Bunny</div></div></div>
+    <nav>
+      <a href="#"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3.5 10.2 12 3l8.5 7.2V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/></svg>Inicio</a>
+      <a href="#" class="on"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Buscar</a>
+      <a href="#"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 4v16M10 4v16M15 4.5l4.5 15"/></svg>Biblioteca</a>
+    </nav>
+  </div></div>
+
+  <aside>
+    <h1>Buscar que conoce tu gusto</h1>
+    <p>Hoy las sugerencias son 2 artistas al azar de tu biblioteca, se busca su nombre y se barajan 12 canciones. La propuesta usa lo que escuchas de verdad y lo que la API de Tidal ya nos da: artistas similares, discos similares, el catálogo de cada artista con sus fechas y las playlists de Tidal.</p>
+    <div class="toggle"><button class="on" data-m="light">Claro</button><button data-m="dark">Oscuro</button></div>
+
+    <h2>De dónde sale cada fila</h2>
+    <div class="card"><h3>Tu gusto, medido</h3><p>Un registro local de lo que escuchas: cada canción que pasa de 30 s suma a su artista, y lo antiguo pesa menos con el tiempo. Si saltas algo, resta. Mientras no haya historial, se usa tu biblioteca y los artistas que elegiste al entrar.</p></div>
+    <div class="card"><h3>Tus mezclas</h3><p>Tus artistas top se agrupan por parecido usando <code>/artist/similar</code>. Cada grupo es una mezcla de 50: la mitad canciones que ya tienes y la otra mitad top tracks (<code>/artist</code>) de artistas parecidos. Máximo 2 seguidas del mismo artista. Se renuevan una vez al día, no cada vez que entras.</p></div>
+    <div class="card"><h3>Nuevo de tus artistas</h3><p>Los discos y sencillos de tus ~15 artistas top, ordenados por fecha de lanzamiento. Solo se muestra lo de los últimos 30 días, como un Release Radar.</p></div>
+    <div class="card"><h3>Porque escuchaste…</h3><p>Una radio a partir de lo último que pusiste: top tracks del artista y de sus parecidos, sin repetir lo que ya sonó. Se puede escuchar entera o guardar como playlist.</p></div>
+    <div class="card"><h3>Artistas y discos parecidos</h3><p>Lo que devuelven <code>/artist/similar</code> y <code>/album/similar</code> para tus favoritos, quitando lo que ya está en tu biblioteca y diciendo <em>por qué</em> aparece.</p></div>
+    <div class="card"><h3>Playlists de Tidal</h3><p>Búsqueda de playlists (<code>/search?p=</code>) con tus artistas top, quedándose con las editoriales de Tidal (Esenciales, etc.).</p></div>
+
+    <h2>Para que no se sienta aleatorio</h2>
+    <ul>
+      <li>Todo se guarda en caché 24 h; entrar varias veces muestra lo mismo hasta el día siguiente.</li>
+      <li>Cada fila dice por qué está ahí (“Porque escuchas Rosalía”).</li>
+      <li>Mantener pulsado → “No me interesa este artista”: deja de salir.</li>
+      <li>Lo que ya tienes se marca con ✓ en vez de ofrecer descargarlo.</li>
+      <li>Las filas van apareciendo según llegan; si un mirror falla, solo se oculta esa fila.</li>
+      <li>Al escribir en el buscador, todo esto da paso a los resultados como hoy, con tus búsquedas recientes arriba.</li>
+    </ul>
+    <p style="margin-top:16px">Las portadas y fotos son de relleno.</p>
+  </aside>
+</main>
+<script>
+  document.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => {
+    document.getElementById('app').classList.toggle('dark-app', b.dataset.m === 'dark');
+    document.querySelectorAll('[data-m]').forEach((x) => x.classList.toggle('on', x === b));
+  });
+</script>
+</body>
+</html>

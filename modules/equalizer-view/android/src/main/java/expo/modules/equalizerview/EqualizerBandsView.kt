@@ -27,6 +27,7 @@ internal class EqualizerBandsView(context: Context) : View(context) {
     var accent = 0xFFFFA31A.toInt()
     var ink = 0xFFFFFFFF.toInt()
     var muted = 0xFF9A9A9A.toInt()
+    var dark = true
     var typeface: Typeface? = null
     /** Called on every step of a drag, and once more with `done` when the finger lifts. */
     var onLevel: ((band: EqBand, done: Boolean) -> Unit)? = null
@@ -49,7 +50,7 @@ internal class EqualizerBandsView(context: Context) : View(context) {
         val middle = (top + bottom) / 2f
         paint.style = Paint.Style.STROKE
         paint.strokeWidth = density
-        paint.color = ColorUtils.setAlphaComponent(muted, 70)
+        paint.color = ColorUtils.setAlphaComponent(muted, if (dark) 70 else 120)
         canvas.drawLine(paddingLeft.toFloat(), middle, (width - paddingRight).toFloat(), middle, paint)
 
         curve.reset()
@@ -62,7 +63,7 @@ internal class EqualizerBandsView(context: Context) : View(context) {
             }
         }
         paint.strokeWidth = 2f * density
-        paint.color = ColorUtils.setAlphaComponent(accent, 150)
+        paint.color = ColorUtils.setAlphaComponent(accent, if (dark) 150 else 180)
         canvas.drawPath(curve, paint)
 
         bands.forEachIndexed { position, band ->
@@ -70,7 +71,7 @@ internal class EqualizerBandsView(context: Context) : View(context) {
             val active = position == dragging
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2f * density
-            paint.color = ColorUtils.setAlphaComponent(muted, 60)
+            paint.color = ColorUtils.setAlphaComponent(muted, if (dark) 60 else 105)
             canvas.drawLine(x, top, x, bottom, paint)
             paint.strokeWidth = 4f * density
             paint.color = accent

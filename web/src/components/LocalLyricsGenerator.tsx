@@ -29,6 +29,11 @@ interface LocalLyricsGeneratorProps {
   track: Track;
   /** An existing letter to adjust; opens straight into the timing editor. */
   initialLyrics?: GeneratedLyrics | null;
+  /**
+   * Set when `initialLyrics` was downloaded (lrc.red, LRCLIB…) rather than read
+   * from the local file: it is not saved yet, so Save stays on until it is.
+   */
+  importedFrom?: string | null;
   onClose: () => void;
 }
 
@@ -410,7 +415,7 @@ function formatLyricsJson(lyrics: GeneratedLyrics): string {
   return JSON.stringify(lyrics, null, 2);
 }
 
-export function LocalLyricsGenerator({ track, initialLyrics, onClose }: LocalLyricsGeneratorProps) {
+export function LocalLyricsGenerator({ track, initialLyrics, importedFrom, onClose }: LocalLyricsGeneratorProps) {
   const [phase, setPhase] = useState<GeneratorPhase>(initialLyrics ? 'review' : 'setup');
   const [language, setLanguage] = useState<LocalLyricsLanguage>('auto');
   const [alignmentEngine, setAlignmentEngine] = useState<LyricsAlignmentEngine>('qwen-sofa');
@@ -434,7 +439,8 @@ export function LocalLyricsGenerator({ track, initialLyrics, onClose }: LocalLyr
   // Publishing is public: the Lyricsfile is shown before anything is sent.
   const [lrclibPreview, setLrclibPreview] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
-  const unsaved = jsonDirty || timingDirty;
+  const [importPending, setImportPending] = useState(!!(initialLyrics && importedFrom));
+  const unsaved = jsonDirty || timingDirty || importPending;
   const nativePath = useMemo(() => getKaraokeTrackPath(track), [track]);
   const sustainedCount = useMemo(() => draft?.lines.reduce(
     (total, line) => total + line.words.reduce(
@@ -580,8 +586,9 @@ export function LocalLyricsGenerator({ track, initialLyrics, onClose }: LocalLyr
         setEditedJson(formatLyricsJson(saved));
         setJsonDirty(false);
         setTimingDirty(false);
+        setImportPending(false);
         setConfirmDiscard(false);
-        setSavedNotice('Guardado.');
+        setSavedNotice(importPending ? 'Guardada como letra local.' : 'Guardado.');
         setError('');
       } catch (saveError) {
         setError(errorMessage(saveError));
@@ -617,6 +624,7 @@ export function LocalLyricsGenerator({ track, initialLyrics, onClose }: LocalLyr
       setSavedAligned(true);
       setJsonDirty(false);
       setTimingDirty(false);
+      setImportPending(false);
       setConfirmDiscard(false);
       setSavedNotice(aligned.alignmentNotes?.length
         ? aligned.alignmentNotes.join(' ')
@@ -632,7 +640,7 @@ export function LocalLyricsGenerator({ track, initialLyrics, onClose }: LocalLyr
     } finally {
       unlisten?.();
     }
-  }, [draft, editedJson, editedText, editorMode, nativePath, savedAligned, savingExact, track, alignmentEngine]);
+  }, [draft, editedJson, editedText, editorMode, importPending, nativePath, savedAligned, savingExact, track, alignmentEngine]);
 
   const selectEditorMode = useCallback((mode: EditorMode) => {
     if (!draft || mode === editorMode) return;
@@ -911,6 +919,11 @@ export function LocalLyricsGenerator({ track, initialLyrics, onClose }: LocalLyr
                 </span>
                 <textarea value={lrclibPreview} readOnly spellCheck={false} />
               </label>
+            ) : null}
+            {importPending && !savedNotice ? (
+              <p className="local-lyrics-saved">
+                Copia de {importedFrom}. Corrige lo que haga falta y guárdala: quedará como tu letra local.
+              </p>
             ) : null}
             {savedNotice ? <p className="local-lyrics-saved">{savedNotice}</p> : null}
             {error ? <p className="local-lyrics-error">{error}</p> : null}

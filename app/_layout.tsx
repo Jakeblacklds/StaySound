@@ -3,6 +3,7 @@ import { NativeGlobalOverlays } from '@/src/features/shell/NativeGlobalOverlays'
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import { DarkTheme, DefaultTheme, ThemeProvider as NavigationThemeProvider } from '@react-navigation/native';
 import { useFonts } from 'expo-font';
+import { StatusBar } from 'expo-status-bar';
 import { router, Stack, usePathname, useRootNavigationState } from 'expo-router';
 import { useEffect } from 'react';
 import { InteractionManager, StyleSheet, View } from 'react-native';
@@ -137,6 +138,7 @@ function RootLayoutNav({ isAppReady }: { isAppReady: boolean }) {
       <NavigationThemeProvider value={isDark ? DarkTheme : DefaultTheme}>
         <GestureHandlerRootView style={{ flex: 1 }}>
           <View style={styles.container}>
+            <StatusBar style={isDark ? 'light' : 'dark'} />
             <AppBootstraps isAppReady={isAppReady} />
             <WebAmbientBackground />
             <Stack

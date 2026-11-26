@@ -76,6 +76,13 @@ internal class NearbyShareController(
     private var receiveName = Build.MODEL ?: "StaySound"
     private var foreground = true
     private var advertising = false
+    private var darkTheme = expo.modules.playerchrome.staySystemIsDark(context)
+    private var sheetSurface: Int? = null
+
+    fun setAppearance(dark: Boolean, surface: String) {
+        darkTheme = dark
+        sheetSurface = runCatching { if (surface.isBlank()) null else android.graphics.Color.parseColor(surface) }.getOrNull()
+    }
 
     /** One or more songs to one person, in order; each starts after the previous one's ack. */
     private class Outgoing(val bundles: List<SendBundle>, val sheet: ShareSheet, val finish: (String) -> Unit) {
@@ -166,7 +173,7 @@ internal class NearbyShareController(
         val host = activity() ?: run { finish("error"); return }
         lateinit var out: Outgoing
         val first = bundles.first()
-        val sheet = ShareSheet(host, first.accent) { if (outgoing === out) endOutgoing("cancelled", null) }
+        val sheet = ShareSheet(host, first.accent, darkTheme, sheetSurface) { if (outgoing === out) endOutgoing("cancelled", null) }
         out = Outgoing(bundles.take(ShareProtocol.MAX_BATCH), sheet, finish)
         outgoing = out
         refreshAdvertising()
@@ -416,7 +423,7 @@ internal class NearbyShareController(
         val host = activity()
         if (request == null || host == null || outgoing != null || incoming != null) { client.rejectConnection(endpoint); return }
         lateinit var inc: Incoming
-        val sheet = ShareSheet(host, request.accent) { if (incoming === inc) declineOrCancel(inc) }
+        val sheet = ShareSheet(host, request.accent, darkTheme, sheetSurface) { if (incoming === inc) declineOrCancel(inc) }
         inc = Incoming(endpoint, request, sheet)
         incoming = inc
         refreshAdvertising()
@@ -453,7 +460,7 @@ internal class NearbyShareController(
         val accent = runCatching { android.graphics.Color.parseColor(offer.accent) }.getOrDefault(0xff8b7cf6.toInt())
         val request = ShareProtocol.Request(offer.sender, offer.title, offer.artist, accent, batch?.count ?: 1)
         lateinit var inc: Incoming
-        val sheet = ShareSheet(host, request.accent) { if (incoming === inc) declineOrCancel(inc) }
+        val sheet = ShareSheet(host, request.accent, darkTheme, sheetSurface) { if (incoming === inc) declineOrCancel(inc) }
         inc = Incoming(null, request, sheet, knock, batch?.id)
         incoming = inc
         refreshAdvertising()

@@ -46,7 +46,8 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
     private var strip = false
     private var playerExpanded = false
     private var previewKey: String? = null
-    private var pageColor = Color.BLACK
+    private var darkTheme = expo.modules.playerchrome.staySystemIsDark(context)
+    private var pageColor = if (darkTheme) Color.rgb(14, 14, 15) else Color.WHITE
     private var motionEnabled = true
     private val appearance = AppearanceTween(this) { applyAppearance(it) }
     private val transitions = SlotTransitions(this)
@@ -74,11 +75,12 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
         stage.addView(settings, FrameLayout.LayoutParams(dp(48), dp(48), android.view.Gravity.TOP or android.view.Gravity.END))
         placeChrome()
         bar.nativeAction = { key -> Destination.parse(key)?.let { target -> mutate { navigate(target, "navigate") } } }
-        setLabels(mapOf("/" to "Inicio", "/library" to "Biblioteca", "/tidal" to "Buscar", "/playlists" to "Playlists"))
+        setLabels(mapOf("/" to "Inicio", "/library" to "Biblioteca", "/tidal" to "Buscar"))
     }
     fun setLabels(labels: Map<String, String>) {
         settings.contentDescription = labels["/settings"] ?: "Ajustes"
-        bar.setItems(listOf("/" to "index", "/library" to "library", "/tidal" to "tidal", "/playlists" to "playlists").map {
+        // Three named tabs. Playlists open from Home's shortcut; Settings from Home's avatar.
+        bar.setItems(listOf("/" to "index", "/tidal" to "tidal", "/library" to "library").map {
             mapOf("key" to it.first, "name" to it.second, "label" to (labels[it.first] ?: it.second))
         })
     }
@@ -87,10 +89,21 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
         appearance.set(value)
     }
     private fun applyAppearance(value: Map<String, String>) {
+        darkTheme = expo.modules.playerchrome.stayIsDark(value, pageColor)
+        bar.setDark(darkTheme)
+        runCatching { bar.setSurfaceColor(Color.parseColor(value["surface"])) }
+        runCatching {
+            pageColor = Color.parseColor(value["background"])
+            stage.setBackgroundColor(pageColor)
+            updateVisibility()
+        }
         bar.setAppearance(mapOf("muted" to value["onSurfaceVariant"].orEmpty(), "accent" to value["primary"].orEmpty(), "motion" to value["motion"].orEmpty()))
-        runCatching { bar.setSurfaceColor(Color.parseColor(value["surface"])); pageColor = Color.parseColor(value["background"]); stage.setBackgroundColor(pageColor); updateVisibility() }
-        bar.setDark(value["dark"] != "false")
         runCatching { settings.imageTintList = ColorStateList.valueOf(Color.parseColor(value["onSurface"])) }
+        syncSystemBars()
+    }
+    private fun syncSystemBars() {
+        val window = owner?.window ?: return
+        expo.modules.playerchrome.stayApplySystemBars(window, darkTheme || playerExpanded)
     }
     fun setSideInsets(value: Map<String, Double>) {
         topInset = dp((value["top"] ?: 0.0).toInt())
@@ -188,8 +201,10 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
         }
         showStrip(ready && current?.showBar == true && !playerExpanded,
             intoPlayer = playerExpanded || current?.current?.destination?.path == "/player")
+        syncSystemBars()
         current?.let { bar.setActiveKey(it.activeTab) }
-        settings.visibility = if (ready && current?.current?.destination?.path == "/" && !playerExpanded) VISIBLE else GONE
+        // Home's own avatar opens Settings now; the floating gear stays hidden.
+        settings.visibility = GONE
         // At the root leave Back to the activity rather than consume it as a route pop.
         callback.isEnabled = ready && (current?.canGoBack == true || current?.onboardingRequired == true)
     }
@@ -204,6 +219,7 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
         super.onAttachedToWindow()
         val activity = appContext.currentActivity as? ComponentActivity ?: return
         owner = activity
+        syncSystemBars()
         val holder = NavigationSession.attach(activity)
         model = holder
         activity.onBackPressedDispatcher.addCallback(activity, callback)

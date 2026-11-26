@@ -77,7 +77,7 @@ const initialState: SettingsState = {
     tidalMirror: 'auto',
     style: 'material3',
     mode: 'system',
-    accentColor: '#6750A4',
+    accentColor: '#FFFFFF',
     dynamicColors: true,
     lightweightMode: false,
     schemeVariant: 'expressive',
@@ -176,7 +176,7 @@ export const useSettingsStore = create<SettingsStore>()(
         }),
         {
             name: 'staysound-settings',
-            version: 1,
+            version: 2,
             migrate: (persisted, version) => {
                 const settings = persisted as Partial<PersistedSettingsState>;
                 if (version < 1) {
@@ -184,6 +184,10 @@ export const useSettingsStore = create<SettingsStore>()(
                         'lrc-red',
                         ...(Array.isArray(settings.lyricsSources) ? settings.lyricsSources : DEFAULT_LYRICS_SOURCE_IDS),
                     ]);
+                }
+                if (version < 2 && (!settings.accentColor || settings.accentColor.toUpperCase() === '#6750A4')) {
+                    // The old purple was only ever the untouched default.
+                    settings.accentColor = '#FFFFFF';
                 }
                 return settings as SettingsStore;
             },

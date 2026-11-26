@@ -6,6 +6,7 @@ import { useLibraryStore, usePlayerStore } from '@/src/stores';
 import { useSettingsStore, type SpectrumTheme } from '@/src/stores/settingsStore';
 import { useUIStore } from '@/src/stores/uiStore';
 import { useTheme, usePerformanceProfile } from '@/src/theme';
+import { deepenAlbumPalette } from '@/src/utils/albumSurface';
 import { ensureColorContrast, mixHexColors, pickReadableColor } from '@/src/utils/colorContrast';
 import type { LyricsSourceId } from '@/src/services/lyricsSources';
 import { canSendNearby, passTracksNearby } from '@/src/services/nearbyShareService';
@@ -60,14 +61,14 @@ export function AndroidFullPlayer() {
 
     const artwork = track?.artwork || track?.artworkThumb;
     const { colors: albumColors } = useDynamicColorsWithOptions(artwork, {
-        enabled: profile.enableDynamicColors, deepenDarkBackground: true,
+        enabled: profile.enableDynamicColors, deepenDarkBackground: true, alwaysDeepen: true,
     });
     const useThemeColors = !profile.enableDynamicColors;
-    const colors = useMemo(() => useThemeColors ? {
+    const colors = useMemo(() => useThemeColors ? deepenAlbumPalette({
         primary: theme.colors.primary, secondary: theme.colors.secondary, background: theme.colors.background,
         text: theme.colors.onSurface, onPrimary: theme.colors.onPrimary, onSurface: theme.colors.onSurface,
         accent: theme.colors.primary, isDark,
-    } : albumColors, [useThemeColors, theme.colors, isDark, albumColors]);
+    }) : albumColors, [useThemeColors, theme.colors, isDark, albumColors]);
     const protectedColors = usePlayerColors({
         themeBackground: theme.colors.background, themePrimary: theme.colors.primary, isDark,
         shouldUseThemePlayerColors: useThemeColors, playerColors: colors, accentColor: colors.primary, textColor: colors.text,
@@ -128,11 +129,16 @@ export function AndroidFullPlayer() {
     const palette = useMemo(() => ({
         accent: colors.primary, meshAccent: colors.accent, secondary: colors.secondary, text: colors.text, background: colors.background,
         surface: theme.colors.surface, onPrimary, spectrum: protectedColors.protectedSpectrumGlowColor,
+        miniTitle: theme.colors.onSurface,
         miniFill: theme.colors.primaryContainer,
         miniInk: pickReadableColor(theme.colors.primaryContainer, [theme.colors.onPrimaryContainer, theme.colors.onSurface]),
         miniControl: ensureColorContrast(mixHexColors(theme.colors.onSurface, theme.colors.primary, 0.45), theme.colors.surface, {
             minRatio: 4.5, targetColor: theme.colors.onSurface, fallbackColor: theme.colors.onSurface,
         }),
+        optionsSurface: theme.colors.surface,
+        optionsText: theme.colors.onSurface,
+        optionsSecondary: theme.colors.onSurfaceVariant,
+        optionsAccent: theme.colors.primary,
         lyricsSurface: protectedColors.lyricsBaseSurface, lyricsText: protectedColors.lyricsTextColor,
         lyricsAccent: protectedColors.protectedAccentColor, lyricsHighlight: protectedColors.lyricsHighlightColor,
         lyricsGlow: protectedColors.protectedGlowColor, lyricsSpectrum: protectedColors.protectedSpectrumGlowColor,
@@ -275,7 +281,7 @@ export function AndroidFullPlayer() {
     }, [openArtist, router, lyricsState, queueSnapshot, palette.accent]);
     if (!NativeFullPlayerView || !track) return null;
     return <>
-        <StatusBar hidden={visible} animated style="light" />
+        <StatusBar hidden={visible} animated style={visible ? 'light' : (isDark ? 'light' : 'dark')} />
         <Animated.View style={[styles.root, frame]}>
             <NativeFullPlayerView style={styles.fill} model={model} visible={visible} blocked={blocked}
                 layoutConfig={geometry} palette={palette} queue={queueJson} lyrics={lyricsDocument}

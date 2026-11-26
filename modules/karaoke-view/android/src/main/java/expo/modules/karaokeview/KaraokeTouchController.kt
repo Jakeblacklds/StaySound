@@ -4,6 +4,8 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewParent
 import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.pow
 
 internal data class KaraokeTouchLayout(
     val marginLeft: Float,
@@ -28,26 +30,34 @@ internal class KaraokeTouchController {
     private var touchStartY = 0f
     private var lastTouchY = 0f
     private var velocityTracker: VelocityTracker? = null
+    // Fling speed in px per second; time-based so 60, 90 and 120 Hz screens coast alike.
     private var scrollVelocity = 0f
+    private var lastFrameNanos = 0L
     private var isTap = true
+    // A finger that lands on a coasting list only stops it; it must not seek.
+    private var caughtFling = false
     private var seekOnTapEnabled = false
     // Scroll range that keeps the first and last line reachable at the anchor.
     private var minScrollY = Float.NEGATIVE_INFINITY
     private var maxScrollY = Float.POSITIVE_INFINITY
 
-    // Fling physics — softer decay + higher cap so a flick coasts freely instead of
-    // braking almost immediately (the old 0.88 decay made the list feel "stuck").
-    private val flingDecay = 0.94f           // velocity multiplied each frame (~60fps target)
-    private val flingMinSpeed = 0.4f         // px/frame below which fling stops
-    private val flingMaxSpeed = 70f          // px/frame cap to avoid over-shoot
+    // Fling physics: exponential decay per millisecond, close to a native list's coast.
+    // Total travel ≈ v0 · tau, tau = -1 / ln(decay) ≈ 400 ms.
+    private val flingDecayPerMs = 0.9975f
+    private val flingStopSpeed = 20f                    // px/s below which the coast ends
+    private val overscrollBrakeTauMs = 45f              // past an end the coast dies quickly
+    private val minFlingSpeed: Float
+    private val maxFlingSpeed: Float
 
-    // Longer browse window before auto-scroll snaps back to the active line — gives the
-    // user room to read ahead/behind without the view yanking itself away.
+    // Browse window before auto-scroll returns to the active line. It starts counting
+    // once the list is at rest, so a long coast never gets yanked back mid-flight.
     private val manualScrollTimeoutNs = 5_000_000_000L
     private val tapSlopPx: Float
 
     constructor(density: Float) {
         tapSlopPx = 10f * density
+        minFlingSpeed = 50f * density
+        maxFlingSpeed = 8000f * density
     }
 
     fun setSeekOnTapEnabled(enabled: Boolean) {
@@ -72,25 +82,37 @@ internal class KaraokeTouchController {
     }
 
     fun onFrame(nowNanos: Long) {
-        // Only allow the browse window to expire once the finger is lifted. While the
-        // finger is down the timeout must not fire, or the spring fights the drag.
-        if (!isTouching && isManualScrolling && nowNanos > manualScrollTimeoutNanos) {
-            isManualScrolling = false
-            // Don't clear velocity here — let the fling coast after timeout
+        val dtMs = if (lastFrameNanos == 0L) 16f
+            else ((nowNanos - lastFrameNanos) / 1_000_000f).coerceIn(0f, 50f)
+        lastFrameNanos = nowNanos
+
+        if (!isManualScrolling || isTouching) {
+            if (!isManualScrolling) scrollVelocity = 0f
+            return
         }
 
-        // Apply fling momentum when not actively touching
-        if (!isManualScrolling && abs(scrollVelocity) > flingMinSpeed) {
-            scrollY += scrollVelocity
+        // Coast after release.
+        if (scrollVelocity != 0f) {
+            scrollY += scrollVelocity * dtMs / 1000f
+            val beyond = overscroll(scrollY) != 0f
+            scrollVelocity *= if (beyond) {
+                exp(-dtMs / overscrollBrakeTauMs)
+            } else {
+                flingDecayPerMs.pow(dtMs)
+            }
+            if (abs(scrollVelocity) < flingStopSpeed) scrollVelocity = 0f
             targetScrollY = scrollY
-            scrollVelocity *= flingDecay
-            if (abs(scrollVelocity) < flingMinSpeed) scrollVelocity = 0f
+            manualScrollTimeoutNanos = nowNanos + manualScrollTimeoutNs
         }
 
-        // Past either end of the words, a lifted finger lets them ease back in instead of drifting off.
-        if (isManualScrolling && !isTouching && overscroll(scrollY) != 0f) {
-            scrollVelocity = 0f
+        // At rest past either end, the words ease back in instead of drifting off.
+        if (scrollVelocity == 0f && overscroll(scrollY) != 0f) {
             targetScrollY = scrollY.coerceIn(minScrollY, maxScrollY)
+        }
+
+        // Browse window expires only once the list is at rest and the finger is lifted.
+        if (scrollVelocity == 0f && nowNanos > manualScrollTimeoutNanos) {
+            isManualScrolling = false
         }
     }
 
@@ -115,7 +137,10 @@ internal class KaraokeTouchController {
                 lastTouchY = event.y
                 isTap = true
                 isTouching = true
+                caughtFling = isManualScrolling && abs(scrollVelocity) > minFlingSpeed
                 scrollVelocity = 0f
+                // Catching a list that is springing back from an edge holds it where it is.
+                if (isManualScrolling) targetScrollY = scrollY
 
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain()
@@ -150,7 +175,12 @@ internal class KaraokeTouchController {
                 val wasDrag = !isTap
                 isTouching = false
 
-                if (seekOnTapEnabled && isTap && event.actionMasked == MotionEvent.ACTION_UP) {
+                if (caughtFling && isTap) {
+                    // The tap only stopped a coasting list: keep browsing from here.
+                    scrollVelocity = 0f
+                    isManualScrolling = true
+                    manualScrollTimeoutNanos = System.nanoTime() + manualScrollTimeoutNs
+                } else if (seekOnTapEnabled && isTap && event.actionMasked == MotionEvent.ACTION_UP) {
                     // Tap-to-seek: reset manual scroll so auto-scroll resumes
                     handleTap(
                         x = event.x,
@@ -162,9 +192,12 @@ internal class KaraokeTouchController {
                     scrollVelocity = 0f
                 } else if (wasDrag) {
                     // Manual drag ended — compute fling velocity and set timeout
-                    velocityTracker?.computeCurrentVelocity(16) // units per frame @60fps
-                    val vy = velocityTracker?.yVelocity ?: 0f
-                    scrollVelocity = vy.coerceIn(-flingMaxSpeed, flingMaxSpeed)
+                    velocityTracker?.computeCurrentVelocity(1000, maxFlingSpeed)
+                    val vy = if (event.actionMasked == MotionEvent.ACTION_UP) velocityTracker?.yVelocity ?: 0f else 0f
+                    // Released past an end, the words spring back rather than fling further out.
+                    val outward = (overscroll(scrollY) > 0f && vy > 0f) || (overscroll(scrollY) < 0f && vy < 0f)
+                    scrollVelocity = if (abs(vy) >= minFlingSpeed && !outward) vy else 0f
+                    lastFrameNanos = System.nanoTime()
                     isManualScrolling = true
                     manualScrollTimeoutNanos = System.nanoTime() + manualScrollTimeoutNs
                 } else {

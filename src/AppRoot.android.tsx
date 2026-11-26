@@ -1,10 +1,12 @@
-import React, { useEffect, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useReducedMotion } from 'react-native-reanimated';
 import { StyleSheet, View, type NativeSyntheticEvent, type ViewProps } from 'react-native';
 import { requireNativeViewManager } from 'expo-modules-core';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { MD3DarkTheme, MD3LightTheme, PaperProvider } from 'react-native-paper';
 import { useFonts } from 'expo-font';
+import { StatusBar } from 'expo-status-bar';
 import FontAwesome from '@expo/vector-icons/FontAwesome';
 import * as SplashScreen from 'expo-splash-screen';
 import { AppBootstraps } from './bootstrap/AppBootstraps';
@@ -21,6 +23,8 @@ import NativeEqualizer from './features/settings/NativeEqualizerScreen';
 import NativeDetail from './features/details/NativeDetailScreen';
 import NativeOnboarding from './features/onboarding/NativeOnboardingScreen';
 import NativeShellRoute from './features/shell/NativeShellRoute';
+import { FirstSpinIntro } from './features/intro/FirstSpinIntro';
+import { startTasteTracking } from './services/discover/tasteProfile';
 import TidalArtist from '../app/tidal-artist/[id]';
 import TidalAlbum from '../app/tidal-album/[id]';
 import TidalPlaylist from '../app/tidal-playlist/[id]';
@@ -78,6 +82,8 @@ function AndroidContent() {
     const insets = useSafeAreaInsets();
     const state = useNavigationSnapshot();
     useEffect(() => { requestNavigationSnapshot(); }, []);
+    // What you really listen to (past 30 s) feeds Buscar's recommendations.
+    useEffect(() => startTasteTracking(), []);
     const libraryReady = useLibraryStore(s => s._hasHydrated);
     const settingsReady = useSettingsStore(s => s._hasHydrated);
     const onboardingReady = useOnboardingStore(s => s._hasHydrated);
@@ -86,6 +92,11 @@ function AndroidContent() {
     const visible = usePlayerStore(s => s.playerVisible);
     const [fontsLoaded, fontError] = useFonts({ SpaceMono: require('../assets/fonts/SpaceMono-Regular.ttf'), ...FontAwesome.font });
     const ready = libraryReady && settingsReady && onboardingReady && (fontsLoaded || !!fontError);
+    // "Primera vuelta": plays each time the app is opened fresh after being closed.
+    const reduceMotion = useReducedMotion();
+    const [introDone, setIntroDone] = useState(false);
+    const finishIntro = useCallback(() => setIntroDone(true), []);
+    const showIntro = ready && !!state && !introDone && !config.lightweightMode && !reduceMotion;
     useEffect(() => { if (ready && state) void SplashScreen.hideAsync(); }, [ready, !!state]);
     useEffect(() => usePlayerStore.subscribe((next, previous) => {
         if (!projectingPlayer && next.playerVisible !== previous.playerVisible) setNativePlayerVisible(next.playerVisible);
@@ -96,6 +107,7 @@ function AndroidContent() {
     const path = state?.current.path;
     return <PaperProvider theme={paper}>
         <View style={styles.fill}>
+            <StatusBar style={visible ? 'light' : (isDark ? 'light' : 'dark')} translucent animated />
             <AppBootstraps isAppReady={ready} />
             <Host style={styles.fill} ready={ready} onboardingRequired={!completed} playerExpanded={visible}
                 appearance={appearance} bottomInset={insets.bottom} sideInsets={{ top: insets.top, left: insets.left, right: insets.right }}
@@ -108,6 +120,8 @@ function AndroidContent() {
             </Host>
             {ready && track && path !== '/onboarding' && path !== '/lyrics' && path !== '/modal' ? <AndroidFullPlayer /> : null}
             <NativeGlobalOverlays />
+            {showIntro ? <FirstSpinIntro background={theme.colors.background} ink={theme.colors.onBackground}
+                muted={theme.colors.onSurfaceVariant} dark={isDark} landOnHome={path === '/'} onDone={finishIntro} /> : null}
         </View>
     </PaperProvider>;
 }

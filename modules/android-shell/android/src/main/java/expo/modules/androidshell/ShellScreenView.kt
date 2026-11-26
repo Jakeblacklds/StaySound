@@ -56,9 +56,8 @@ class ShellScreenView(context: Context, appContext: AppContext) : ExpoView(conte
     }
     private fun openChoices() {
         val list = model.optJSONArray("choices") ?: return
-        val dark = androidx.core.graphics.ColorUtils.calculateLuminance(style.surface) < 0.5
         choiceSheet.show(list, model.optString("choiceId"), model.optString("title"), model.optString("artist"),
-            model.optLong("duration"), dark, style.primary, height, bottom)
+            model.optLong("duration"), style.dark, style.primary, height, bottom)
     }
     private fun emit(action: String, position: Double? = null, value: String? = null) {
         if (!active) return
@@ -73,6 +72,7 @@ class ShellScreenView(context: Context, appContext: AppContext) : ExpoView(conte
     fun setModel(raw: String) {
         model = JSONObject(raw)
         style.colors = model.optJSONObject("colors") ?: JSONObject()
+        style.darkOverride = if (model.has("dark")) model.optBoolean("dark") else null
         val lyrics = model.optString("kind") == "lyrics"
         column.setBackgroundColor(style.surface)
         title.text = model.optString("title"); title.setTextColor(style.text)
@@ -83,7 +83,11 @@ class ShellScreenView(context: Context, appContext: AppContext) : ExpoView(conte
         mode.contentDescription = if (model.optBoolean("karaoke", true)) "Cambiar a letras estándar" else "Cambiar a karaoke"
         // The best lyric is chosen automatically; this lists every other one the sources found.
         choices.visibility = if (lyrics && (model.optJSONArray("choices")?.length() ?: 0) > 0) VISIBLE else GONE
-        mode.setTextColor(style.primary); close.setTextColor(style.primary); choices.setTextColor(style.primary)
+        val ripple = android.content.res.ColorStateList.valueOf(
+            androidx.core.graphics.ColorUtils.setAlphaComponent(style.primary, if (style.dark) 38 else 26)
+        )
+        listOf(mode, close, choices).forEach { it.setTextColor(style.primary); it.rippleColor = ripple }
+        progress.indeterminateTintList = android.content.res.ColorStateList.valueOf(style.primary)
         val loading = model.optBoolean("loading")
         val hasLyrics = model.optBoolean("hasLyrics")
         message.text = if (lyrics) model.optString("message", "No hay lyrics para esta cancion") else "Tu música sigue contigo."

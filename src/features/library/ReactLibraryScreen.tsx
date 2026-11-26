@@ -571,7 +571,7 @@ const styles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: StyleSheet.hairlineWidth,
-        borderColor: 'rgba(255,255,255,0.12)',
+        borderColor: 'rgba(127,127,127,0.18)',
     },
     searchToggleGlyph: {
         fontSize: 19,

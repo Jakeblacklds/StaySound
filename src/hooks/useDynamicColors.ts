@@ -34,13 +34,13 @@ const DARK_DEFAULT: AlbumColors = {
 };
 
 const LIGHT_DEFAULT: AlbumColors = {
-    primary: '#6750A4',
-    secondary: '#9E8FCB',
-    background: '#F6F0FF',
-    text: '#000000',
+    primary: '#111113',
+    secondary: '#5E5E64',
+    background: '#FFFFFF',
+    text: '#0B0B0C',
     onPrimary: '#FFFFFF',
-    onSurface: '#000000',
-    accent: '#6750A4',
+    onSurface: '#0B0B0C',
+    accent: '#111113',
     isDark: false,
 };
 
@@ -61,26 +61,38 @@ interface UseDynamicColorsOptions {
      * Pull the extracted background down to a deep, low-chroma tone before it
      * is used (and before it reaches the theme). Chrome surfaces — the player
      * shell, the dock, the app background — want the artwork's *mood*, not its
-     * full poster saturation. Ignored in light mode.
+     * full poster saturation. Ignored in light mode unless `alwaysDeepen` is set.
      */
     deepenDarkBackground?: boolean;
+    /**
+     * Always deepen the returned local palette (for immersive dark surfaces
+     * like FullPlayer), while still pushing the raw artwork palette to
+     * ThemeProvider in light mode so buildReadableLightDynamicColors can derive
+     * clean light tints.
+     */
+    alwaysDeepen?: boolean;
 }
 
 export function useDynamicColorsWithOptions(imageUri: string | undefined, options?: UseDynamicColorsOptions) {
     const { config, isDark, theme, setDynamicPalette } = useTheme();
     const applyToTheme = options?.applyToTheme ?? true;
 
-    // Theme-based fallback — adapts to light/dark app theme.
-    const fallbackColors = useMemo<AlbumColors>(() => ({
-        primary: theme.colors.primary,
-        secondary: theme.colors.secondary,
-        background: theme.colors.surface,
-        text: theme.colors.onSurface,
-        onPrimary: theme.colors.onPrimary,
-        onSurface: theme.colors.onSurface,
-        accent: theme.colors.primary,
-        isDark,
-    }), [isDark, theme.colors.onPrimary, theme.colors.onSurface, theme.colors.primary, theme.colors.secondary, theme.colors.surface]);
+    // Theme-based fallback — adapts to light/dark app theme, unless the caller
+    // hosts an always-dark immersive surface (like FullPlayer).
+    const alwaysDeepen = options?.alwaysDeepen ?? false;
+    const fallbackColors = useMemo<AlbumColors>(() => {
+        const base: AlbumColors = {
+            primary: theme.colors.primary,
+            secondary: theme.colors.secondary,
+            background: theme.colors.surface,
+            text: theme.colors.onSurface,
+            onPrimary: theme.colors.onPrimary,
+            onSurface: theme.colors.onSurface,
+            accent: theme.colors.primary,
+            isDark,
+        };
+        return alwaysDeepen ? deepenAlbumPalette(base) : base;
+    }, [alwaysDeepen, isDark, theme.colors.onPrimary, theme.colors.onSurface, theme.colors.primary, theme.colors.secondary, theme.colors.surface]);
 
     const [rawColors, setRawColors] = useState<AlbumColors>(fallbackColors);
     const [isLoading, setIsLoading] = useState(false);
@@ -146,7 +158,8 @@ export function useDynamicColorsWithOptions(imageUri: string | undefined, option
             .then((raw) => {
                 if (cancelled) return;
 
-                const extracted = deepenDark ? deepenAlbumPalette(raw) : raw;
+                const extracted = (deepenDark || alwaysDeepen) ? deepenAlbumPalette(raw) : raw;
+                const forTheme = deepenDark ? extracted : raw;
 
                 setRawColors(extracted);
                 setIsLoading(false);
@@ -156,7 +169,7 @@ export function useDynamicColorsWithOptions(imageUri: string | undefined, option
 
                 // Push the full palette to ThemeProvider → allows using REAL background/primary.
                 if (applyToTheme && config.dynamicColors && config.style === 'material3') {
-                    setDynamicPalette(extracted);
+                    setDynamicPalette(forTheme);
                 }
             })
             .catch(() => {
@@ -170,7 +183,7 @@ export function useDynamicColorsWithOptions(imageUri: string | undefined, option
             cancelled = true;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [animatePalette, applyToTheme, config.dynamicColors, deepenDark, enabled, fallbackColors, imageUri, setDynamicPalette]);
+    }, [alwaysDeepen, animatePalette, applyToTheme, config.dynamicColors, deepenDark, enabled, fallbackColors, imageUri, setDynamicPalette]);
 
     return {
         colors: rawColors,

@@ -26,7 +26,7 @@ export const DetailTopBar: React.FC<DetailTopBarProps> = ({
     threshold = 220,
     onBack,
 }) => {
-    const { theme } = useTheme();
+    const { theme, isDark } = useTheme();
     const insets = useSafeAreaInsets();
 
     const barStyle = useAnimatedStyle(() => ({
@@ -56,8 +56,19 @@ export const DetailTopBar: React.FC<DetailTopBarProps> = ({
             />
 
             <View style={styles.bar}>
-                <Pressable hitSlop={16} onPress={onBack} style={styles.backButton}>
-                    <Ionicons name="chevron-back" size={26} color="#FFFFFF" />
+                <Pressable
+                    hitSlop={16}
+                    onPress={onBack}
+                    style={[
+                        styles.backButton,
+                        {
+                            backgroundColor: isDark ? 'rgba(0,0,0,0.32)' : withAlpha(theme.colors.surface, 'EB'),
+                            borderWidth: isDark ? 0 : StyleSheet.hairlineWidth,
+                            borderColor: theme.colors.outlineVariant ?? theme.colors.outline,
+                        },
+                    ]}
+                >
+                    <Ionicons name="chevron-back" size={26} color={isDark ? '#FFFFFF' : theme.colors.onSurface} />
                 </Pressable>
                 <Animated.Text
                     numberOfLines={1}
@@ -65,7 +76,7 @@ export const DetailTopBar: React.FC<DetailTopBarProps> = ({
                 >
                     {title}
                 </Animated.Text>
-                <View style={styles.backButton} />
+                <View style={styles.backSpacer} />
             </View>
         </View>
     );
@@ -90,9 +101,12 @@ const styles = StyleSheet.create({
         width: 40,
         height: 40,
         borderRadius: 20,
-        backgroundColor: 'rgba(0,0,0,0.28)',
         alignItems: 'center',
         justifyContent: 'center',
+    },
+    backSpacer: {
+        width: 40,
+        height: 40,
     },
     title: {
         ...typeScale.title,

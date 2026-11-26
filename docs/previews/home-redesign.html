@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StaySound · Inicio nuevo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --page: #E9E9EB; --text: #111; --muted: #6B6B70;
+    /* app (neutral default theme) */
+    --bg: #FFFFFF; --ink: #0B0B0C; --sub: #6E6E73; --faint: #A1A1A6; --card: #F2F2F3; --line: #E6E6E8;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --page: #0B0B0C; --text: #F2F2F3; --muted: #9A9AA0; }
+  }
+  :root[data-theme="dark"] { --page: #0B0B0C; --text: #F2F2F3; --muted: #9A9AA0; }
+  .dark-app { --bg: #0E0E0F; --ink: #F4F4F5; --sub: #9C9CA1; --faint: #6A6A70; --card: #1B1B1D; --line: #262629; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--page); color: var(--text); font-family: 'Hanken Grotesk', system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  main { min-height: 100vh; display: flex; flex-wrap: wrap; gap: 40px; align-items: flex-start; justify-content: center; padding: 32px 16px; }
+  aside { width: 340px; max-width: 100%; padding-top: 12px; }
+  aside h1 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 8px; }
+  aside p { color: var(--muted); line-height: 1.55; margin: 0 0 14px; font-size: 15px; }
+  aside h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 22px 0 8px; }
+  aside ul { margin: 0; padding-left: 18px; line-height: 1.6; font-size: 14.5px; }
+  aside li { margin-bottom: 6px; }
+  aside li b { font-weight: 700; }
+  .toggle { display: flex; gap: 8px; margin: 4px 0 6px; }
+  .toggle button { font: inherit; font-weight: 600; font-size: 14px; padding: 8px 14px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--text) 18%, transparent); background: transparent; color: var(--text); cursor: pointer; }
+  .toggle button.on { background: var(--text); color: var(--page); border-color: var(--text); }
+
+  .phone { width: 360px; max-width: 100%; height: 780px; border-radius: 46px; padding: 10px; background: #1A1A1C; box-shadow: 0 30px 80px rgba(0,0,0,.25), inset 0 0 0 2px #2C2C2F; flex-shrink: 0; }
+  .screen { position: relative; height: 100%; border-radius: 37px; overflow: hidden; background: var(--bg); color: var(--ink); }
+  .scroll { position: absolute; inset: 0; overflow-y: auto; padding-bottom: 150px; scrollbar-width: none; }
+  .scroll::-webkit-scrollbar { display: none; }
+  .status { height: 40px; display: flex; align-items: center; justify-content: space-between; padding: 6px 26px 0; font-size: 13px; font-weight: 600; }
+  .status i { display: inline-block; width: 22px; height: 10px; border: 1.3px solid currentColor; border-radius: 3px; position: relative; }
+  .status i::after { content: ''; position: absolute; inset: 1.5px 5px 1.5px 1.5px; background: currentColor; border-radius: 1px; }
+
+  /* top: search is the first thing you can do */
+  .top { padding: 6px 16px 0; display: flex; gap: 10px; align-items: center; }
+  .search { flex: 1; height: 48px; border-radius: 14px; background: var(--card); display: flex; align-items: center; gap: 10px; padding: 0 14px; color: var(--sub); font-size: 15px; font-weight: 500; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--card); display: grid; place-items: center; font-weight: 700; font-size: 15px; color: var(--sub); }
+
+  section { padding: 0 16px; }
+  .h { display: flex; align-items: baseline; justify-content: space-between; margin: 28px 0 12px; }
+  .h h3 { margin: 0; font-size: 19px; font-weight: 700; letter-spacing: -0.02em; }
+  .h a { font-size: 14px; font-weight: 600; color: var(--sub); text-decoration: none; }
+
+  /* resume */
+  .resume { margin-top: 18px; display: flex; gap: 14px; align-items: center; padding: 12px; border-radius: 18px; background: var(--card); }
+  .resume .cover { width: 72px; height: 72px; border-radius: 10px; flex-shrink: 0; }
+  .resume .meta { flex: 1; min-width: 0; }
+  .eyebrow { font-size: 12px; font-weight: 600; color: var(--sub); margin-bottom: 3px; }
+  .resume .t { font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+  .resume .a { font-size: 14px; color: var(--sub); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar { height: 3px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 12%, transparent); margin-top: 10px; overflow: hidden; }
+  .bar span { display: block; height: 100%; width: 43%; background: var(--ink); border-radius: 2px; }
+  .play { width: 48px; height: 48px; border-radius: 50%; background: var(--ink); color: var(--bg); display: grid; place-items: center; flex-shrink: 0; border: 0; cursor: pointer; transition: transform .15s; }
+  .play:active { transform: scale(.94); }
+
+  /* shortcuts */
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+  .tile { height: 64px; border-radius: 14px; border: 1px solid var(--line); display: flex; align-items: center; gap: 12px; padding: 0 12px; cursor: pointer; }
+  .tile .ic { width: 36px; height: 36px; border-radius: 10px; background: var(--card); display: grid; place-items: center; flex-shrink: 0; }
+  .tile b { display: block; font-size: 14.5px; font-weight: 700; letter-spacing: -0.01em; }
+  .tile small { display: block; font-size: 12.5px; color: var(--sub); margin-top: 1px; }
+
+  /* recent rail */
+  .rail { display: flex; gap: 12px; overflow-x: auto; margin: 0 -16px; padding: 0 16px; scrollbar-width: none; }
+  .rail::-webkit-scrollbar { display: none; }
+  .rail .item { width: 128px; flex-shrink: 0; }
+  .rail .cover { width: 128px; height: 128px; border-radius: 10px; }
+  .rail .t { font-size: 14px; font-weight: 600; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .rail .a { font-size: 13px; color: var(--sub); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* added list */
+  .day { font-size: 13px; font-weight: 600; color: var(--sub); margin: 14px 0 4px; }
+  .row { display: flex; align-items: center; gap: 12px; height: 60px; }
+  .row .cover { width: 48px; height: 48px; border-radius: 7px; flex-shrink: 0; }
+  .row .meta { flex: 1; min-width: 0; }
+  .row .t { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em; }
+  .row .a { font-size: 13px; color: var(--sub); display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+  .q { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; padding: 1px 5px; border-radius: 4px; border: 1px solid var(--line); color: var(--sub); }
+  .dur { font-size: 13px; color: var(--faint); font-variant-numeric: tabular-nums; }
+  .more { width: 32px; height: 40px; display: grid; place-items: center; color: var(--faint); }
+
+  /* albums */
+  .albums { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 12px; }
+  .albums .cover { width: 100%; aspect-ratio: 1; border-radius: 10px; }
+  .albums .t { font-size: 14px; font-weight: 600; margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .albums .a { font-size: 13px; color: var(--sub); }
+
+  /* mini player + nav */
+  .mini { position: absolute; left: 8px; right: 8px; bottom: 76px; height: 58px; border-radius: 14px; background: var(--ink); color: var(--bg); display: flex; align-items: center; gap: 11px; padding: 0 8px; box-shadow: 0 8px 24px rgba(0,0,0,.16); }
+  .mini .cover { width: 42px; height: 42px; border-radius: 7px; }
+  .mini .meta { flex: 1; min-width: 0; }
+  .mini .t { font-size: 14px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini .a { font-size: 12.5px; opacity: .65; }
+  .mini button { background: none; border: 0; color: inherit; width: 40px; height: 40px; display: grid; place-items: center; cursor: pointer; }
+  .mini .prog { position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px; background: color-mix(in srgb, var(--bg) 22%, transparent); }
+  .mini .prog span { display: block; height: 100%; width: 43%; background: var(--bg); }
+  nav { position: absolute; left: 0; right: 0; bottom: 0; height: 70px; background: var(--bg); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(3, 1fr); padding-bottom: 8px; }
+  nav a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 600; color: var(--faint); text-decoration: none; }
+  nav a.on { color: var(--ink); }
+
+  /* covers — plain, flat, like real sleeves */
+  .cover { position: relative; overflow: hidden; }
+  .c1 { background: radial-gradient(circle at 50% 50%, #F2C14E 0 26%, transparent 26.5%), #D9472B; }
+  .c2 { background: linear-gradient(#1F3B5A 0 62%, #E8DCC4 62%); }
+  .c3 { background: repeating-linear-gradient(90deg, #111 0 8px, #EEE 8px 16px); }
+  .c4 { background: radial-gradient(circle at 30% 70%, #9BC4A5 0 34%, transparent 34.5%), #2F4A3A; }
+  .c5 { background: linear-gradient(135deg, #F4B6C2 0 50%, #6B2D5C 50%); }
+  .c6 { background: #E9E4D8; }
+  .c6::after { content: 'LP'; position: absolute; left: 10%; bottom: 6%; font: 800 28px 'Hanken Grotesk'; letter-spacing: -1px; color: #1C1C1C; }
+  .c7 { background: radial-gradient(circle, #0B0B0C 0 18%, #3A3A3D 18.5% 20%, #0B0B0C 20.5% 40%, #3A3A3D 40.5% 42%, #0B0B0C 42.5%), #0B0B0C; }
+  .c8 { background: linear-gradient(#F0E3A0 0 33%, #E9A23B 33% 66%, #B5452E 66%); }
+  .c9 { background: conic-gradient(from 200deg, #3C5BD8, #84D2F6, #3C5BD8); }
+</style>
+</head>
+<body>
+<main>
+  <div class="phone"><div class="screen" id="app">
+    <div class="scroll">
+      <div class="status"><span>9:41</span><i></i></div>
+
+      <div class="top">
+        <div class="search">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          Buscar canciones o artistas
+        </div>
+        <div class="avatar">J</div>
+      </div>
+
+      <section>
+        <div class="resume">
+          <div class="cover c1"></div>
+          <div class="meta">
+            <div class="eyebrow">Seguir escuchando</div>
+            <div class="t">Nuevayol</div>
+            <div class="a">Bad Bunny</div>
+            <div class="bar"><span></span></div>
+          </div>
+          <button class="play" id="play" aria-label="Reproducir">
+            <svg id="playIc" width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg>
+          </button>
+        </div>
+
+        <div class="grid">
+          <div class="tile"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5"/></svg></div><div><b>Mezclar todo</b><small>1.284 canciones</small></div></div>
+          <div class="tile"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></div><div><b>Descargas</b><small>2 en curso</small></div></div>
+          <div class="tile"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h10M4 18h7"/><circle cx="18" cy="17" r="3"/></svg></div><div><b>Playlists</b><small>9 listas</small></div></div>
+          <div class="tile"><div class="ic"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg></div><div><b>Álbumes</b><small>112 discos</small></div></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="h"><h3>Escuchado hace poco</h3><a href="#">Historial</a></div>
+        <div class="rail">
+          <div class="item"><div class="cover c2"></div><div class="t">Lo Que Construimos</div><div class="a">Natalia Lafourcade</div></div>
+          <div class="item"><div class="cover c4"></div><div class="t">Un Verano Sin Ti</div><div class="a">Bad Bunny</div></div>
+          <div class="item"><div class="cover c5"></div><div class="t">Motomami</div><div class="a">Rosalía</div></div>
+          <div class="item"><div class="cover c8"></div><div class="t">Mañana Será Bonito</div><div class="a">Karol G</div></div>
+          <div class="item"><div class="cover c9"></div><div class="t">El Mal Querer</div><div class="a">Rosalía</div></div>
+        </div>
+      </section>
+
+      <section>
+        <div class="h"><h3>Añadido a tu biblioteca</h3><a href="#">Ver todo</a></div>
+        <div class="day">Hoy</div>
+        <div class="row"><div class="cover c3"></div><div class="meta"><div class="t">Ojitos Lindos</div><div class="a">Bad Bunny <span class="q">FLAC</span></div></div><span class="dur">4:18</span><span class="more">⋮</span></div>
+        <div class="row"><div class="cover c6"></div><div class="meta"><div class="t">Despechá</div><div class="a">Rosalía <span class="q">24-BIT</span></div></div><span class="dur">2:37</span><span class="more">⋮</span></div>
+        <div class="day">Ayer</div>
+        <div class="row"><div class="cover c7"></div><div class="meta"><div class="t">Hasta la Raíz</div><div class="a">Natalia Lafourcade <span class="q">FLAC</span></div></div><span class="dur">3:42</span><span class="more">⋮</span></div>
+        <div class="row"><div class="cover c8"></div><div class="meta"><div class="t">TQG</div><div class="a">Karol G, Shakira <span class="q">MP3</span></div></div><span class="dur">3:17</span><span class="more">⋮</span></div>
+      </section>
+
+      <section>
+        <div class="h"><h3>Tus álbumes</h3><a href="#">Ver todo</a></div>
+        <div class="albums">
+          <div><div class="cover c9"></div><div class="t">El Mal Querer</div><div class="a">Rosalía</div></div>
+          <div><div class="cover c2"></div><div class="t">Lo Que Construimos</div><div class="a">Natalia Lafourcade</div></div>
+          <div><div class="cover c4"></div><div class="t">Un Verano Sin Ti</div><div class="a">Bad Bunny</div></div>
+          <div><div class="cover c6"></div><div class="t">Musas Vol. 1</div><div class="a">Natalia Lafourcade</div></div>
+        </div>
+      </section>
+    </div>
+
+    <div class="mini">
+      <div class="cover c1"></div>
+      <div class="meta"><div class="t">Nuevayol</div><div class="a">Bad Bunny</div></div>
+      <button aria-label="Pausa" id="miniPlay"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/></svg></button>
+      <button aria-label="Siguiente"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M5 5.5v13a1 1 0 0 0 1.55.83L15 13.6V18.5a1 1 0 0 0 2 0v-13a1 1 0 0 0-2 0v4.9L6.55 4.67A1 1 0 0 0 5 5.5Z"/></svg></button>
+      <div class="prog"><span></span></div>
+    </div>
+    <nav>
+      <a href="#" class="on"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M3.5 10.2 12 3l8.5 7.2V20a1 1 0 0 1-1 1H15v-6H9v6H4.5a1 1 0 0 1-1-1z"/></svg>Inicio</a>
+      <a href="#"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Buscar</a>
+      <a href="#"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M5 4v16M10 4v16M15 4.5l4.5 15"/></svg>Biblioteca</a>
+    </nav>
+  </div></div>
+
+  <aside>
+    <h1>Inicio, versión simple</h1>
+    <p>Pensado para que tu familia lo entienda sin explicación y tú llegues a lo tuyo en un toque. Puedes desplazar dentro del teléfono.</p>
+    <div class="toggle"><button class="on" data-m="light">Claro</button><button data-m="dark">Oscuro</button></div>
+
+    <h2>Qué cambia</h2>
+    <ul>
+      <li><b>Buscar arriba del todo.</b> Es lo primero que la gente quiere hacer; deja de estar escondido en una pestaña.</li>
+      <li><b>“Seguir escuchando”</b> con un solo botón grande: abrir la app y retomar es un toque.</li>
+      <li><b>Cuatro accesos con números reales</b> (canciones, descargas en curso, listas, discos) en vez de carruseles aleatorios.</li>
+      <li><b>Historial de verdad</b>, no “selección para ti” al azar.</li>
+      <li><b>Lo añadido, por día</b> (Hoy, Ayer) con su calidad: FLAC, 24-bit, MP3. Eso es muy de StaySound.</li>
+      <li><b>Tres pestañas con nombre</b>: Inicio, Buscar, Biblioteca.</li>
+    </ul>
+
+    <h2>Qué se va (lo que suena a IA)</h2>
+    <ul>
+      <li>El saludo “Buenas noches, Jake” con el banner gigante y sus puntitos.</li>
+      <li>“Para ti” repetido dos veces con las mismas canciones al azar.</li>
+      <li>Degradados, cristal y “Ver todo” en cada fila: aquí solo donde hace falta.</li>
+    </ul>
+    <p style="margin-top:14px">Las portadas son de relleno; en la app serían las reales y darían todo el color.</p>
+  </aside>
+</main>
+<script>
+  const play = document.getElementById('play');
+  let playing = false;
+  play.onclick = () => {
+    playing = !playing;
+    play.innerHTML = playing
+      ? '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="4.5" width="4" height="15" rx="1.2"/><rect x="14" y="4.5" width="4" height="15" rx="1.2"/></svg>'
+      : '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.4-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5Z"/></svg>';
+  };
+  document.querySelectorAll('[data-m]').forEach((b) => b.onclick = () => {
+    document.getElementById('app').classList.toggle('dark-app', b.dataset.m === 'dark');
+    document.querySelectorAll('[data-m]').forEach((x) => x.classList.toggle('on', x === b));
+  });
+</script>
+</body>
+</html>

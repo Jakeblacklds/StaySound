@@ -21,16 +21,25 @@ internal class DetailStyle(val context: Context) {
     var labels = emptyMap<String, String>()
     fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     fun label(key: String) = labels[key].orEmpty()
-    fun color(key: String, fallback: Int) = runCatching { Color.parseColor(colors[key]) }.getOrDefault(fallback)
-    val background get() = color("background", Color.BLACK)
-    val ink get() = color("text", Color.WHITE)
-    val subtle get() = ColorUtils.setAlphaComponent(ink, 170)
-    val primary get() = color("primary", Color.LTGRAY)
-    val surface get() = color("surface", Color.DKGRAY)
-    val onPrimary get() = color("onPrimary", Color.BLACK)
+    fun color(key: String, fallback: Int) = runCatching {
+        val raw = colors[key]
+        if (raw.isNullOrBlank()) fallback else Color.parseColor(raw)
+    }.getOrDefault(fallback)
+    val background get() = color("background", if (expo.modules.playerchrome.staySystemIsDark(context)) Color.BLACK else Color.WHITE)
+    val dark get() = expo.modules.playerchrome.stayIsDark(colors, background)
+    val ink get() = color("text", if (dark) Color.WHITE else Color.rgb(11, 11, 12))
+    val subtle get() = ColorUtils.setAlphaComponent(ink, if (dark) 170 else 155)
+    val primary get() = expo.modules.playerchrome.stayReadableAccent(color("primary", if (dark) Color.LTGRAY else Color.rgb(17, 17, 19)), background, dark)
+    val surface get() = color("surface", if (dark) Color.DKGRAY else Color.rgb(242, 242, 243))
+    val outlineVariant get() = color("outlineVariant", expo.modules.playerchrome.stayHairline(ink, dark))
+    val onPrimary get() = expo.modules.playerchrome.stayContrastInk(primary)
     val lightweight get() = colors["lightweight"] == "true"
-    fun shape(fill: Int, radius: Int) = GradientDrawable().apply { setColor(fill); cornerRadius = dp(radius).toFloat() }
-    fun ripple(radius: Int = 16) = RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 40)), null, shape(Color.WHITE, radius))
+    fun shape(fill: Int, radius: Int, border: Int = Color.TRANSPARENT) = GradientDrawable().apply {
+        setColor(fill); cornerRadius = dp(radius).toFloat()
+        if (border != Color.TRANSPARENT) setStroke(dp(1).coerceAtLeast(1), border)
+    }
+    fun ripple(radius: Int = 16, onDark: Boolean = dark) =
+        expo.modules.playerchrome.stayRipple(primary, dp(radius).toFloat(), onDark)
     fun text(size: Float, weight: Int = 500) = TextView(context).apply {
         textSize = size; includeFontPadding = false; setTextColor(ink)
         typeface = ReactFontManager.getInstance().getTypeface("StaySound", weight, false, context.assets)

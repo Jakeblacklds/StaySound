@@ -14,31 +14,32 @@ internal class HomeRail(
     private val style: HomeStyle,
     private val album: Boolean,
     private val action: (HomeItem, Boolean) -> Unit,
-    seeAll: () -> Unit,
+    private val seeAll: (() -> Unit)?,
 ) : LinearLayout(style.context) {
-    private val title = style.text(20f, 700)
-    private val more = style.text(13f, 600)
+    private val title = style.text(19f, 700)
+    private val more = style.text(14f, 600)
     private val rail = RecyclerView(context)
     private val manager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
     private val cards = Cards()
     // Unfolded, covers grow a size so a rail shows more music without turning into thumbnails.
-    private val cardSize = ((if (album) 152 else 104) * if (resources.configuration.screenWidthDp >= 600) 1.2f else 1f).toInt()
+    private val cardSize = (128 * if (resources.configuration.screenWidthDp >= 600) 1.2f else 1f).toInt()
     var key = ""
         private set
     init {
         orientation = VERTICAL
-        setPadding(0, style.dp(8), 0, style.dp(20))
+        setPadding(0, style.dp(22), 0, style.dp(4))
         val header = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(style.dp(24), 0, style.dp(16), style.dp(12))
+            setPadding(style.dp(16), 0, style.dp(8), style.dp(12))
         }
-        title.letterSpacing = -.4f / 20f
+        title.letterSpacing = -.38f / 19f
         ViewCompat.setAccessibilityHeading(title, true)
         header.addView(title, LayoutParams(0, -2, 1f))
         more.gravity = Gravity.CENTER
         more.minWidth = style.dp(64); more.minHeight = style.dp(48)
         more.setPadding(style.dp(8), 0, style.dp(8), 0)
-        more.isFocusable = true; more.setOnClickListener { seeAll() }
+        more.isFocusable = true; more.setOnClickListener { seeAll?.invoke() }
+        more.visibility = if (seeAll == null) GONE else VISIBLE
         header.addView(more, LayoutParams(-2, -2))
         title.maxLines = 2
         addView(header, LayoutParams(-1, -2))
@@ -46,9 +47,9 @@ internal class HomeRail(
         rail.isNestedScrollingEnabled = false; rail.isHorizontalScrollBarEnabled = false
         rail.overScrollMode = OVER_SCROLL_NEVER
         rail.clipToPadding = false
-        rail.setPadding(style.dp(24), style.dp(2), style.dp(8), 0)
-        // Enough space for the full sp-scaled captions, including two-line album names.
-        val captionHeight = (76 * resources.configuration.fontScale).toInt()
+        rail.setPadding(style.dp(16), style.dp(2), style.dp(4), 0)
+        // Enough space for the sp-scaled one-line title and artist.
+        val captionHeight = (54 * resources.configuration.fontScale).toInt()
         addView(rail, LayoutParams(-1, style.dp(cardSize + 12 + captionHeight)))
     }
     fun bind(row: HomeRow, saved: Parcelable?) {
@@ -64,7 +65,7 @@ internal class HomeRail(
     fun saveScroll(): Parcelable? = manager.onSaveInstanceState()
     fun paint() {
         title.text = style.label(key); title.setTextColor(style.color("onBackground", style.ink))
-        more.text = style.label("seeAll"); more.setTextColor(style.primary); more.background = style.ripple()
+        more.text = style.label("seeAll"); more.setTextColor(style.secondary); more.background = style.ripple()
         more.contentDescription = "${style.label("seeAll")}: ${style.label(key)}"
         cards.notifyItemRangeChanged(0, cards.itemCount, "appearance")
     }
@@ -80,26 +81,26 @@ internal class HomeRail(
     }
     private inner class Card : RecyclerView.ViewHolder(HomePressLayout(style)) {
         private val root = itemView as LinearLayout
-        private val art = HomeArtwork(style, !album)
+        private val art = HomeArtwork(style, false, 10)
         private val name = style.text(14f, 600)
-        private val artist = style.text(12f)
+        private val artist = style.text(13f)
         private var bound: HomeItem? = null
         init {
             root.orientation = VERTICAL
-            root.gravity = if (album) Gravity.START else Gravity.CENTER_HORIZONTAL
+            root.gravity = Gravity.START
             root.layoutParams = RecyclerView.LayoutParams(style.dp(cardSize), -1).apply {
-                marginEnd = style.dp(16)
+                marginEnd = style.dp(12)
             }
             root.setPadding(0, 0, 0, style.dp(8))
             val size = style.dp(cardSize)
-            root.addView(art, LayoutParams(size, size).apply { bottomMargin = style.dp(12) })
-            name.maxLines = 2
+            root.addView(art, LayoutParams(size, size).apply { bottomMargin = style.dp(8) })
+            name.maxLines = 1
             artist.maxLines = 1
-            name.gravity = if (album) Gravity.START else Gravity.CENTER
-            artist.gravity = name.gravity
+            name.gravity = Gravity.START
+            artist.gravity = Gravity.START
             name.letterSpacing = -.15f / 14f
             root.addView(name, LayoutParams(-1, -2))
-            root.addView(artist, LayoutParams(-1, -2).apply { topMargin = style.dp(4) })
+            root.addView(artist, LayoutParams(-1, -2).apply { topMargin = style.dp(1) })
             root.isFocusable = true
             root.setOnClickListener { bound?.let { action(it, false) } }
             if (!album) root.setOnLongClickListener { bound?.let { action(it, true) }; true }
@@ -113,7 +114,7 @@ internal class HomeRail(
         }
         fun paint() {
             art.paint(); name.setTextColor(style.ink); artist.setTextColor(style.secondary)
-            root.foreground = style.ripple(16)
+            root.foreground = style.ripple(10)
             bound?.let { root.contentDescription = "${it.title}, ${it.artist}" }
         }
     }

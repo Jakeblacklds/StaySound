@@ -96,12 +96,12 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         grabber.background = roundSurface(alphaColor(text, 0.28f), dp(3f))
         topFade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(alphaColor(surface, 0.78f), alphaColor(surface, 0.52f), Color.TRANSPARENT))
         bottomFade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, 0x6b000000))
-        scrim.setBackgroundColor(if (model.optBoolean("dark", true)) 0x42000000 else 0x14000000)
+        scrim.setBackgroundColor(0x42000000)
         karaoke.setActiveColor(c("lyricsHighlight", "accent")); karaoke.setInactiveColor(c("lyricsInactive")); karaoke.setGlowColor(c("lyricsGlow", "accent")); karaoke.setPlayerBackgroundColor(surface)
         spectrum.setGlowColor(c("lyricsSpectrum", "spectrum")); lens.setGlowColor(c("lyricsSpectrum", "spectrum"))
         transport.colors(accent, text, c("onPrimary")); progress.accent = accent; progress.ink = secondary; progress.invalidate()
         fallback.setTextColor(text); caption.setTextColor(secondary); toggle.colors(accent)
-        loading.colors(text, c("lyricsHighlight", "accent"), model.optBoolean("dark", true))
+        loading.colors(text, c("lyricsHighlight", "accent"), true)
         tools.colors(text, secondary, accent, surface, c("lyricsBorder", "text"))
         updateToolbar()
     }
@@ -111,7 +111,7 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         title.text = track.optString("title"); artist.text = track.optString("artist"); quality.text = track.optString("quality")
         quality.visibility = if (quality.text.isEmpty()) GONE else VISIBLE
         val uri = track.optString("artwork"); art.load(uri); backdrop.load(uri, value.optBoolean("lite"))
-        backdrop.setDark(value.optBoolean("dark", true))
+        backdrop.setDark(true)
         progress.durationMs = track.optLong("duration"); offset = state.optLong("offset")
         val font = state.optString("font", "classic"); val motion = state.optString("profile", "velvet")
         if (lastFont != font) { lastFont = font; karaoke.setLyricsFont(font) }
@@ -267,8 +267,10 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
     private fun openChoices() {
         val choices = state.optJSONArray("choices") ?: return
         val track = model.optJSONObject("track") ?: JSONObject()
+        val dark = model.optBoolean("dark", true)
+        val sheetAccent = if (dark) c("lyricsAccent", "accent") else c("optionsAccent", "accent")
         choiceSheet.show(choices, state.optString("choiceId"), track.optString("title"), track.optString("artist"),
-            track.optLong("duration"), model.optBoolean("dark", true), c("lyricsAccent", "accent"), height,
+            track.optLong("duration"), dark, sheetAccent, height,
             px(maxOf(bottomInset, 16f).toInt()))
     }
 

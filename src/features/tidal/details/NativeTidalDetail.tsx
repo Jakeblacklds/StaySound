@@ -2,6 +2,7 @@ import { useDynamicColorsWithOptions } from '@/src/hooks/useDynamicColors';
 import { createTidalStreamTrack, isValidAudioFile } from '@/src/services/tidalService';
 import { useLibraryStore, useNotificationStore, usePlayerStore } from '@/src/stores';
 import { usePerformanceProfile, useTheme } from '@/src/theme';
+import { ensureColorContrast, pickReadableColor } from '@/src/utils/colorContrast';
 import { DownloadState, TidalTrack } from '@/src/types/audio';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import { router, Stack, useFocusEffect } from '@/src/navigation/navigation';
@@ -41,10 +42,10 @@ const noTracks: TidalTrack[] = [];
 
 /** Presentation adapter only. The route's existing TS handlers remain shared with RN. */
 export function NativeTidalDetail(props: Props) {
-    const { theme, isDark } = useTheme();
+    const { theme, config, isDark } = useTheme();
     const perf = usePerformanceProfile();
     const insets = useSafeAreaInsets();
-    const { colors } = useDynamicColorsWithOptions(props.artwork, { enabled: perf.enableDynamicColors, applyToTheme: false });
+    const { colors } = useDynamicColorsWithOptions(props.artwork, { enabled: perf.enableDynamicColors && config.dynamicColors, applyToTheme: false });
     const [batchDownload, setBatchDownload] = useState(false);
     const screenKey = `${props.kind}:${props.id}:${props.source || 'tidal'}`;
     const focused = useRef(false);
@@ -67,12 +68,32 @@ export function NativeTidalDetail(props: Props) {
                 progress: state?.progress ?? 0 };
         }),
     });
-    const appearance = useMemo(() => ({
-        background: theme.colors.background, surface: theme.colors.surface, surfaceVariant: theme.colors.surfaceVariant,
-        text: theme.colors.onBackground, subtle: theme.colors.onSurfaceVariant, outline: theme.colors.outline, error: theme.colors.error,
-        primary: colors.primary, secondary: colors.secondary, onPrimary: colors.onPrimary,
-        dark: String(isDark), lightweight: String(perf.mode === 'lite' || !perf.enableAnimatedBackgrounds),
-    }), [theme.colors, colors, isDark, perf.mode, perf.enableAnimatedBackgrounds]);
+    const appearance = useMemo(() => {
+        const useLocalPalette = perf.enableDynamicColors && config.dynamicColors;
+        const primary = useLocalPalette
+            ? ensureColorContrast(colors.primary, theme.colors.background, {
+                minRatio: 4.5,
+                targetColor: isDark ? '#FFFFFF' : '#0B0B0C',
+                fallbackColor: theme.colors.primary,
+            })
+            : theme.colors.primary;
+        const secondary = useLocalPalette
+            ? ensureColorContrast(colors.secondary, theme.colors.background, {
+                minRatio: 4.5,
+                targetColor: isDark ? '#FFFFFF' : '#0B0B0C',
+                fallbackColor: theme.colors.secondary,
+            })
+            : theme.colors.secondary;
+        const onPrimary = pickReadableColor(primary, ['#FFFFFF', '#0B0B0C', theme.colors.onPrimary]);
+        return {
+            background: theme.colors.background, surface: theme.colors.surface, surfaceVariant: theme.colors.surfaceVariant,
+            text: theme.colors.onBackground, subtle: theme.colors.onSurfaceVariant,
+            outline: theme.colors.outline, outlineVariant: theme.colors.outlineVariant || '', error: theme.colors.error,
+            primary, secondary, onPrimary,
+            dark: String(isDark), motion: config.lightweightMode ? 'off' : 'on',
+            lightweight: String(perf.mode === 'lite' || !perf.enableAnimatedBackgrounds),
+        };
+    }, [theme.colors, colors, isDark, config.dynamicColors, config.lightweightMode, perf.mode, perf.enableDynamicColors, perf.enableAnimatedBackgrounds]);
     const onAction = ({ nativeEvent: event }: NativeSyntheticEvent<Action>) => {
         if (!focused.current || event.screenKey !== screenKey) return;
         const key = event.action === 'playAll' || event.action === 'shuffle' ? 'playAll' : `${event.action}:${event.id ?? ''}`;
@@ -132,7 +153,7 @@ export function NativeTidalDetail(props: Props) {
     if (!NativeView) return null;
     return <>
         <Stack.Screen options={{ headerShown: false }} />
-        <StatusBar barStyle={props.kind === 'artist' || isDark ? 'light-content' : 'dark-content'} />
+        <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
         <NativeView style={{ flex: 1 }} model={model} appearance={appearance}
             topInset={insets.top} bottomInset={140 + insets.bottom} onAction={onAction} />
     </>;

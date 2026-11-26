@@ -33,7 +33,7 @@ const isMissingMetadata = (track: Track) => !track.title?.trim() || !track.artis
     || ['unknown', 'unknown title', 'unknown artist'].includes(track.title?.toLowerCase() ?? '');
 
 export default function NativeSettingsScreen() {
-    const { theme } = useTheme();
+    const { theme, config, isDark } = useTheme();
     const insets = useSafeAreaInsets();
     const settings = useSettingsStore();
     const update = useAppUpdateStore();
@@ -54,9 +54,13 @@ export default function NativeSettingsScreen() {
 
     const appearance = useMemo(() => ({
         background: theme.colors.background, surface: theme.colors.surface,
+        surfaceVariant: theme.colors.surfaceVariant,
         onSurface: theme.colors.onSurface, onSurfaceVariant: theme.colors.onSurfaceVariant,
-        primary: theme.colors.primary,
-    }), [theme]);
+        primary: theme.colors.primary, onPrimary: theme.colors.onPrimary,
+        outline: theme.colors.outline, outlineVariant: theme.colors.outlineVariant || '',
+        error: theme.colors.error,
+        dark: String(isDark), motion: config.lightweightMode ? 'off' : 'on',
+    }), [theme, isDark, config.lightweightMode]);
     const tracks = library.getAllTracks();
     const snapshot = JSON.stringify({
         language: settings.language, mode: settings.mode, dynamicColors: settings.dynamicColors,

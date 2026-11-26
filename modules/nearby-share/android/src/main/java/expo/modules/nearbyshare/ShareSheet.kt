@@ -21,21 +21,29 @@ import com.bumptech.glide.Glide
  * The one sheet both sides use: a disc for the other person, a line saying what is happening and
  * at most two buttons. Senders also get the row of nearby StaySounds to pick from.
  */
-internal class ShareSheet(activity: Activity, accent: Int, private val onDismiss: () -> Unit) : Dialog(activity) {
+internal class ShareSheet(
+    activity: Activity,
+    accent: Int,
+    private val dark: Boolean = true,
+    private val surfaceColor: Int? = null,
+    private val onDismiss: () -> Unit,
+) : Dialog(activity) {
     data class Peer(val id: String, val name: String)
     private data class Action(val label: String, val primary: Boolean, val run: () -> Unit)
 
-    val accent = readableAccent(accent)
-    private val ink = 0xfff4f2f6.toInt()
+    val accent = readableAccent(accent, dark)
+    private val sheetSurface = surfaceColor ?: if (dark) 0xf2141418.toInt() else 0xfcfcfdfe.toInt()
+    private val ink = if (dark) 0xfff4f2f6.toInt() else 0xff0b0b0c.toInt()
+    private val secondaryInk = if (dark) alphaColor(ink, 0.64f) else 0xff5e5e64.toInt()
     private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
     private val track = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
     private val artwork = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true }
     private val trackTitle = context.shareText(15f, 700, ink)
-    private val trackArtist = context.shareText(12f, 500, alphaColor(ink, 0.62f))
+    private val trackArtist = context.shareText(12f, 500, secondaryInk)
     private val disc = DiscView(context).apply { this.accent = this@ShareSheet.accent }
-    private val kicker = context.shareText(12f, 600, alphaColor(ink, 0.62f)).apply { gravity = Gravity.CENTER }
+    private val kicker = context.shareText(12f, 600, secondaryInk).apply { gravity = Gravity.CENTER }
     private val headline = context.shareText(22f, 800, ink).apply { gravity = Gravity.CENTER; maxLines = 2; setSingleLine(false) }
-    private val detail = context.shareText(13f, 500, alphaColor(ink, 0.7f)).apply { gravity = Gravity.CENTER; maxLines = 3; setSingleLine(false) }
+    private val detail = context.shareText(13f, 500, secondaryInk).apply { gravity = Gravity.CENTER; maxLines = 3; setSingleLine(false) }
     private val peerRow = LinearLayout(context).apply { gravity = Gravity.CENTER_HORIZONTAL }
     private val peerScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; visibility = View.GONE }
     private val buttons = LinearLayout(context).apply { gravity = Gravity.CENTER }
@@ -48,10 +56,10 @@ internal class ShareSheet(activity: Activity, accent: Int, private val onDismiss
         val pad = root.px(24)
         root.setPadding(pad, root.px(12), pad, root.px(28))
         root.background = GradientDrawable().apply {
-            setColor(0xf2141418.toInt())
+            setColor(sheetSurface)
             val r = root.dp(28f); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
-        val handle = View(context).apply { background = roundSurface(0x44ffffff, dp(2f)) }
+        val handle = View(context).apply { background = roundSurface(if (dark) 0x44ffffff else 0x26000000, dp(2f)) }
         root.addView(handle, LinearLayout.LayoutParams(root.px(36), root.px(4)).apply { bottomMargin = root.px(18) })
 
         artwork.background = roundSurface(alphaColor(this.accent, 0.14f), root.dp(10f))
@@ -80,8 +88,9 @@ internal class ShareSheet(activity: Activity, accent: Int, private val onDismiss
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setGravity(Gravity.BOTTOM)
             setLayout(width, WindowManager.LayoutParams.WRAP_CONTENT)
-            setDimAmount(0.55f); addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(if (dark) 0.55f else 0.32f); addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
             attributes = attributes.apply { windowAnimations = android.R.style.Animation_InputMethod }
+            expo.modules.playerchrome.stayApplySystemBars(this, dark)
         }
     }
 
@@ -136,7 +145,10 @@ internal class ShareSheet(activity: Activity, accent: Int, private val onDismiss
             val button = context.shareText(15f, 700, if (action.primary) onAccent() else ink).apply {
                 text = action.label; gravity = Gravity.CENTER; isClickable = true; isFocusable = true
                 background = if (action.primary) roundSurface(accent, dp(26f))
-                else roundSurface(Color.TRANSPARENT, dp(26f)).apply { setStroke(px(1), alphaColor(ink, 0.18f)) }
+                else roundSurface(if (dark) Color.TRANSPARENT else alphaColor(ink, 0.05f), dp(26f)).apply {
+                    setStroke(px(1), alphaColor(ink, if (dark) 0.18f else 0.14f))
+                }
+                foreground = expo.modules.playerchrome.stayRipple(accent, dp(26f), onDark = if (action.primary) !dark else dark)
                 setOnClickListener { action.run() }
             }
             buttons.addView(button, LinearLayout.LayoutParams(0, -1, 1f).apply { if (index > 0) leftMargin = root.px(10) })

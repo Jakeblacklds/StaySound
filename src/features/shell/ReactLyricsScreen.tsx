@@ -118,7 +118,7 @@ export default function LyricsScreen() {
                 ) : (
                     <View style={[styles.emptyLyricsContainer, isLoadingLyrics && { justifyContent: 'flex-start', paddingTop: 60 }]}>
                         {isLoadingLyrics ? (
-                            <LyricsSkeleton isDownloading={isLoadingLyrics} />
+                            <LyricsSkeleton isDownloading={isLoadingLyrics} forceDark />
                         ) : (
                             <Text style={styles.emptyLyricsText}>
                                 No hay lyrics para esta cancion

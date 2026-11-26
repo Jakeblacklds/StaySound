@@ -37,7 +37,10 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
     private val toolbar = FrameLayout(ui)
     private val barFill = View(ui)
     private val barTitle = s.text("", 16f, 600)
-    private val back = icon("back", "Volver", Color.WHITE) { emit("back") }
+    private val back = TidalGlyph(s, "back", Color.WHITE).apply {
+        contentDescription = "Volver"; setPadding(s.dp(13), s.dp(13), s.dp(13), s.dp(13))
+        foreground = s.ripple(24); isFocusable = true; setOnClickListener { emit("back") }
+    }
     private val state = DetailListState()
     private var model = TidalDetailModel()
     private val adapter = DetailAdapter()
@@ -106,14 +109,21 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
         portrait.visibility = if (isArtist && !wide) VISIBLE else GONE
         portraitFade.visibility = portrait.visibility
         portrait.bind(model.artwork)
-        portraitFade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.TRANSPARENT, 0x26000000, s.alpha(s.background, 230), s.background))
+        portraitFade.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, if (s.dark) {
+            intArrayOf(Color.TRANSPARENT, 0x26000000, s.alpha(s.background, 230), s.background)
+        } else {
+            intArrayOf(Color.TRANSPARENT, 0x22FFFFFF, s.alpha(s.background, 236), s.background)
+        })
         val artworkBackdrop = !s.lightweight && model.kind in listOf(DetailKind.album, DetailKind.playlist) && model.artwork.isNotEmpty()
         backdrop.visibility = if (artworkBackdrop) VISIBLE else GONE
         if (artworkBackdrop) backdrop.bind(model.artwork)
         wash.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, if (s.lightweight) intArrayOf(s.background, s.background)
-            else if (artworkBackdrop) intArrayOf(if (s.dark) 0x80000000.toInt() else 0x70FFFFFF, s.alpha(s.background, 180), s.background)
-            else intArrayOf(androidx.core.graphics.ColorUtils.blendARGB(s.background, s.primary, if (s.dark) .30f else .25f), s.background))
+            else if (artworkBackdrop) intArrayOf(if (s.dark) 0x80000000.toInt() else 0xB8FFFFFF.toInt(), s.alpha(s.background, if (s.dark) 180 else 235), s.background)
+            else intArrayOf(androidx.core.graphics.ColorUtils.blendARGB(s.background, s.primary, if (s.dark) .30f else .08f), s.background))
         barFill.setBackgroundColor(s.alpha(s.background, 240)); barTitle.setTextColor(s.ink)
+        back.ink = if (s.dark) Color.WHITE else s.ink
+        back.background = if (s.dark) s.shape(0x47000000, 24) else s.shape(s.alpha(s.surface, 236), 24, s.outlineVariant)
+        back.foreground = s.ripple(24)
         updateInsets(); updateScroll()
     }
     private fun updateScroll() {
@@ -205,20 +215,23 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
         addView(actions().apply { setPadding(0, s.dp(22), 0, 0) }, LinearLayout.LayoutParams(-1, -2))
     }
     private fun heroCopy(artist: Boolean, genre: Boolean, onImage: Boolean) = column().also { copy ->
+        val lightOnFade = onImage && s.dark
+        val titleColor = if (lightOnFade) Color.WHITE else s.ink
+        val metaColor = if (lightOnFade) 0xD1FFFFFF.toInt() else s.subtle
         copy.addView(label(model.kicker, 11f, 600, s.primary).apply { letterSpacing = .12f })
-        copy.addView(label(model.title, if (artist || genre) 40f else 24f, 700, if (onImage) Color.WHITE else s.ink, if (artist) 2 else 3), LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(6) })
+        copy.addView(label(model.title, if (artist || genre) 40f else 24f, 700, titleColor, if (artist) 2 else 3), LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(6) })
         if (model.subtitle.isNotEmpty()) copy.addView(label(model.subtitle, 14f, 500, s.subtle, 2).apply {
             setPadding(0, s.dp(6), 0, s.dp(6))
             if (model.artistLink != null) { minimumHeight = s.dp(48); gravity = Gravity.CENTER_VERTICAL; foreground = s.ripple(); setOnClickListener { model.artistLink?.let(::navigate) }; isFocusable = true }
         })
         if (model.description.isNotEmpty()) copy.addView(label(model.description, 13f, 500, s.subtle, 2), LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(6) })
-        if (model.meta.isNotEmpty() && !artist) copy.addView(label(model.meta, if (artist) 14f else 13f, 500, if (artist) 0xD1FFFFFF.toInt() else s.subtle, 3), LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(6) })
+        if (model.meta.isNotEmpty() && !artist) copy.addView(label(model.meta, 13f, 500, s.subtle, 3), LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(6) })
         if (model.quality.isNotEmpty() || model.explicit || artist) copy.addView(line().apply {
             setPadding(0, s.dp(8), 0, 0)
-            for (value in listOf(model.quality, if (model.explicit) "E" else "").filter { it.isNotEmpty() }) addView(label(value, 11f, 800, if (onImage) Color.WHITE else s.ink).apply {
-                setPadding(s.dp(9), s.dp(3), s.dp(9), s.dp(3)); background = s.shape(s.alpha(s.primary, 38), 8, s.alpha(s.primary, 85))
+            for (value in listOf(model.quality, if (model.explicit) "E" else "").filter { it.isNotEmpty() }) addView(label(value, 11f, 800, titleColor).apply {
+                setPadding(s.dp(9), s.dp(3), s.dp(9), s.dp(3)); background = s.shape(s.alpha(s.primary, if (s.dark) 38 else 22), 8, s.alpha(s.primary, if (s.dark) 85 else 68))
             }, LinearLayout.LayoutParams(-2, -2).apply { marginEnd = s.dp(8) })
-            if (artist && model.meta.isNotEmpty()) addView(label(model.meta, 14f, 500, if (onImage) 0xD1FFFFFF.toInt() else s.subtle, 3), LinearLayout.LayoutParams(0, -2, 1f))
+            if (artist && model.meta.isNotEmpty()) addView(label(model.meta, 14f, 500, metaColor, 3), LinearLayout.LayoutParams(0, -2, 1f))
         })
     }
     private fun hero(): View {
@@ -239,8 +252,12 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
     }
     private fun actionButton(kind: String, description: String, busy: Boolean, enabled: Boolean, primary: Boolean = false, click: () -> Unit): View = line().apply {
         gravity = Gravity.CENTER
-        background = s.shape(if (primary) s.primary else Color.TRANSPARENT, 24, if (primary) null else s.alpha(s.ink, 36))
-        foreground = s.ripple(24); contentDescription = if (busy) "$description, preparando" else description
+        background = s.shape(
+            if (primary) s.primary else if (s.dark) Color.TRANSPARENT else s.variant,
+            24,
+            if (primary) null else if (s.dark) s.alpha(s.ink, 36) else s.outlineVariant,
+        )
+        foreground = s.ripple(24, onDark = if (primary) !s.dark else s.dark); contentDescription = if (busy) "$description, preparando" else description
         val tint = if (primary) s.onPrimary else s.ink
         if (busy) addView(ProgressBar(ui).apply { indeterminateTintList = ColorStateList.valueOf(tint) }, LinearLayout.LayoutParams(s.dp(20), s.dp(20)))
         else addView(TidalGlyph(s, kind, tint), LinearLayout.LayoutParams(s.dp(20), s.dp(20)))
@@ -264,8 +281,9 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
     private fun showOptions(track: DetailTrack) {
         val screenKey = model.screenKey
         dialog?.dismiss()
+        val themed = expo.modules.playerchrome.stayThemeContext(context, s.dark)
         val downloadLabel = when (track.status) { "downloading" -> "Cancelar descarga"; "done" -> "Descargada"; "error" -> "Reintentar descarga"; else -> "Descargar" }
-        dialog = MaterialAlertDialogBuilder(ui).setTitle(track.title)
+        dialog = MaterialAlertDialogBuilder(themed).setTitle(track.title)
             .setItems(arrayOf("Reproducir", "Agregar a cola", downloadLabel)) { _, which ->
                 if (screenKey == model.screenKey) emit(when (which) { 0 -> "play"; 1 -> "queue"; else -> if (track.status == "downloading") "cancelDownload" else "download" }, track.id)
             }.setNegativeButton("Cancelar", null).show()
@@ -281,6 +299,10 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
         private val title = label("", 14f, 600)
         private val subtitle = label("", 12f, 500, s.subtle)
         private val download = FrameLayout(ui)
+        private val more = TidalGlyph(s, "more", s.subtle).apply {
+            contentDescription = "Opciones de canción"; setPadding(s.dp(13), s.dp(13), s.dp(13), s.dp(13))
+            isFocusable = true; setOnClickListener { current?.let(::showOptions) }
+        }
         private var current: DetailTrack? = null
         init {
             panel.setPadding(s.dp(16), 0, s.dp(16), 0)
@@ -296,7 +318,7 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
             row.addView(column().apply { addView(title); addView(subtitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = s.dp(4) }) }, LinearLayout.LayoutParams(0, -2, 1f).apply { marginStart = s.dp(14) })
             download.addView(downloadIndicator, FrameLayout.LayoutParams(s.dp(32), s.dp(32), Gravity.CENTER))
             row.addView(download, LinearLayout.LayoutParams(s.dp(48), s.dp(48)))
-            row.addView(icon("more", "Opciones de canción") { current?.let(::showOptions) }, LinearLayout.LayoutParams(s.dp(48), s.dp(48)))
+            row.addView(more, LinearLayout.LayoutParams(s.dp(48), s.dp(48)))
             row.foreground = s.ripple(); row.isFocusable = true
             row.setOnClickListener { current?.let { emit("play", it.id) } }
             row.setOnLongClickListener { current?.let(::showOptions); true }
@@ -309,7 +331,10 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
             val seconds = t.durationMs / 1000
             subtitle.text = t.artist + if (seconds > 0) " · ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}" else ""
             subtitle.setTextColor(s.subtle)
-            panelSurface.background = s.shape(s.alpha(s.surface, if (s.dark) 208 else 224), 0).apply {
+            more.ink = s.subtle; more.foreground = s.ripple(24)
+            row.foreground = s.ripple(); download.foreground = s.ripple(24)
+            val panelFill = if (s.dark) s.alpha(s.surface, 208) else s.variant
+            panelSurface.background = s.shape(panelFill, 0).apply {
                 val top = if (value.first) s.dp(28).toFloat() else 0f
                 val bottom = if (value.last) s.dp(28).toFloat() else 0f
                 cornerRadii = floatArrayOf(top, top, top, top, bottom, bottom, bottom, bottom)
@@ -368,7 +393,8 @@ class TidalDetailView(context: Context, appContext: AppContext) : ExpoView(conte
         layoutParams = FrameLayout.LayoutParams(-1, s.dp(section.size + 88))
     }
     private fun about(about: DetailAbout, expanded: Boolean) = column().apply {
-        background = s.shape(s.alpha(s.surface, if (s.dark) 208 else 224), 28); clipToOutline = true
+        background = if (s.dark) s.shape(s.alpha(s.surface, 208), 28) else s.shape(s.variant, 28, s.outlineVariant)
+        clipToOutline = true
         val photo = about.photo.ifEmpty { model.artwork }
         if (photo.isNotEmpty()) addView(TidalArtwork(s, 0).apply { bind(photo) }, LinearLayout.LayoutParams(-1, s.dp(220)))
         addView(column().apply {

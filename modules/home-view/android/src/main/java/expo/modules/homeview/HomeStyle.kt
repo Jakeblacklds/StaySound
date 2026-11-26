@@ -31,17 +31,22 @@ internal class HomeStyle(val context: Context) {
     fun label(key: String) = labels[key].orEmpty()
     fun color(key: String, fallback: Int = Color.TRANSPARENT): Int =
         runCatching { Color.parseColor(colors[key]) }.getOrDefault(fallback)
-    val primary get() = color("primary", Color.WHITE)
-    val ink get() = color("onSurface", Color.WHITE)
-    val secondary get() = color("onSurfaceVariant", Color.LTGRAY)
-    val surface get() = color("surfaceVariant", Color.DKGRAY)
-    val background get() = color("background", Color.BLACK)
-    val panel get() = ColorUtils.blendARGB(background, surface, .55f)
-    // Playback artwork supplies the accent; choose the matching readable play glyph.
-    val onAccent: Int get() {
-        val opaque = ColorUtils.setAlphaComponent(primary, 255)
-        return if (ColorUtils.calculateContrast(Color.WHITE, opaque) >= ColorUtils.calculateContrast(Color.BLACK, opaque)) Color.WHITE else Color.BLACK
+    val background get() = color("background", if (expo.modules.playerchrome.staySystemIsDark(context)) Color.BLACK else Color.WHITE)
+    val dark get() = expo.modules.playerchrome.stayIsDark(colors, background)
+    val primary get() = expo.modules.playerchrome.stayReadableAccent(color("primary", if (dark) Color.WHITE else Color.rgb(17, 17, 19)), background, dark)
+    val ink get() = color("onSurface", if (dark) Color.WHITE else Color.rgb(11, 11, 12))
+    val secondary get() = color("onSurfaceVariant", if (dark) Color.LTGRAY else Color.rgb(94, 94, 100))
+    val surface get() = color("surfaceVariant", if (dark) Color.DKGRAY else Color.rgb(242, 242, 243))
+    val panel get() = if (dark) ColorUtils.blendARGB(background, surface, .55f) else color("surface", Color.WHITE)
+    /** Hairlines and tile outlines: a whisper of ink on the page. */
+    val line get() = ColorUtils.blendARGB(background, ink, if (dark) .12f else .10f)
+    /** Ink for primary controls. The page stays monochrome; album colour lives in the artwork. */
+    val onInk get() = background
+    fun outlined(radius: Int) = GradientDrawable().apply {
+        setColor(Color.TRANSPARENT); cornerRadius = dp(radius).toFloat(); setStroke(dp(1f).coerceAtLeast(1), line)
     }
+    // Playback artwork supplies the accent; choose the matching readable play glyph.
+    val onAccent: Int get() = expo.modules.playerchrome.stayContrastInk(primary)
     fun text(size: Float, weight: Int = 500) = TextView(context).apply {
         textSize = size
         includeFontPadding = false
@@ -52,15 +57,17 @@ internal class HomeStyle(val context: Context) {
     fun shape(fill: Int, radius: Int) = GradientDrawable().apply {
         setColor(fill); cornerRadius = dp(radius).toFloat()
     }
-    fun ripple(radius: Int = 12) = RippleDrawable(
-        ColorStateList.valueOf(ColorUtils.setAlphaComponent(primary, 36)), null, shape(Color.WHITE, radius))
+    fun ripple(radius: Int = 12, onDark: Boolean = dark) =
+        expo.modules.playerchrome.stayRipple(primary, dp(radius).toFloat(), onDark)
 }
 
-internal class HomeArtwork(private val style: HomeStyle, private val circle: Boolean) : FrameLayout(style.context) {
+internal class HomeArtwork(private val style: HomeStyle, private val circle: Boolean, private val radius: Int = 16) : FrameLayout(style.context) {
     private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-    private val fallback = HomeGlyph(style, false)
+    // No artwork → a StaySound cover under the image; Glide paints over it when art arrives.
+    private val fallback = View(context)
     private val ring = object : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.style = Paint.Style.STROKE }
+        private val rect = RectF()
         override fun onDraw(canvas: Canvas) {
             if (hero) {
                 paint.color = ColorUtils.setAlphaComponent(style.ink, 36)
@@ -69,10 +76,18 @@ internal class HomeArtwork(private val style: HomeStyle, private val circle: Boo
             } else if (circle) {
                 paint.color = ColorUtils.setAlphaComponent(style.ink, 45); paint.strokeWidth = 1f
                 canvas.drawCircle(width / 2f, height / 2f, width / 2f - .5f, paint)
+            } else if (!style.dark) {
+                paint.color = ColorUtils.setAlphaComponent(style.ink, 24)
+                paint.strokeWidth = style.dp(1f).coerceAtLeast(1).toFloat()
+                val inset = paint.strokeWidth / 2f
+                rect.set(inset, inset, width - inset, height - inset)
+                val r = style.dp(radius).toFloat()
+                canvas.drawRoundRect(rect, r, r, paint)
             }
         }
     }
     var hero = false
+    private var coverSeed = ""
     private var primaryUri = ""
     private var fallbackUri = ""
     private var imageSize = 0
@@ -81,16 +96,18 @@ internal class HomeArtwork(private val style: HomeStyle, private val circle: Boo
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
                 if (circle) outline.setOval(0, 0, width, height)
-                else outline.setRoundRect(0, 0, width, height, style.dp(16).toFloat())
+                else outline.setRoundRect(0, 0, width, height, style.dp(radius).toFloat())
             }
         }
-        addView(fallback, LayoutParams(style.dp(36), style.dp(36), android.view.Gravity.CENTER))
+        addView(fallback, LayoutParams(-1, -1))
         addView(image, LayoutParams(-1, -1))
         addView(ring, LayoutParams(-1, -1))
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
     fun bind(item: HomeItem, size: Int, large: Boolean = false) {
         hero = large
+        val seed = expo.modules.playerchrome.StayCover.seed(item.title, item.artist)
+        if (seed != coverSeed) { coverSeed = seed; fallback.background = expo.modules.playerchrome.StayCoverDrawable(seed) }
         val first = item.displayArtwork
         val second = item.fallbackThumbnail
         if (primaryUri != first || fallbackUri != second || imageSize != size) {
@@ -99,7 +116,7 @@ internal class HomeArtwork(private val style: HomeStyle, private val circle: Boo
         }
         paint()
     }
-    fun paint() { setBackgroundColor(style.surface); fallback.tint = style.secondary; ring.invalidate() }
+    fun paint() { setBackgroundColor(style.surface); ring.invalidate() }
     private fun load() {
         val glide = Glide.with(context.applicationContext)
         val placeholder = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)

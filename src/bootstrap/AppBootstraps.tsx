@@ -11,7 +11,8 @@ import { ensureOnboardingMirrorPlaylist } from '@/src/services/onboardingTasteSe
 import { ensureSeededSpotifyTop50Playlist, hydrateSpotifyTop50GlobalPlaylist } from '@/src/services/spotifyChartsService';
 import { handleNearbyReceived } from '@/src/services/nearbyShareService';
 import { useLibraryStore, useOnboardingStore, usePlayerStore, useSettingsStore } from '@/src/stores';
-import { addNearbyReceivedListener, isNearbyShareAvailable, setNearbyReceiving } from '@/modules/nearby-share/src';
+import { useTheme } from '@/src/theme';
+import { addNearbyReceivedListener, isNearbyShareAvailable, setNearbyAppearance, setNearbyReceiving } from '@/modules/nearby-share/src';
 
 function AudioSync() {
   useEffect(() => {
@@ -236,6 +237,12 @@ function NearbyShareBootstrap() {
   const hydrated = useSettingsStore(state => state._hasHydrated);
   const receive = useSettingsStore(state => state.nearbyReceive);
   const userName = useOnboardingStore(state => state.userName);
+  const { isDark, theme } = useTheme();
+
+  useEffect(() => {
+    if (!isNearbyShareAvailable()) return;
+    setNearbyAppearance(isDark, theme.colors.surface);
+  }, [isDark, theme.colors.surface]);
 
   useEffect(() => {
     if (!isNearbyShareAvailable()) return;

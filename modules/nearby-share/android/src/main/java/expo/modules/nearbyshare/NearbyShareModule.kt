@@ -48,6 +48,10 @@ class NearbyShareModule : Module() {
             controller().setReceiving(enabled, name)
         }.runOnQueue(Queues.MAIN)
 
+        Function("setAppearance") { dark: Boolean, surface: String ->
+            controller().setAppearance(dark, surface)
+        }
+
         AsyncFunction("send") { bundle: Map<String, Any?>, promise: Promise ->
             val share = controller()
             val parsed = parse(share, bundle) ?: return@AsyncFunction promise.resolve("error")

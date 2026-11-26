@@ -1,3 +1,4 @@
+import { useLibraryTabRequest } from './libraryTabRequest';
 import { useI18n } from '@/src/i18n';
 import { useLibraryStore, useNotificationStore, usePlayerStore } from '@/src/stores';
 import { getNativeLibraryPlayback } from '@/src/services/nativeLibraryPlayback';
@@ -24,6 +25,7 @@ interface NativeProps extends ViewProps {
     labels: Record<string, string>;
     currentTrackId: string;
     scanning: boolean;
+    requestedTab: string;
     topInset: number;
     bottomInset: number;
     playbackOptions: { shuffle: boolean; contextLimit: number; recentIds: string[] };
@@ -73,7 +75,7 @@ const actionLabels = {
 };
 
 export default function NativeLibraryScreen() {
-    const { theme, config } = useTheme();
+    const { theme, config, isDark } = useTheme();
     const { t, language, locale } = useI18n();
     const insets = useSafeAreaInsets();
     const { width } = useWindowDimensions();
@@ -88,6 +90,7 @@ export default function NativeLibraryScreen() {
     const artists = useLibraryStore(s => s.artists);
     const playlists = useLibraryStore(s => s.playlists);
     const scanning = useLibraryStore(s => s.isScanning);
+    const requestedTab = useLibraryTabRequest(s => s.value);
     const currentTrackId = usePlayerStore(s => s.currentTrack?.id ?? '');
 
     // Native display/playback snapshots are prepared once per catalog revision. Scroll, search,
@@ -141,12 +144,14 @@ export default function NativeLibraryScreen() {
 
     const appearance = useMemo(() => ({
         motion: config.lightweightMode || performance.mode === 'lite' ? 'off' : 'on',
-        background: theme.colors.background,
+        dark: String(isDark),
+        background: theme.colors.background, surface: theme.colors.surface,
         primary: theme.colors.primary, onPrimary: theme.colors.onPrimary, primaryContainer: theme.colors.primaryContainer,
         onPrimaryContainer: theme.colors.onPrimaryContainer, onBackground: theme.colors.onBackground,
         surfaceVariant: theme.colors.surfaceVariant, onSurface: theme.colors.onSurface,
-        onSurfaceVariant: theme.colors.onSurfaceVariant,
-    }), [theme.colors, config.lightweightMode, performance.mode]);
+        onSurfaceVariant: theme.colors.onSurfaceVariant, outline: theme.colors.outline,
+        outlineVariant: theme.colors.outlineVariant || '', error: theme.colors.error,
+    }), [theme.colors, isDark, config.lightweightMode, performance.mode]);
 
     const onAction = useCallback(({ nativeEvent: event }: NativeSyntheticEvent<LibraryAction>) => {
         const library = useLibraryStore.getState();
@@ -204,7 +209,7 @@ export default function NativeLibraryScreen() {
     if (!NativeView) return null;
     // The navigation slot sizes only its direct child, so the Kotlin view must be that child.
     return <NativeView style={styles.screen} catalog={catalog} labels={labels} appearance={appearance}
-        currentTrackId={currentTrackId} scanning={scanning} topInset={insets.top} bottomInset={androidTabPageBottom(width, 120, insets.bottom)}
+        currentTrackId={currentTrackId} scanning={scanning} requestedTab={requestedTab} topInset={insets.top} bottomInset={androidTabPageBottom(width, 120, insets.bottom)}
         onAction={onAction} playbackOptions={playbackOptions} />;
 }
 const styles = StyleSheet.create({ screen: { flex: 1 } });

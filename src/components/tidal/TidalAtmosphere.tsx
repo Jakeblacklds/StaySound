@@ -21,6 +21,7 @@ import Animated, { SharedValue, useAnimatedStyle } from 'react-native-reanimated
 import { useDynamicColorsWithOptions } from '@/src/hooks/useDynamicColors';
 import { AlbumColors } from '@/src/services/colorExtractor';
 import { usePerformanceProfile, useTheme, withAlpha } from '@/src/theme';
+import { ensureColorContrast, pickReadableColor } from '@/src/utils/colorContrast';
 import { ThemeBackground } from '@/src/components/player/backgrounds/ThemeBackground';
 
 export interface TidalAtmosphereColors {
@@ -49,7 +50,7 @@ interface TidalAtmosphereProps {
     onColors?: (atmos: TidalAtmosphereColors) => void;
 }
 
-const COOL_PALETTE: AlbumColors = {
+const COOL_PALETTE_DARK: AlbumColors = {
     primary: '#03DAC6',
     secondary: '#3700B3',
     background: '#0A0E12',
@@ -60,22 +61,67 @@ const COOL_PALETTE: AlbumColors = {
     isDark: true,
 };
 
+const COOL_PALETTE_LIGHT: AlbumColors = {
+    primary: '#006A6A',
+    secondary: '#3B4858',
+    background: '#FFFFFF',
+    text: '#0B0B0C',
+    onPrimary: '#FFFFFF',
+    onSurface: '#0B0B0C',
+    accent: '#006A6A',
+    isDark: false,
+};
+
 export const TidalAtmosphere: React.FC<TidalAtmosphereProps> = ({
     sourceUri,
     mode = 'tint',
     coolFallback = false,
     onColors,
 }) => {
-    const { theme, isDark } = useTheme();
+    const { theme, config, isDark } = useTheme();
     const perf = usePerformanceProfile();
 
-    const extractionEnabled = perf.enableDynamicColors && !coolFallback;
+    const extractionEnabled = perf.enableDynamicColors && config.dynamicColors && !coolFallback;
     const { colors, animated } = useDynamicColorsWithOptions(sourceUri, {
         enabled: extractionEnabled,
         applyToTheme: false,
     });
 
-    const resolvedColors = coolFallback ? COOL_PALETTE : colors;
+    const resolvedColors = useMemo<AlbumColors>(() => {
+        if (coolFallback) return isDark ? COOL_PALETTE_DARK : COOL_PALETTE_LIGHT;
+        if (!extractionEnabled) {
+            return {
+                primary: theme.colors.primary,
+                secondary: theme.colors.secondary,
+                background: theme.colors.background,
+                text: theme.colors.onBackground,
+                onPrimary: theme.colors.onPrimary,
+                onSurface: theme.colors.onSurface,
+                accent: theme.colors.primary,
+                isDark,
+            };
+        }
+        const safePrimary = ensureColorContrast(colors.primary, theme.colors.background, {
+            minRatio: 4.5,
+            targetColor: isDark ? '#FFFFFF' : '#0B0B0C',
+            fallbackColor: theme.colors.primary,
+        });
+        const safeSecondary = ensureColorContrast(colors.secondary, theme.colors.background, {
+            minRatio: 4.5,
+            targetColor: isDark ? '#FFFFFF' : '#0B0B0C',
+            fallbackColor: theme.colors.secondary,
+        });
+        return {
+            ...colors,
+            primary: safePrimary,
+            secondary: safeSecondary,
+            accent: safePrimary,
+            onPrimary: pickReadableColor(safePrimary, ['#FFFFFF', '#0B0B0C']),
+            text: isDark ? colors.text : theme.colors.onBackground,
+            onSurface: isDark ? colors.onSurface : theme.colors.onSurface,
+            isDark,
+        };
+    }, [coolFallback, extractionEnabled, isDark, colors, theme.colors]);
 
     // Surface the live palette to the parent screen (memoized object).
     const atmos = useMemo<TidalAtmosphereColors>(() => ({ animated, colors: resolvedColors }), [animated, resolvedColors]);
@@ -129,8 +175,8 @@ export const TidalAtmosphere: React.FC<TidalAtmosphereProps> = ({
     // transitions over ~1200ms instead of snapping on extraction completion.
     return (
         <View style={[StyleSheet.absoluteFill, { backgroundColor: theme.colors.background }]} pointerEvents="none">
-            <Animated.View style={[StyleSheet.absoluteFill, { opacity: isDark ? 0.30 : 0.25 }, primaryTintStyle]} />
-            <Animated.View style={[StyleSheet.absoluteFill, { opacity: isDark ? 0.12 : 0.10 }, secondaryTintStyle]} />
+            <Animated.View style={[StyleSheet.absoluteFill, { opacity: isDark ? 0.30 : 0.12 }, primaryTintStyle]} />
+            <Animated.View style={[StyleSheet.absoluteFill, { opacity: isDark ? 0.12 : 0.06 }, secondaryTintStyle]} />
             <LinearGradient
                 colors={['transparent', theme.colors.background]}
                 locations={[0.18, 0.85]}

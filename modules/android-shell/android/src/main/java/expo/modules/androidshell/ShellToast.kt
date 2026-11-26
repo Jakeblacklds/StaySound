@@ -52,11 +52,16 @@ internal class ShellToast(
     private val onDismiss: () -> Unit,
 ) : LinearLayout(context) {
     private val density = resources.displayMetrics.density
+    private val isDark = style.dark
     private val accent = when (type) {
         "error" -> style.error
         "success" -> style.primary
-        "warning" -> style.color("tertiary", "#FFB95C")
-        else -> style.color("onSurfaceVariant", "#CDD1DA")
+        "warning" -> expo.modules.playerchrome.stayReadableAccent(
+            style.color("tertiary", if (isDark) "#FFB95C" else "#B45309"),
+            style.surface,
+            isDark,
+        )
+        else -> style.secondary
     }
     private val badge = ToastGlyph(context, type, accent)
     private val text = TextView(context)
@@ -74,12 +79,18 @@ internal class ShellToast(
     init {
         orientation = VERTICAL
         clipChildren = false; clipToPadding = false
-        val surface = ColorUtils.blendARGB(ColorUtils.blendARGB(style.surface, Color.WHITE, .06f), accent, .14f)
+        val surface = if (isDark) {
+            ColorUtils.blendARGB(ColorUtils.blendARGB(style.surface, Color.WHITE, .06f), accent, .14f)
+        } else {
+            ColorUtils.blendARGB(style.surface, accent, .04f)
+        }
         background = GradientDrawable().apply {
             setColor(surface); cornerRadius = 20 * density
-            setStroke(max(1, density.toInt()), ColorUtils.setAlphaComponent(accent, 72))
+            val strokeColor = if (isDark) ColorUtils.setAlphaComponent(accent, 72)
+            else ColorUtils.blendARGB(ColorUtils.setAlphaComponent(style.text, 28), ColorUtils.setAlphaComponent(accent, 72), .5f)
+            setStroke(max(1, density.toInt()), strokeColor)
         }
-        elevation = 14 * density
+        elevation = (if (isDark) 14f else 6f) * density
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
                 outline.setRoundRect(0, 0, view.width, view.height, 20 * density)

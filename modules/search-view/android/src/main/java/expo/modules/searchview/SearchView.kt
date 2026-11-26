@@ -58,6 +58,10 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
     private var albums = emptyList<SearchEntity>()
     private var filter = "all"
     private var recommendations = emptyList<SearchTrack>()
+    /** Discover sections from JS, and the mixes that open in place. */
+    private var discover = emptyList<DiscoverSection>()
+    private var mixes = emptyMap<String, DiscoverMix>()
+    private var openMix: String? = null
     private var recent = emptyList<SearchEntity>()
     private var transfers = emptyMap<String, Transfer>()
     private var activeId = ""
@@ -186,20 +190,33 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 android.animation.ObjectAnimator.ofFloat(view, View.TRANSLATION_Y, 0f).setDuration(240L))
         }
     }
-    private fun card(fill: Int, radius: Int) = android.graphics.drawable.RippleDrawable(
-        ColorStateList.valueOf(ColorUtils.setAlphaComponent(style.color("primary"), 40)),
-        style.shape(fill, radius), style.shape(Color.WHITE, radius))
-    private fun raised() = ColorUtils.blendARGB(style.color("surface"), style.color("onSurface"), .06f)
+    private fun card(fill: Int, radius: Int, onDark: Boolean = style.dark): android.graphics.drawable.RippleDrawable {
+        val tint = if (onDark) {
+            val p = style.color("primary")
+            if (ColorUtils.calculateLuminance(p) < 0.25) Color.WHITE else p
+        } else style.ink("primary")
+        val stroke = if (!style.dark && fill == style.color("surface")) style.color("outlineVariant") else Color.TRANSPARENT
+        return android.graphics.drawable.RippleDrawable(
+            ColorStateList.valueOf(ColorUtils.setAlphaComponent(tint, if (onDark) 42 else 28)),
+            style.shape(fill, radius, stroke), style.shape(Color.WHITE, radius),
+        )
+    }
+    private fun raised() = if (style.dark) {
+        ColorUtils.blendARGB(style.color("surface"), style.color("onSurface"), .06f)
+    } else {
+        style.color("surfaceVariant")
+    }
     private fun loadArt(view: ImageView, entity: SearchEntity, radius: Int = 12) {
-        val placeholder = when (entity.kind) {
-            "artist" -> "artist"; "album" -> "disc"; else -> "music"
-        }.let { ui.stayIcon(it, interactive = false) }
+        // Missing photos and covers become StaySound covers, clipped like the real image would be.
+        val placeholder = expo.modules.playerchrome.StayCoverDrawable(entity.title + entity.subtitle.substringBefore(" · "),
+            radius = style.dp(radius).toFloat(), round = entity.round)
         val request = Glide.with(this).load(entity.artwork.ifBlank { null })
             .placeholder(placeholder).error(placeholder)
         if (entity.round) request.transform(CircleCrop()).into(view)
         else request.centerCrop().transform(RoundedCorners(style.dp(radius))).into(view)
-        view.background = if (entity.round) style.shape(style.color("surfaceVariant"), 999)
-            else style.shape(style.color("surfaceVariant"), radius)
+        val border = if (style.dark) Color.TRANSPARENT else style.color("outlineVariant")
+        view.background = if (entity.round) style.shape(style.color("surfaceVariant"), 999, border)
+            else style.shape(style.color("surfaceVariant"), radius, border)
     }
     private fun retry() {
         session.retry(); loading = true; error = ""; render(); dispatchSearch()
@@ -208,12 +225,14 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
         setBackgroundColor(style.color("background"))
         toolbar.setPadding(style.dp(20), style.dp(topInset + 10), style.dp(20), style.dp(12))
         title.setTextColor(style.ink("onBackground"))
-        search.setTextColor(style.ink("onSurface", "surface"))
-        search.setHintTextColor(style.ink("onSurfaceVariant", "surface"))
-        searchIcon.imageTintList = ColorStateList.valueOf(style.ink("primary", "surface"))
-        searchDock.background = style.shape(style.color("surface"), 10).apply {
-            setStroke(style.dp(1).coerceAtLeast(1), if (search.hasFocus()) style.color("primary")
-                else ColorUtils.setAlphaComponent(style.color("outline"), 85))
+        val dockSurfaceKey = if (style.dark) "surface" else "surfaceVariant"
+        search.setTextColor(style.ink("onSurface", dockSurfaceKey))
+        search.setHintTextColor(style.ink("onSurfaceVariant", dockSurfaceKey))
+        searchIcon.imageTintList = ColorStateList.valueOf(style.ink(if (style.dark) "primary" else "onSurfaceVariant", dockSurfaceKey))
+        searchDock.background = style.shape(style.color(dockSurfaceKey), 14).apply {
+            val focusStroke = style.ink("primary", dockSurfaceKey)
+            val restStroke = if (style.dark) ColorUtils.setAlphaComponent(style.color("outline"), 85) else style.color("outlineVariant")
+            setStroke(style.dp(1).coerceAtLeast(1), if (search.hasFocus()) focusStroke else restStroke)
         }
         list.setPadding(style.dp(4), 0, style.dp(4), style.dp(bottomInset))
         for (button in listOf(settingsButton, clear)) {
@@ -266,8 +285,12 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
     fun setRecommendations(value: String) {
         val data = runCatching { JSONObject(value) }.getOrNull() ?: return
         val next = parseTracks(data.optJSONArray("tracks"))
-        if (next.map { it.id } != recommendations.map { it.id }) armEntrance()
+        val nextSections = parseDiscover(data.optJSONArray("sections"))
+        if (nextSections.map { it.key } != discover.map { it.key } || (nextSections.isEmpty() && next.map { it.id } != recommendations.map { it.id })) armEntrance()
         recommendations = next
+        discover = nextSections
+        mixes = parseMixes(data.optJSONArray("mixes"))
+        if (openMix != null && openMix !in mixes) openMix = null
         recommending = data.optBoolean("loading")
         recommendationError = data.optString("error")
         if (session.query.isEmpty()) render()
@@ -334,6 +357,23 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                     add(SearchRow("recent", SearchRow.HEADING, "Búsquedas recientes", action = "clear"))
                     recent.forEach { add(SearchRow("recent:${it.key}", SearchRow.RECENT, it.title, entity = it)) }
                 }
+                openMix != null && mixes[openMix] != null -> {
+                    val mix = mixes.getValue(openMix!!)
+                    add(SearchRow("mix-open:${mix.id}", SearchRow.HEADING, mix.title,
+                        "${mix.tracks.size} canciones · se renueva cada mañana", action = "closeMix"))
+                    mix.tracks.forEach { add(SearchRow("track:${it.id}", SearchRow.TRACK, track = it)) }
+                }
+                discover.isNotEmpty() -> {
+                    val seen = HashSet<String>()
+                    discover.forEachIndexed { index, section ->
+                        add(SearchRow("section:${section.key}", SearchRow.HEADING, section.title, section.subtitle,
+                            action = if (index == 0) "refresh" else ""))
+                        if (section.tracks.isNotEmpty()) section.tracks.filter { seen.add(it.id) }
+                            .forEach { add(SearchRow("track:${it.id}", SearchRow.TRACK, track = it)) }
+                        if (section.entities.isNotEmpty()) add(SearchRow("rail:${section.key}", SearchRow.RAIL, entities = section.entities))
+                    }
+                    if (recommending) addAll(skeletons(2))
+                }
                 else -> {
                     add(SearchRow("suggestions", SearchRow.HEADING, "Sugerencias", action = "refresh"))
                     if (recommending && recommendations.isEmpty()) addAll(skeletons(5))
@@ -368,7 +408,8 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
         val progress: ProgressBar, val retry: MaterialButton,
         val state: DownloadStateButton? = null, val more: TextView? = null, val pill: TextView? = null,
         val go: ImageView? = null, val strip: LinearLayout? = null,
-        val scroller: HorizontalScrollView? = null) : RecyclerView.ViewHolder(root) {
+        val scroller: HorizontalScrollView? = null,
+        val stage: TextView? = null, val steps: StepBarView? = null) : RecyclerView.ViewHolder(root) {
         var lastKey = ""
         var lastStatus = ""
     }
@@ -392,7 +433,9 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 minimumHeight = style.dp(if (type == SearchRow.TRACK) 72 else 56)
                 setPadding(style.dp(16), style.dp(if (type == SearchRow.MESSAGE) 36 else 10), style.dp(16), style.dp(10))
             }
-            val art = ImageView(ui).apply { scaleType = ImageView.ScaleType.CENTER_CROP; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+            // Song rows get the record that spins while a download is in flight.
+            val art = (if (type == SearchRow.TRACK) DiscArtworkView(ui, style) else ImageView(ui))
+                .apply { scaleType = ImageView.ScaleType.CENTER_CROP; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
             val copy = LinearLayout(ui).apply { orientation = VERTICAL }
             val name = style.text(if (type == SearchRow.HEADING || type == SearchRow.MESSAGE) 20f else 15f, 700)
             val sub = style.text(13f)
@@ -402,6 +445,13 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
             }
             copy.addView(name, LayoutParams(-1, -2))
             copy.addView(sub, LayoutParams(-1, -2).apply { topMargin = style.dp(4) })
+            val stage = if (type == SearchRow.TRACK) TextView(ui).apply {
+                textSize = 11.5f; typeface = style.mono(); includeFontPadding = false
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END; visibility = GONE
+                accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+            }.also { copy.addView(it, LayoutParams(-1, -2).apply { topMargin = style.dp(4) }) } else null
+            val steps = if (type == SearchRow.TRACK) StepBarView(ui, style).apply { visibility = GONE }
+                .also { copy.addView(it, LayoutParams(-1, style.dp(3)).apply { topMargin = style.dp(6) }) } else null
             val button = icon("download", "Descargar") {}
             val progress = ProgressBar(ui, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
             // Track rows show progress in the download ring; only messages keep a bar.
@@ -415,11 +465,16 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
             root.addView(copy, if (type == SearchRow.MESSAGE) LayoutParams(-1, -2) else LayoutParams(0, -2, 1f))
             if (more != null) root.addView(more, LayoutParams(-2, -2))
             when {
-                state != null -> root.addView(state, LayoutParams(style.dp(48), style.dp(48)).apply { marginStart = style.dp(8) })
+                state != null -> {
+                    root.addView(state, LayoutParams(style.dp(48), style.dp(48)).apply { marginStart = style.dp(8) })
+                    // Once a song is ready, the download control gives way to a filled play button.
+                    button.visibility = GONE
+                    root.addView(button, LayoutParams(style.dp(48), style.dp(48)).apply { marginStart = style.dp(8) })
+                }
                 type != SearchRow.MESSAGE -> root.addView(button, LayoutParams(style.dp(48), style.dp(48)).apply { marginStart = style.dp(8) })
                 else -> root.addView(retry, LayoutParams(-2, -2).apply { topMargin = style.dp(16) })
             }
-            return Holder(root, copy, name, sub, art, button, progress, retry, state, more = more)
+            return Holder(root, copy, name, sub, art, button, progress, retry, state, more = more, stage = stage, steps = steps)
         }
         private fun oneLine(view: TextView) = view.apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         /** "Mejor resultado": the one card that answers most searches in a single tap. */
@@ -522,6 +577,45 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 .setInterpolator(SearchMotion.SETTLE).start()
         }
         /** A soft accent wash crosses the row when its download lands. */
+        /**
+         * Disc, plain-language step and the six-segment bar while Soulseek works; a filled play
+         * button and "Lista · tócala para escucharla" once it's in the library.
+         */
+        private fun bindTransfer(h: Holder, track: SearchTrack, transfer: Transfer, active: Boolean) {
+            val sameSong = h.lastKey == track.id
+            (h.artwork as? DiscArtworkView)?.bind(track.id, transfer.status, transfer.step, transfer.progress)
+            val downloading = transfer.status == "downloading"
+            val done = transfer.status == "done"
+            val message = when {
+                downloading -> transfer.text.ifEmpty { "Buscando quién la tiene…" }
+                done && transfer.fresh && !active -> transfer.text.ifEmpty { "Lista · tócala para escucharla" }
+                transfer.status == "error" -> transfer.text
+                else -> ""
+            }
+            h.stage?.apply {
+                visibility = if (message.isEmpty()) GONE else VISIBLE
+                if (text != message) text = message
+                setTextColor(if (transfer.status == "error") style.ink("error") else style.ink("onSurfaceVariant"))
+            }
+            h.steps?.apply {
+                visibility = if (downloading) VISIBLE else GONE
+                bind(if (downloading) transfer.step.coerceAtLeast(1) else 0, sameSong)
+            }
+            val state = h.state ?: return
+            state.visibility = if (done) GONE else VISIBLE
+            h.button.visibility = if (done) VISIBLE else GONE
+            if (done) {
+                h.button.setImageDrawable(ui.stayIcon(if (active && playing) "pause" else "play"))
+                h.button.imageTintList = ColorStateList.valueOf(style.color("background"))
+                h.button.background = android.graphics.drawable.InsetDrawable(
+                    android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(style.ink())
+                    }, style.dp(5))
+                h.button.setPadding(style.dp(16), style.dp(16), style.dp(16), style.dp(16))
+                h.button.contentDescription = "Escuchar ${track.title}"
+                h.button.setOnClickListener { hideKeyboard(); emit("track", track.id) }
+            }
+        }
         private fun celebrate(h: Holder) {
             if (!SearchMotion.enabled()) return
             val wash = android.graphics.drawable.GradientDrawable().apply {
@@ -571,7 +665,8 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                     h.title.text = track.title; h.subtitle.text = track.subtitle
                     h.title.setTextColor(style.ink(if (active) "primary" else "onSurface"))
                     if (loadImage) Glide.with(this@SearchView).load(track.artwork.ifBlank { null })
-                        .placeholder(ui.stayIcon("music", interactive = false)).error(ui.stayIcon("music", interactive = false))
+                        .placeholder(expo.modules.playerchrome.StayCoverDrawable(track.title + track.subtitle.substringBefore(" · "), radius = style.dp(12).toFloat()))
+                        .error(expo.modules.playerchrome.StayCoverDrawable(track.title + track.subtitle.substringBefore(" · "), radius = style.dp(12).toFloat()))
                         .centerCrop().transform(RoundedCorners(style.dp(12))).into(h.artwork)
                     h.artwork.background = style.shape(style.color("surfaceVariant"))
                     h.copy.contentDescription = "${track.title}, ${track.subtitle}" + if (active) {
@@ -588,6 +683,7 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                     state.isEnabled = transfer.status != "done"
                     state.setOnClickListener { emit("download", track.id) }
                     state.bind(track.id, transfer.status, transfer.progress)
+                    bindTransfer(h, track, transfer, active)
                     if (h.lastKey == track.id && h.lastStatus == "downloading" && transfer.status == "done") celebrate(h)
                     h.lastKey = track.id; h.lastStatus = transfer.status
                 }
@@ -595,14 +691,18 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                     h.title.isAccessibilityHeading = true
                     val more = h.more
                     if (more != null) {
-                        val label = when (row.action) { "clear" -> "Borrar"; "songs", "artists", "albums" -> "Ver todo"; else -> "" }
+                        val label = when (row.action) { "clear" -> "Borrar"; "closeMix" -> "Volver"; "songs", "artists", "albums" -> "Ver todo"; else -> "" }
                         more.visibility = if (label.isEmpty()) GONE else VISIBLE
                         more.text = label
                         more.setTextColor(style.ink("onSurfaceVariant"))
                         more.background = style.ripple()
                         more.contentDescription = if (row.action == "clear") "Borrar búsquedas recientes" else "Ver todo: ${row.title}"
                         more.setOnClickListener {
-                            if (row.action == "clear") emit("clearRecent") else selectFilter(row.action)
+                            when (row.action) {
+                                "clear" -> emit("clearRecent")
+                                "closeMix" -> { openMix = null; armEntrance(); render(resetScroll = true) }
+                                else -> selectFilter(row.action)
+                            }
                         }
                     }
                     if (row.action == "refresh") {
@@ -618,11 +718,12 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                     h.title.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
                     if (row.action == "loading") {
                         h.progress.visibility = VISIBLE; h.progress.isIndeterminate = true
-                        h.progress.indeterminateTintList = ColorStateList.valueOf(style.color("primary"))
+                        h.progress.indeterminateTintList = ColorStateList.valueOf(style.ink("primary"))
                     } else if (row.action.isNotEmpty()) {
+                        val retryBg = style.ink("primary")
                         h.retry.visibility = VISIBLE; h.retry.text = "Reintentar"
-                        h.retry.backgroundTintList = ColorStateList.valueOf(style.color("primary"))
-                        h.retry.setTextColor(style.ink("onPrimary", "primary"))
+                        h.retry.backgroundTintList = ColorStateList.valueOf(retryBg)
+                        h.retry.setTextColor(expo.modules.playerchrome.stayContrastInk(retryBg))
                         h.retry.setOnClickListener { if (row.action == "retry") retry() else emit("refresh") }
                     }
                 }
@@ -639,12 +740,17 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
             }
             h.pill?.apply {
                 text = label
-                setTextColor(style.ink("onSurface", "surfaceVariant"))
-                background = style.shape(ColorUtils.blendARGB(raised(), style.color("onSurface"), .12f), 999)
+                if (style.dark) {
+                    setTextColor(style.ink("onSurface", "surfaceVariant"))
+                    background = style.shape(ColorUtils.blendARGB(raised(), style.color("onSurface"), .12f), 999)
+                } else {
+                    setTextColor(style.ink("onSurface", "surface"))
+                    background = style.shape(style.color("surface"), 999, style.color("outlineVariant"))
+                }
             }
             h.subtitle.text = entity.subtitle
             h.subtitle.visibility = if (entity.subtitle.isBlank()) INVISIBLE else VISIBLE
-            h.subtitle.setTextColor(style.ink("onSurfaceVariant", "surface"))
+            h.subtitle.setTextColor(style.ink("onSurfaceVariant", "surfaceVariant"))
             if (loadImage) loadArt(h.artwork, entity, 14)
             val go = h.go
             val state = h.state
@@ -661,8 +767,9 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
             } else {
                 state?.visibility = GONE
                 go?.visibility = VISIBLE
-                go?.background = style.shape(style.color("primary"), 999)
-                go?.imageTintList = ColorStateList.valueOf(style.ink("onPrimary", "primary"))
+                val goBg = style.ink("primary")
+                go?.background = style.shape(goBg, 999)
+                go?.imageTintList = ColorStateList.valueOf(expo.modules.playerchrome.stayContrastInk(goBg))
                 h.root.setOnClickListener { openEntity(entity) }
             }
             h.root.contentDescription = listOf(label, entity.title, entity.subtitle).filter { it.isNotBlank() }.joinToString(", ")
@@ -680,7 +787,21 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                         setPadding(style.dp(6), style.dp(6), style.dp(6), style.dp(8))
                         background = card(Color.TRANSPARENT, 14)
                         contentDescription = "${entity.title}, ${entity.subtitle}"
-                        setOnClickListener { openEntity(entity) }
+                        setOnClickListener {
+                            // A mix opens right here; everything else is its own page.
+                            if (entity.kind == "mix") { openMix = entity.id; armEntrance(); render(resetScroll = true) }
+                            else openEntity(entity)
+                        }
+                        if (entity.kind == "artist" && row.key == "rail:similarArtists") setOnLongClickListener {
+                            val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
+                            com.google.android.material.dialog.MaterialAlertDialogBuilder(themed)
+                                .setTitle(entity.title)
+                                .setMessage("Dejará de aparecer en tus sugerencias.")
+                                .setNegativeButton("Cancelar", null)
+                                .setPositiveButton("No me interesa") { _, _ -> emit("hideArtist", entity.id, entity.title) }
+                                .show()
+                            true
+                        }
                     }
                     lift(tile)
                     val art = ImageView(ui).apply { scaleType = ImageView.ScaleType.CENTER_CROP; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
@@ -701,6 +822,10 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
             }
             for (index in 0 until strip.childCount) {
                 val tile = strip.getChildAt(index) as? LinearLayout ?: continue
+                val entity = row.entities.getOrNull(index)
+                tile.background = card(Color.TRANSPARENT, 14)
+                val border = if (style.dark) Color.TRANSPARENT else style.color("outlineVariant")
+                (tile.getChildAt(0) as? ImageView)?.background = style.shape(style.color("surfaceVariant"), if (entity?.round == true) 999 else 12, border)
                 (tile.getChildAt(1) as? TextView)?.setTextColor(style.ink())
                 (tile.getChildAt(2) as? TextView)?.setTextColor(style.ink("onSurfaceVariant"))
             }
@@ -717,7 +842,7 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                     setPadding(style.dp(16), 0, style.dp(16), 0)
                     isSelected = selected
                     val fill = if (selected) style.ink("onSurface") else style.color("surfaceVariant")
-                    background = card(fill, 999)
+                    background = card(fill, 999, onDark = if (selected) !style.dark else style.dark)
                     setTextColor(if (selected) style.color("background") else style.ink("onSurface", "surfaceVariant"))
                     contentDescription = "Filtro ${option.title}" + if (selected) ", seleccionado" else ""
                     setOnClickListener { selectFilter(option.id) }
@@ -745,6 +870,9 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 h.artwork.scaleType = ImageView.ScaleType.CENTER_CROP
                 h.artwork.imageTintList = null
                 loadArt(h.artwork, entity)
+            } else {
+                val border = if (style.dark) Color.TRANSPARENT else style.color("outlineVariant")
+                h.artwork.background = style.shape(style.color("surfaceVariant"), if (entity.round) 999 else 12, border)
             }
             if (row.kind == SearchRow.RECENT) {
                 h.button.background = style.ripple()

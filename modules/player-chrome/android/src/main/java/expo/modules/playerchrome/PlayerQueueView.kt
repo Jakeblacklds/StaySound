@@ -30,14 +30,23 @@ internal class PlayerQueueView(context: Context, private val action: (String, Ma
     private var accent = Color.WHITE
     private var ink = Color.WHITE
     private var draggingFrom = -1
+    private val closeButton = PlayerControl(context, "close", 24f, "Cerrar cola", close)
+    private var darkSurface = true
     private var draggingTo = -1
+    private val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(18), px(14), px(12), px(2)) }
+    /**
+     * Embedded in the player's page, the queue is a band beside the words: the page's header already shows what is
+     * playing, so the sheet chrome, the close button and the now-playing row step out.
+     */
+    private var embedded = false
+    private var surface = Color.BLACK
     private var draggingRevision = ""
     private val adapter: RecyclerView.Adapter<QueueHolder> = object : RecyclerView.Adapter<QueueHolder>() {
         override fun getItemCount() = rows.size
         override fun onCreateViewHolder(parent: ViewGroup, type: Int) = QueueHolder(QueueRow(context, false))
         override fun onViewRecycled(holder: QueueHolder) { Glide.with(context.applicationContext).clear(holder.row.artwork) }
         override fun onBindViewHolder(holder: QueueHolder, position: Int) {
-            holder.row.bind(rows[position], accent, ink)
+            holder.row.bind(rows[position], accent, ink, darkSurface)
             holder.row.info.setOnClickListener {
                 val at = holder.bindingAdapterPosition
                 if (at != RecyclerView.NO_POSITION) { send("queuePlay", rows[at]); close() }
@@ -78,10 +87,9 @@ internal class PlayerQueueView(context: Context, private val action: (String, Ma
     })
     init {
         orientation = VERTICAL; clipToOutline = true; elevation = dp(18f)
-        val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(18), px(14), px(12), px(2)) }
         val meta = LinearLayout(context).apply { orientation = VERTICAL; addView(heading); addView(count) }
         header.addView(meta, LayoutParams(0, -2, 1f))
-        header.addView(PlayerControl(context, "close", 24f, "Cerrar cola", close), LayoutParams(px(48), px(48)))
+        header.addView(closeButton, LayoutParams(px(48), px(48)))
         addView(header)
         listOf(nowLabel, nextLabel).forEach { it.setPadding(px(18), px(14), px(18), px(6)) }
         addView(nowLabel); addView(current, LayoutParams(-1, -2).apply { leftMargin=px(16);rightMargin=px(16);topMargin=px(2);bottomMargin=px(2) })
@@ -100,16 +108,34 @@ internal class PlayerQueueView(context: Context, private val action: (String, Ma
         for (i in 0 until upcoming.length()) rows.add(upcoming.getJSONObject(i))
         count.text = if (rows.size == 1) "1 canción por escuchar" else "${rows.size} canciones por escuchar"
         val playing = value.optJSONObject("current")
-        current.visibility = if (playing == null) GONE else VISIBLE; nowLabel.visibility = current.visibility
-        if (playing != null) current.bind(playing, accent, ink)
+        current.visibility = if (playing == null || embedded) GONE else VISIBLE; nowLabel.visibility = current.visibility
+        nextLabel.text = if (embedded && rows.isNotEmpty()) "A CONTINUACIÓN · ${rows.size}" else "A CONTINUACIÓN"
+        if (playing != null) current.bind(playing, accent, ink, darkSurface)
         empty.visibility = if (rows.isEmpty()) VISIBLE else GONE
         adapter.notifyDataSetChanged()
     }
     fun colors(accent: Int, text: Int, surface: Int) {
-        this.accent = accent; ink = text; background = android.graphics.drawable.GradientDrawable().apply { setColor(alphaColor(surface,240f/255f)); cornerRadii=floatArrayOf(dp(26f),dp(26f),dp(26f),dp(26f),0f,0f,0f,0f) }
-        heading.setTextColor(text); count.setTextColor(alphaColor(text, 0.5f)); nowLabel.setTextColor(alphaColor(text, 0.5f))
-        nextLabel.setTextColor(alphaColor(text, 0.5f)); empty.setTextColor(alphaColor(text, 0.7f))
-        current.recolor(accent, text); adapter.notifyDataSetChanged()
+        this.accent = accent; ink = text
+        darkSurface = androidx.core.graphics.ColorUtils.calculateLuminance(surface) < 0.5
+        this.surface = surface; applySurface()
+        heading.setTextColor(text); count.setTextColor(alphaColor(text, 0.58f)); nowLabel.setTextColor(alphaColor(text, 0.58f))
+        nextLabel.setTextColor(alphaColor(text, 0.58f)); empty.setTextColor(alphaColor(text, 0.72f))
+        closeButton.colors(alphaColor(text, 0.76f))
+        current.recolor(accent, text, darkSurface); adapter.notifyDataSetChanged()
+    }
+    fun setEmbedded(value: Boolean) {
+        embedded = value
+        header.visibility = if (value) GONE else VISIBLE
+        nowLabel.visibility = if (value) GONE else nowLabel.visibility
+        current.visibility = if (value) GONE else current.visibility
+        elevation = if (value) 0f else dp(18f); clipToOutline = !value
+        // Rows share the page's 28dp edge with the header disc and the words.
+        list.setPadding(px(if (value) 2 else 10), 0, px(if (value) 2 else 10), px(32))
+        nextLabel.setPadding(px(if (value) 28 else 18), px(if (value) 4 else 14), px(18), px(6))
+        applySurface()
+    }
+    private fun applySurface() {
+        background = if (embedded) null else android.graphics.drawable.GradientDrawable().apply { setColor(alphaColor(surface,240f/255f)); cornerRadii=floatArrayOf(dp(26f),dp(26f),dp(26f),dp(26f),0f,0f,0f,0f) }
     }
     private class QueueHolder(val row: QueueRow) : RecyclerView.ViewHolder(row)
     private class QueueRow(context: Context, private val current: Boolean) : LinearLayout(context) {
@@ -134,18 +160,19 @@ internal class PlayerQueueView(context: Context, private val action: (String, Ma
             if (!current) { addView(remove, LayoutParams(px(48), px(48))); addView(drag, LayoutParams(px(48), px(48))) }
             remove.colors(0xffff4d4d.toInt())
         }
-        fun bind(item: JSONObject, accent: Int, ink: Int) {
+        fun bind(item: JSONObject, accent: Int, ink: Int, darkSurface: Boolean) {
             title.text = item.optString("title"); artist.text = item.optString("artist")
             info.contentDescription = "${item.optString("title")}, ${item.optString("artist")}"
             val placeholder = context.stayIcon("music", interactive = false).apply { this.ink = alphaColor(ink, .65f) }
             Glide.with(context.applicationContext).load(item.optString("artwork").ifEmpty { null })
                 .override(px(88)).centerCrop().placeholder(placeholder).error(placeholder).dontAnimate().into(artwork)
-            recolor(accent, ink)
+            recolor(accent, ink, darkSurface)
         }
-        fun recolor(accent: Int, ink: Int) {
+        fun recolor(accent: Int, ink: Int, darkSurface: Boolean) {
             bars.ink = accent
             title.setTextColor(if (current) accent else ink); artist.setTextColor(alphaColor(ink, 0.7f))
             drag.colors(alphaColor(ink, 0.5f))
+            remove.colors(if (darkSurface) 0xffff6b6b.toInt() else 0xffc62828.toInt())
             background = roundSurface(if (current) alphaColor(accent, 0.125f) else Color.TRANSPARENT, dp(14f))
         }
     }

@@ -31,13 +31,12 @@ internal class PlayerArtwork(context: Context) : FrameLayout(context) {
     }
     private var uri = ""
     var discAmount = 0f
-        set(value) { if (field == value) return; field = value; rings.alpha = value; invalidateOutline() }
+        set(value) { if (field == value) return; field = value; rings.alpha = value }
     init {
         clipToOutline = true
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                val radius = dp(10f) + (width / 2f - dp(10f)) * discAmount.coerceIn(0f, 1f)
-                outline.setRoundRect(0, 0, width, height, radius)
+                outline.setRoundRect(0, 0, width, height, minOf(width, height) / 2f)
             }
         }
         addView(blank, LayoutParams(-1, -1))

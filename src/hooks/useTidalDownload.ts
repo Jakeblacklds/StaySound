@@ -3,7 +3,8 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { getArtworkThumbUri } from '../services/artworkThumbnails';
 import { extractMetadata, withTimeout } from '../services/fileScanner';
 import { enrichTrackFromUri, organizeIntoAlbums, organizeIntoArtists } from '../services/metadataService';
-import { downloadSoulseekTrack, downloadSoulseekTrackFromMatch, SoulseekTrackMatch } from '../services/soulseekDownloadService';
+import { describeSoulseekMatch, downloadSoulseekTrack, downloadSoulseekTrackFromMatch, SoulseekStage, SoulseekTrackMatch } from '../services/soulseekDownloadService';
+import { describeSoulseekStage, SOULSEEK_STEPS, soulseekDoneText } from '../services/soulseekStageText';
 import { downloadTidalTrack, isValidAudioFile } from '../services/tidalService';
 import { useLibraryStore, useSettingsStore } from '../stores';
 import { DownloadState, TidalTrack, Track } from '../types/audio';
@@ -68,6 +69,26 @@ export function useTidalDownload(
             return next;
         });
     }, []);
+
+    // Soulseek steps → { step, stageText } on the download state. Byte updates are throttled
+    // to whole percents so the bridge isn't flooded while a file streams in.
+    const language = useSettingsStore(s => s.language);
+    const stageReporter = useCallback((tidalId: number) => {
+        let format: string | undefined;
+        let lastText = '';
+        return {
+            onStage: (stage: SoulseekStage | { stage: 'tagging' }) => {
+                if (stage.stage === 'choosing') format = stage.format;
+                const { step, text } = describeSoulseekStage(stage, language);
+                if (text === lastText) return;
+                lastText = text;
+                updateDownload(tidalId, { status: 'downloading', step, stageText: text });
+            },
+            done: () => updateDownload(tidalId, {
+                status: 'done', progress: 1, error: undefined, step: SOULSEEK_STEPS, stageText: soulseekDoneText(format, language),
+            }),
+        };
+    }, [language, updateDownload]);
 
     const isDownloaded = useCallback((tidalId: number): boolean => {
         const existing = tracks.get(`tidal_${tidalId}`);
@@ -213,12 +234,14 @@ export function useTidalDownload(
 
         const controller = new AbortController();
         activeSoulseekTasksRef.current.set(tidalTrack.id, controller);
-        updateDownload(tidalTrack.id, { status: 'downloading', progress: 0.01, error: undefined });
+        updateDownload(tidalTrack.id, { status: 'downloading', progress: 0.01, error: undefined, step: 1, stageText: undefined });
+        const report = stageReporter(tidalTrack.id);
 
         try {
             const downloadedTrack = await downloadSoulseekTrack(tidalTrack, tidalDownloadQuality, {
                 allowCompressedFallback: options.allowCompressedFallback,
                 signal: controller.signal,
+                onStage: report.onStage,
                 onProgress: progress => {
                     updateDownload(tidalTrack.id, {
                         status: 'downloading',
@@ -228,9 +251,10 @@ export function useTidalDownload(
                 },
             });
 
+            report.onStage({ stage: 'tagging' });
             const enrichedTrack = await enrichSoulseekDownloadedTrack(downloadedTrack);
             persistDownloadedTrack(enrichedTrack);
-            updateDownload(tidalTrack.id, { status: 'done', progress: 1, error: undefined });
+            report.done();
             console.log(`${SOULSEEK_FLOW_LOG} hook downloadFromSoulseek done`, {
                 id: tidalTrack.id,
                 uri: enrichedTrack.uri,
@@ -253,7 +277,7 @@ export function useTidalDownload(
         } finally {
             activeSoulseekTasksRef.current.delete(tidalTrack.id);
         }
-    }, [enrichSoulseekDownloadedTrack, persistDownloadedTrack, tracks, tidalDownloadQuality, updateDownload]);
+    }, [enrichSoulseekDownloadedTrack, persistDownloadedTrack, stageReporter, tracks, tidalDownloadQuality, updateDownload]);
 
     const downloadFromSoulseekMatch = useCallback(async (
         tidalTrack: TidalTrack,
@@ -272,12 +296,15 @@ export function useTidalDownload(
 
         const controller = new AbortController();
         activeSoulseekTasksRef.current.set(tidalTrack.id, controller);
-        updateDownload(tidalTrack.id, { status: 'downloading', progress: 0.01, error: undefined });
+        updateDownload(tidalTrack.id, { status: 'downloading', progress: 0.01, error: undefined, step: 2, stageText: undefined });
+        const report = stageReporter(tidalTrack.id);
+        report.onStage({ stage: 'choosing', sources: 1, format: describeSoulseekMatch(match) });
 
         try {
             const downloadedTrack = await downloadSoulseekTrackFromMatch(tidalTrack, tidalDownloadQuality, match, {
                 allowCompressedFallback: options.allowCompressedFallback,
                 signal: controller.signal,
+                onStage: report.onStage,
                 onProgress: progress => {
                     updateDownload(tidalTrack.id, {
                         status: 'downloading',
@@ -287,9 +314,10 @@ export function useTidalDownload(
                 },
             });
 
+            report.onStage({ stage: 'tagging' });
             const enrichedTrack = await enrichSoulseekDownloadedTrack(downloadedTrack);
             persistDownloadedTrack(enrichedTrack);
-            updateDownload(tidalTrack.id, { status: 'done', progress: 1, error: undefined });
+            report.done();
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Download failed';
             const cancelled = message.toLowerCase().includes('cancel');
@@ -303,7 +331,7 @@ export function useTidalDownload(
         } finally {
             activeSoulseekTasksRef.current.delete(tidalTrack.id);
         }
-    }, [enrichSoulseekDownloadedTrack, persistDownloadedTrack, tracks, tidalDownloadQuality, updateDownload]);
+    }, [enrichSoulseekDownloadedTrack, persistDownloadedTrack, stageReporter, tracks, tidalDownloadQuality, updateDownload]);
 
     const cancelDownload = useCallback(async (tidalId: number) => {
         const soulseekTask = activeSoulseekTasksRef.current.get(tidalId);

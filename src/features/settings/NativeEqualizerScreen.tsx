@@ -20,7 +20,7 @@ export const hasNativeEqualizerView = Platform.OS === 'android'
 const NativeView = hasNativeEqualizerView ? requireNativeViewManager<NativeProps>('StaySoundEqualizerView') : null;
 
 export default function NativeEqualizerScreen() {
-    const { theme } = useTheme();
+    const { theme, isDark } = useTheme();
     const { t } = useI18n();
     const insets = useSafeAreaInsets();
     const equalizer = useSettingsStore(s => s.equalizer);
@@ -34,9 +34,11 @@ export default function NativeEqualizerScreen() {
     }, []); // Initialize once; subsequent changes go through the action handler.
     const appearance = useMemo(() => ({
         background: theme.colors.background, surface: theme.colors.surface,
+        surfaceVariant: theme.colors.surfaceVariant,
         onSurface: theme.colors.onSurface, onSurfaceVariant: theme.colors.onSurfaceVariant,
-        primary: theme.colors.primary,
-    }), [theme]);
+        primary: theme.colors.primary, outline: theme.colors.outline,
+        outlineVariant: theme.colors.outlineVariant || '', dark: String(isDark),
+    }), [theme, isDark]);
     const snapshot = JSON.stringify({
         language, mode: equalizer.mode, presetId: equalizer.presetId,
         available: isAndroidEqualizerAvailable() && !!capabilities?.available,

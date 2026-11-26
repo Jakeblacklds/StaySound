@@ -16,7 +16,7 @@ index 346e4dc..bc5490b 100644
  
  </manifest>
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/models/AudioItem.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/models/AudioItem.kt
-index 5a1b2bf..f6146f4 100644
+index 5a1b2bf..2c88d47 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/models/AudioItem.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/models/AudioItem.kt
 @@ -4,6 +4,7 @@ import android.net.Uri
@@ -27,15 +27,31 @@ index 5a1b2bf..f6146f4 100644
  
  open class AudioItem(
      open var audioUrl: String,
-@@ -33,7 +34,7 @@ open class AudioItem(
-         val mediaMetadata = MediaMetadata.Builder()
+@@ -30,12 +31,21 @@ open class AudioItem(
+             putString("type", type.toString())
+             putString("uri", audioUrl)
+         }
+-        val mediaMetadata = MediaMetadata.Builder()
++        val resolvedArtworkUri = artwork
++            ?.trim()
++            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
++            ?.let(StaySoundArtworkProvider::toShareableUri)
++            ?.let(Uri::parse)
++        val metadataBuilder = MediaMetadata.Builder()
              .setTitle(title)
              .setArtist(artist)
 -            .setArtworkUri(Uri.parse(artwork))
-+            .setArtworkUri(StaySoundArtworkProvider.toShareableUri(artwork)?.let(Uri::parse))
++            .setAlbumTitle(albumTitle)
++            .setArtworkUri(resolvedArtworkUri)
              .setExtras(extras)
-             .build()
+-            .build()
++        duration?.takeIf { it > 0L }?.let {
++            metadataBuilder.setDurationMs(it)
++        }
++        val mediaMetadata = metadataBuilder.build()
          return MediaItem.Builder()
+             .setMediaId(mediaId ?: audioUrl)
+             .setUri(audioUrl)
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/BaseAudioPlayer.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/BaseAudioPlayer.kt
 index a0f995c..49fcc24 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/BaseAudioPlayer.kt
@@ -101,10 +117,10 @@ index dd4bd40..84b1cf0 100644
          exoPlayer.playWhenReady = playWhenReady
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/StaySoundPcmSpectrumProcessor.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/StaySoundPcmSpectrumProcessor.kt
 new file mode 100644
-index 0000000..0c96784
+index 0000000..34e17b8
 --- /dev/null
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/StaySoundPcmSpectrumProcessor.kt
-@@ -0,0 +1,258 @@
+@@ -0,0 +1,287 @@
 +package com.doublesymmetry.kotlinaudio.players
 +
 +import androidx.media3.common.C
@@ -142,6 +158,7 @@ index 0000000..0c96784
 +    private var queuedSinceAnalysis = 0
 +    private var publishedFrames = 0
 +    private var publishMethod: Method? = null
++    private var isActiveMethod: Method? = null
 +    private var bridgeLookupAttempted = false
 +    private var bridgeMissingLogged = false
 +
@@ -154,10 +171,12 @@ index 0000000..0c96784
 +    }
 +
 +    override fun queueInput(inputBuffer: ByteBuffer) {
-+        val byteOrder = if (isBigEndianEncoding(encoding)) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN
 +        val passThrough = inputBuffer.duplicate()
-+        val input = passThrough.duplicate().order(byteOrder)
-+        analyze(input)
++        if (isBridgeActive()) {
++            val byteOrder = if (isBigEndianEncoding(encoding)) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN
++            val input = passThrough.duplicate().order(byteOrder)
++            analyze(input)
++        }
 +
 +        val output = replaceOutputBuffer(passThrough.remaining())
 +        output.put(passThrough)
@@ -177,6 +196,7 @@ index 0000000..0c96784
 +        bridgeLookupAttempted = false
 +        bridgeMissingLogged = false
 +        publishMethod = null
++        isActiveMethod = null
 +    }
 +
 +    private fun analyze(buffer: ByteBuffer) {
@@ -325,20 +345,45 @@ index 0000000..0c96784
 +        }
 +    }
 +
-+    private fun getPublishMethod(): Method? {
-+        publishMethod?.let { return it }
-+        if (bridgeLookupAttempted) return null
-+        bridgeLookupAttempted = true
++    private fun isBridgeActive(): Boolean {
++        val method = getIsActiveMethod() ?: return false
 +        return try {
-+            Class.forName("expo.modules.karaokeview.KaraokePcmSpectrumBridge")
-+                .getMethod("publishBands", FloatArray::class.java, Integer.TYPE)
-+                .also { publishMethod = it }
++            (method.invoke(null) as? Boolean) == true
 +        } catch (_: Throwable) {
++            isActiveMethod = null
++            publishMethod = null
++            bridgeLookupAttempted = false
++            false
++        }
++    }
++
++    private fun getIsActiveMethod(): Method? {
++        if (!bridgeLookupAttempted) {
++            resolveBridgeMethods()
++        }
++        return isActiveMethod
++    }
++
++    private fun getPublishMethod(): Method? {
++        if (!bridgeLookupAttempted) {
++            resolveBridgeMethods()
++        }
++        return publishMethod
++    }
++
++    private fun resolveBridgeMethods() {
++        bridgeLookupAttempted = true
++        try {
++            val bridgeClass = Class.forName("expo.modules.karaokeview.KaraokePcmSpectrumBridge")
++            publishMethod = bridgeClass.getMethod("publishBands", FloatArray::class.java, Integer.TYPE)
++            isActiveMethod = runCatching { bridgeClass.getMethod("isActive") }.getOrNull()
++        } catch (_: Throwable) {
++            publishMethod = null
++            isActiveMethod = null
 +            if (!bridgeMissingLogged) {
 +                bridgeMissingLogged = true
 +                android.util.Log.w("KaraokeSpectrum", "pcm bridge unavailable")
 +            }
-+            null
 +        }
 +    }
 +
@@ -471,8 +516,62 @@ index 0000000..1c4ae0e
 +        editor.apply()
 +    }
 +}
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/Track.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/Track.kt
+index 6527258..65c5f42 100644
+--- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/Track.kt
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/Track.kt
+@@ -39,7 +39,7 @@ class Track
+             artist = artist,
+             title = title,
+             albumTitle = album,
+-            artwork = artwork.toString(),
++            artwork = artwork?.toString(),
+             duration = duration,
+             options = AudioItemOptions(headers, userAgent, resourceId),
+             mediaId = mediaId
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/TrackMetadata.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/TrackMetadata.kt
+index fb92033..6adb88d 100644
+--- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/TrackMetadata.kt
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/TrackMetadata.kt
+@@ -19,20 +19,23 @@ abstract class TrackMetadata {
+     var mediaId: String? = null
+ 
+     open fun setMetadata(context: Context, bundle: Bundle?, ratingType: Int) {
+-        artwork = BundleUtils.getUri(context, bundle, "artwork")
+-        title = bundle!!.getString("title")
+-        artist = bundle.getString("artist")
+-        album = bundle.getString("album")
+-        date = bundle.getString("date")
+-        genre = bundle.getString("genre")
+-        mediaId = bundle.getString("mediaId")
++        if (bundle == null) return
++        if (bundle.containsKey("artwork")) {
++            BundleUtils.getUri(context, bundle, "artwork")?.let { artwork = it }
++        }
++        if (bundle.containsKey("title")) title = bundle.getString("title")
++        if (bundle.containsKey("artist")) artist = bundle.getString("artist")
++        if (bundle.containsKey("album")) album = bundle.getString("album")
++        if (bundle.containsKey("date")) date = bundle.getString("date")
++        if (bundle.containsKey("genre")) genre = bundle.getString("genre")
++        if (bundle.containsKey("mediaId")) mediaId = bundle.getString("mediaId")
+ 
+-        duration = if (bundle.containsKey("duration")) {
+-            bundle.getDouble("duration").toMilliseconds()
+-        } else {
+-            null
++        if (bundle.containsKey("duration")) {
++            duration = bundle.getDouble("duration").toMilliseconds()
+         }
+ 
+-        rating = BundleUtils.getRating(bundle, "rating", ratingType)
++        if (bundle.containsKey("rating")) {
++            rating = BundleUtils.getRating(bundle, "rating", ratingType)
++        }
+     }
+ }
+\ No newline at end of file
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index b495b5a..89ce22c 100644
+index b495b5a..4d3fa44 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 @@ -3,11 +3,14 @@ package com.doublesymmetry.trackplayer.service
@@ -615,7 +714,7 @@ index b495b5a..89ce22c 100644
      val state
          get() = player.playerState
  
-@@ -209,8 +292,40 @@ class MusicService : HeadlessJsMediaService() {
+@@ -209,8 +292,42 @@ class MusicService : HeadlessJsMediaService() {
              wakeMode = playerOptions?.getInt(WAKE_MODE, 0) ?: 0
          )
          player = QueuedAudioPlayer(this@MusicService, options)
@@ -637,7 +736,9 @@ index b495b5a..89ce22c 100644
 +                persistAutoPlayback()
 +                refreshAutoButtons()
 +                listOf(AUTO_HOME_ID, AUTO_RECENT_ID).forEach {
-+                    mediaSession.notifyChildrenChanged(it, getCatalogChildren(it).size, null)
++                    if (it in autoSubscribedParents) {
++                        mediaSession.notifyChildrenChanged(it, getCatalogChildren(it).size, null)
++                    }
 +                }
 +            }
 +            override fun onIsPlayingChanged(isPlaying: Boolean) { persistAutoPlayback() }
@@ -656,7 +757,7 @@ index b495b5a..89ce22c 100644
          observeEvents()
      }
  
-@@ -238,7 +353,9 @@ class MusicService : HeadlessJsMediaService() {
+@@ -238,7 +355,9 @@ class MusicService : HeadlessJsMediaService() {
  
          player.alwaysPauseOnInterruption =
              androidOptions?.getBoolean(PAUSE_ON_INTERRUPTION_KEY) ?: false
@@ -667,7 +768,7 @@ index b495b5a..89ce22c 100644
  
          // setup progress update events if configured
          progressUpdateJob?.cancel()
-@@ -302,6 +419,7 @@ class MusicService : HeadlessJsMediaService() {
+@@ -302,6 +421,7 @@ class MusicService : HeadlessJsMediaService() {
              v.sessionCommand?.let { sessionCommandsBuilder.add(it) }
          }
  
@@ -675,7 +776,7 @@ index b495b5a..89ce22c 100644
          sessionCommands = sessionCommandsBuilder.build()
          playerCommands = playerCommandsBuilder.build()
  
-@@ -317,6 +435,7 @@ class MusicService : HeadlessJsMediaService() {
+@@ -317,6 +437,7 @@ class MusicService : HeadlessJsMediaService() {
                  playerCommands!!
              )
          }
@@ -683,7 +784,7 @@ index b495b5a..89ce22c 100644
      }
  
      @MainThread
-@@ -343,6 +462,44 @@ class MusicService : HeadlessJsMediaService() {
+@@ -343,6 +464,44 @@ class MusicService : HeadlessJsMediaService() {
          }
      }
  
@@ -728,7 +829,7 @@ index b495b5a..89ce22c 100644
      @MainThread
      fun add(track: Track) {
          add(listOf(track))
-@@ -350,18 +507,21 @@ class MusicService : HeadlessJsMediaService() {
+@@ -350,18 +509,21 @@ class MusicService : HeadlessJsMediaService() {
  
      @MainThread
      fun add(tracks: List<Track>) {
@@ -750,7 +851,33 @@ index b495b5a..89ce22c 100644
          player.load(track.toAudioItem())
      }
  
-@@ -792,6 +952,10 @@ class MusicService : HeadlessJsMediaService() {
+@@ -488,11 +650,21 @@ class MusicService : HeadlessJsMediaService() {
+ 
+     @MainThread
+     fun updateMetadataForTrack(index: Int, bundle: Bundle) {
+-        tracks[index].let { currentTrack ->
+-            currentTrack.setMetadata(reactContext, bundle, 0)
+-
+-            player.replaceItem(index, currentTrack.toAudioItem())
++        val currentTrack = tracks.getOrNull(index) ?: return
++        val prevTitle = currentTrack.title
++        val prevArtist = currentTrack.artist
++        val prevAlbum = currentTrack.album
++        val prevArtwork = currentTrack.artwork
++        currentTrack.setMetadata(reactContext, bundle, 0)
++        if (
++            currentTrack.title == prevTitle &&
++            currentTrack.artist == prevArtist &&
++            currentTrack.album == prevAlbum &&
++            currentTrack.artwork == prevArtwork
++        ) {
++            return
+         }
++        player.replaceItem(index, currentTrack.toAudioItem())
+     }
+ 
+     @MainThread
+@@ -792,6 +964,10 @@ class MusicService : HeadlessJsMediaService() {
  
      @MainThread
      override fun onDestroy() {
@@ -761,7 +888,7 @@ index b495b5a..89ce22c 100644
          if (::player.isInitialized) {
              Timber.d("Releasing media session and destroying player")
              mediaSession.release()
-@@ -857,6 +1021,541 @@ class MusicService : HeadlessJsMediaService() {
+@@ -857,6 +1033,557 @@ class MusicService : HeadlessJsMediaService() {
          return null
      }
  
@@ -832,12 +959,19 @@ index b495b5a..89ce22c 100644
 +        )
 +    }
 +
++    private fun isAutoOrNotificationController(controller: MediaSession.ControllerInfo): Boolean {
++        return mediaSession.isMediaNotificationController(controller) ||
++            mediaSession.isAutomotiveController(controller) ||
++            mediaSession.isAutoCompanionController(controller)
++    }
++
 +    private fun refreshAutoButtons() {
 +        if (!::mediaSession.isInitialized) return
++        val targets = mediaSession.connectedControllers.filter(::isAutoOrNotificationController)
++        if (targets.isEmpty()) return
 +        val commands = autoSessionCommands()
 +        val layout = autoLayout()
-+        mediaSession.setCustomLayout(layout)
-+        mediaSession.connectedControllers.forEach {
++        targets.forEach {
 +            mediaSession.setAvailableCommands(it, commands,
 +                playerCommands ?: MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
 +            mediaSession.setCustomLayout(it, layout)
@@ -848,13 +982,22 @@ index b495b5a..89ce22c 100644
 +        if (!::player.isInitialized) return
 +        val controls = getCatalogPreferences().getString("control_edits", null)?.let(::JSONObject)
 +            ?: loadAutoCatalogSnapshot().playback
-+        player.shuffleMode = controls.optBoolean("shuffleEnabled", false)
-+        player.exoPlayer.repeatMode = when (controls.optString("repeatMode")) {
++        val targetShuffle = controls.optBoolean("shuffleEnabled", false)
++        val targetRepeat = when (controls.optString("repeatMode")) {
 +            "all" -> Player.REPEAT_MODE_ALL
 +            "one" -> Player.REPEAT_MODE_ONE
 +            else -> Player.REPEAT_MODE_OFF
 +        }
-+        persistAutoPlayback()
++        var changed = false
++        if (player.shuffleMode != targetShuffle) {
++            player.shuffleMode = targetShuffle
++            changed = true
++        }
++        if (player.exoPlayer.repeatMode != targetRepeat) {
++            player.exoPlayer.repeatMode = targetRepeat
++            changed = true
++        }
++        if (changed) persistAutoPlayback()
 +    }
 +
 +    private fun searchAutoCatalog(query: String): List<MediaItem> {
@@ -1303,7 +1446,7 @@ index b495b5a..89ce22c 100644
      @MainThread
      inner class MusicBinder : Binder() {
          val service = this@MusicService
-@@ -900,9 +1599,14 @@ class MusicService : HeadlessJsMediaService() {
+@@ -900,9 +1627,14 @@ class MusicService : HeadlessJsMediaService() {
                      "com.google.android.projection.gearhead"
                  )
              ) {
@@ -1321,7 +1464,7 @@ index b495b5a..89ce22c 100644
                  }
              }
              return if (
-@@ -911,10 +1615,9 @@ class MusicService : HeadlessJsMediaService() {
+@@ -911,10 +1643,9 @@ class MusicService : HeadlessJsMediaService() {
                  isAutoCompanionController
              ) {
                  MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -1334,7 +1477,7 @@ index b495b5a..89ce22c 100644
                      )
                      .setAvailablePlayerCommands(
                          playerCommands ?: MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
-@@ -931,6 +1634,32 @@ class MusicService : HeadlessJsMediaService() {
+@@ -931,6 +1662,32 @@ class MusicService : HeadlessJsMediaService() {
              command: SessionCommand,
              args: Bundle
          ): ListenableFuture<SessionResult> {
@@ -1367,7 +1510,7 @@ index b495b5a..89ce22c 100644
              player.forwardingPlayer.let {
                  when (command.customAction) {
                      CustomCommandButton.JUMP_BACKWARD.customAction -> { it.seekBack() }
-@@ -962,7 +1691,75 @@ class MusicService : HeadlessJsMediaService() {
+@@ -962,7 +1719,75 @@ class MusicService : HeadlessJsMediaService() {
              emit(MusicEvents.PLAYBACK_RESUME, Bundle().apply {
                  putString("package", controller.packageName)
              })
@@ -1444,7 +1587,7 @@ index b495b5a..89ce22c 100644
          }
  
          override fun onSetRating(
-@@ -970,12 +1767,118 @@ class MusicService : HeadlessJsMediaService() {
+@@ -970,12 +1795,118 @@ class MusicService : HeadlessJsMediaService() {
              controller: MediaSession.ControllerInfo,
              rating: Rating
          ): ListenableFuture<SessionResult> {
@@ -1563,7 +1706,7 @@ index b495b5a..89ce22c 100644
      }
  
      private fun getPendingIntentFlags(): Int {
-@@ -1029,5 +1932,28 @@ class MusicService : HeadlessJsMediaService() {
+@@ -1029,5 +1960,28 @@ class MusicService : HeadlessJsMediaService() {
  
          const val DEFAULT_JUMP_INTERVAL = 15.0
          const val DEFAULT_STOP_FOREGROUND_GRACE_PERIOD = 5
@@ -1592,23 +1735,90 @@ index b495b5a..89ce22c 100644
 +        const val AUTO_REPEAT_ACTION = "staysound.repeat"
      }
  }
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/CoilBitmapLoader.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/CoilBitmapLoader.kt
+index d85e2c7..bbe246e 100644
+--- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/CoilBitmapLoader.kt
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/CoilBitmapLoader.kt
+@@ -11,8 +11,10 @@ import androidx.media3.common.util.Util.isBitmapFactorySupportedMimeType
+ import androidx.media3.common.util.UnstableApi
+ import coil.ImageLoader
+ import coil.request.ImageRequest
++import coil.size.Scale
+ import com.google.common.util.concurrent.ListenableFuture
+ import jp.wasabeef.transformers.coil.CropSquareTransformation
++import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.MainScope
+ import kotlinx.coroutines.guava.future
+ import java.io.IOException
+@@ -33,16 +35,25 @@ class CoilBitmapLoader @Inject constructor(
+         return isBitmapFactorySupportedMimeType(mimeType)
+     }
+ 
+-    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
+-        val bitmap = BitmapFactory.decodeByteArray(data,  /* offset= */0, data.size)
+-        return scope.future {
+-            bitmap ?: throw IOException("Unable to decode bitmap")
++    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> = scope.future(Dispatchers.IO) {
++        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++        BitmapFactory.decodeByteArray(data, /* offset= */ 0, data.size, bounds)
++        val options = BitmapFactory.Options().apply {
++            inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, MAX_ARTWORK_DIMENSION_PX)
++            inPreferredConfig = Bitmap.Config.ARGB_8888
+         }
++        val bitmap = BitmapFactory.decodeByteArray(data, /* offset= */ 0, data.size, options)
++        bitmap ?: throw IOException("Unable to decode bitmap")
+     }
+ 
+     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = scope.future {
++        if (uri.scheme.isNullOrBlank()) {
++            throw IOException("Unable to load bitmap without scheme: $uri")
++        }
+         var imageRequest = ImageRequest.Builder(context)
+             .data(uri)
++            .size(MAX_ARTWORK_DIMENSION_PX, MAX_ARTWORK_DIMENSION_PX)
++            .scale(Scale.FIT)
+             .allowHardware(false)
+         // HACK: header implementation should be done via parsed data from uri
+         if (Build.MANUFACTURER == "samsung" || cropSquare) {
+@@ -52,4 +63,18 @@ class CoilBitmapLoader @Inject constructor(
+         val bitmap = (response.drawable as? BitmapDrawable)?.bitmap
+         bitmap ?: throw IOException("Unable to load bitmap: $uri")
+     }
++
++    companion object {
++        // Keeps AVRCP / MediaSession Binder bitmaps well within Android's IPC limits.
++        private const val MAX_ARTWORK_DIMENSION_PX = 512
++
++        private fun calculateInSampleSize(width: Int, height: Int, maxDim: Int): Int {
++            if (width <= 0 || height <= 0) return 1
++            var sampleSize = 1
++            while ((width / sampleSize) > maxDim || (height / sampleSize) > maxDim) {
++                sampleSize *= 2
++            }
++            return sampleSize
++        }
++    }
+ }
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/StaySoundArtworkProvider.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/StaySoundArtworkProvider.kt
 new file mode 100644
-index 0000000..0e7f1c3
+index 0000000..148f241
 --- /dev/null
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/StaySoundArtworkProvider.kt
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,190 @@
 +package com.doublesymmetry.trackplayer.utils
 +
 +import android.content.ContentProvider
 +import android.content.ContentValues
 +import android.database.Cursor
 +import android.database.MatrixCursor
++import android.graphics.Bitmap
++import android.graphics.BitmapFactory
 +import android.net.Uri
 +import android.os.ParcelFileDescriptor
 +import android.provider.OpenableColumns
 +import java.io.File
 +import java.io.FileNotFoundException
++import kotlin.math.roundToInt
 +
 +/**
 + * Serves app-private artwork files as content:// URIs.
@@ -1617,12 +1827,19 @@ index 0000000..0e7f1c3
 + * lists) from the artwork URI in its own process, where file:// paths into our
 + * cache are unreadable. Read-only, and limited to image files inside the app's
 + * own storage directories.
++ *
++ * Never hands out the original file. The system's Bluetooth process also reads
++ * this URI (AVRCP metadata for headphones) and decodes it at full size; a
++ * 3000×3000 embedded cover is ~36 MB there, enough to crash Bluetooth on small
++ * phones, which drops the headset and pauses playback. So anything larger than
++ * [MAX_SERVED_PX] is served as a cached JPEG copy at that size.
 + */
 +class StaySoundArtworkProvider : ContentProvider() {
 +
 +    override fun onCreate(): Boolean {
 +        val ctx = context ?: return false
 +        authority = "${ctx.packageName}$AUTHORITY_SUFFIX"
++        thumbDir = File(ctx.cacheDir, THUMB_DIR)
 +        roots = listOfNotNull(
 +            ctx.cacheDir,
 +            ctx.filesDir,
@@ -1676,12 +1893,60 @@ index 0000000..0e7f1c3
 +    private fun resolveFile(uri: Uri): File? {
 +        val segments = uri.pathSegments
 +        if (segments.size != 2 || segments[0] != PATH_PREFIX) return null
-+        return shareableFile(segments[1])
++        return shareableFile(segments[1])?.let(::servedFile)
 +    }
 +
 +    companion object {
 +        private const val AUTHORITY_SUFFIX = ".staysound.artwork"
 +        private const val PATH_PREFIX = "file"
++        private const val THUMB_DIR = "staysound-artwork-512"
++        /** Same cap as the bitmap CoilBitmapLoader puts in the session. */
++        private const val MAX_SERVED_PX = 512
++
++        @Volatile
++        private var thumbDir: File? = null
++
++        /**
++         * The file actually opened for [original]: itself when already small, else a
++         * downscaled JPEG keyed by path, size and mtime so a replaced cover regenerates.
++         * Null when the image can't be read or shrunk; the original is never the fallback.
++         */
++        @Synchronized
++        private fun servedFile(original: File): File? {
++            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++            BitmapFactory.decodeFile(original.path, bounds)
++            val width = bounds.outWidth
++            val height = bounds.outHeight
++            if (width <= 0 || height <= 0) return null
++            if (width <= MAX_SERVED_PX && height <= MAX_SERVED_PX) return original
++
++            val dir = thumbDir ?: return null
++            val key = "${original.path}|${original.length()}|${original.lastModified()}".hashCode().toUInt().toString(36)
++            val thumb = File(dir, "$key.jpg")
++            if (thumb.isFile && thumb.length() > 0) return thumb
++
++            return runCatching {
++                dir.mkdirs()
++                var sample = 1
++                while (width / (sample * 2) >= MAX_SERVED_PX && height / (sample * 2) >= MAX_SERVED_PX) sample *= 2
++                val decoded = BitmapFactory.decodeFile(original.path, BitmapFactory.Options().apply { inSampleSize = sample })
++                    ?: return@runCatching null
++                val scale = MAX_SERVED_PX.toFloat() / maxOf(decoded.width, decoded.height)
++                val sized = if (scale < 1f) {
++                    Bitmap.createScaledBitmap(
++                        decoded,
++                        (decoded.width * scale).roundToInt().coerceAtLeast(1),
++                        (decoded.height * scale).roundToInt().coerceAtLeast(1),
++                        true
++                    )
++                } else decoded
++                val temp = File(dir, "$key.tmp")
++                temp.outputStream().use { sized.compress(Bitmap.CompressFormat.JPEG, 90, it) }
++                if (sized !== decoded) sized.recycle()
++                decoded.recycle()
++                if (temp.renameTo(thumb)) thumb else { temp.delete(); null }
++            }.getOrNull()
++        }
 +        private val MIME_TYPES = mapOf(
 +            "jpg" to "image/jpeg",
 +            "jpeg" to "image/jpeg",
