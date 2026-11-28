@@ -8,6 +8,7 @@ import { useUIStore } from '@/src/stores/uiStore';
 import { useTheme, usePerformanceProfile } from '@/src/theme';
 import { deepenAlbumPalette } from '@/src/utils/albumSurface';
 import { ensureColorContrast, mixHexColors, pickReadableColor } from '@/src/utils/colorContrast';
+import { stayCoverSeed } from '@/src/utils/stayCoverPalette';
 import type { LyricsSourceId } from '@/src/services/lyricsSources';
 import { canSendNearby, passTracksNearby } from '@/src/services/nearbyShareService';
 import { isNearbyShareAvailable } from '@/modules/nearby-share/src';
@@ -60,8 +61,9 @@ export function AndroidFullPlayer() {
     useEffect(() => { if (!visible) setLyricsVisible(false); }, [visible]);
 
     const artwork = track?.artwork || track?.artworkThumb;
+    const coverSeed = track ? stayCoverSeed(track.title, track.artist) : undefined;
     const { colors: albumColors } = useDynamicColorsWithOptions(artwork, {
-        enabled: profile.enableDynamicColors, deepenDarkBackground: true, alwaysDeepen: true,
+        enabled: profile.enableDynamicColors, deepenDarkBackground: true, alwaysDeepen: true, fallbackSeed: coverSeed,
     });
     const useThemeColors = !profile.enableDynamicColors;
     const colors = useMemo(() => useThemeColors ? deepenAlbumPalette({

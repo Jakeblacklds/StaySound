@@ -80,7 +80,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     private var bottomInset = 24f
     private var miniH = 66f
     private var miniBottom = 98f
-    private var miniRadius = 24f
+    private var miniRadius = 33f
     /** First-entrance progress of the mini (MiniIntro); 1 once it has arrived. */
     private var intro = 1f
     /** Unfolded: collapsed inside the right-edge strip, opened by a tap and poured sideways. */
@@ -197,7 +197,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         screenW = value["width"]?.toFloat() ?: screenW; screenH = value["height"]?.toFloat() ?: screenH
         topInset = value["top"]?.toFloat() ?: 0f; bottomInset = value["bottom"]?.toFloat() ?: 0f
         miniH = value["miniHeight"]?.toFloat() ?: 66f; miniBottom = value["miniBottom"]?.toFloat() ?: 98f
-        miniRadius = value["miniRadius"]?.toFloat() ?: 24f
+        miniRadius = value["miniRadius"]?.toFloat() ?: (miniH / 2f)
         requestLayout(); renderTransition()
     }
     fun setIntro(value: Double) {
@@ -223,10 +223,13 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         tech.text = track.optString("tech"); tech.visibility = if (tech.text.isEmpty()) GONE else VISIBLE
         favorite.selected(next.optBoolean("favorite")); favorite.setLabel(if (next.optBoolean("favorite")) "Quitar de favoritos" else "Añadir a favoritos")
         val uri = track.optString("artwork")
-        // A new song dissolves its cover in; lightweight mode keeps the plain swap.
-        artwork.load(if(expanded) uri else next.optJSONObject("miniTrack")?.optString("artwork",uri) ?: uri, animate = !lite); backdrop.load(uri, lite)
-        progressView.durationMs = track.optLong("duration")
         val miniTrack = next.optJSONObject("miniTrack") ?: track
+        val displayTrack = if (expanded) track else miniTrack
+        val displayUri = if (expanded) uri else miniTrack.optString("artwork", uri)
+        val coverSeed = StayCover.seed(displayTrack.optString("title"), displayTrack.optString("artist"))
+        // A new song dissolves its cover in; lightweight mode keeps the plain swap.
+        artwork.load(displayUri, animate = !lite, coverSeed = coverSeed); backdrop.load(uri, lite)
+        progressView.durationMs = track.optLong("duration")
         mini.setTrack(mapOf("id" to miniTrack.optString("id"), "title" to miniTrack.optString("title"), "artist" to miniTrack.optString("artist")))
         mini.setLoading(next.optBoolean("miniLoading"))
         lyrics.setModel(next); options.setModel(next)
@@ -299,7 +302,11 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         if (value == expanded) return
         expanded = value
         val track = model.optJSONObject("track")
-        artwork.load(if(value) track?.optString("artwork").orEmpty() else model.optJSONObject("miniTrack")?.optString("artwork",track?.optString("artwork").orEmpty()).orEmpty())
+        val miniTrack = model.optJSONObject("miniTrack")
+        val displayTrack = if (value) track else (miniTrack ?: track)
+        val displayUri = if (value) track?.optString("artwork").orEmpty() else miniTrack?.optString("artwork", track?.optString("artwork").orEmpty()).orEmpty()
+        val coverSeed = StayCover.seed(displayTrack?.optString("title").orEmpty(), displayTrack?.optString("artist").orEmpty())
+        artwork.load(displayUri, coverSeed = coverSeed)
         val duration = if (value) 280 else 320
         transition.curve(if (value) 1f else 0f, duration.toLong(), FullPlayerMotion.emphasized)
         if (value && !lite) { coverScale.snap(0.94f); coverScale.spring(1f, 12f, 100f, 0.5f) }

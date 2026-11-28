@@ -75,12 +75,12 @@ class NavigationHostView(context: Context, appContext: AppContext) : ExpoView(co
         stage.addView(settings, FrameLayout.LayoutParams(dp(48), dp(48), android.view.Gravity.TOP or android.view.Gravity.END))
         placeChrome()
         bar.nativeAction = { key -> Destination.parse(key)?.let { target -> mutate { navigate(target, "navigate") } } }
-        setLabels(mapOf("/" to "Inicio", "/library" to "Biblioteca", "/tidal" to "Buscar"))
+        setLabels(mapOf("/" to "Inicio", "/library" to "Biblioteca", "/tidal" to "Buscar", "/playlists" to "Playlists"))
     }
     fun setLabels(labels: Map<String, String>) {
         settings.contentDescription = labels["/settings"] ?: "Ajustes"
-        // Three named tabs. Playlists open from Home's shortcut; Settings from Home's avatar.
-        bar.setItems(listOf("/" to "index", "/tidal" to "tidal", "/library" to "library").map {
+        // Four balanced tabs; Settings opens from Home's avatar.
+        bar.setItems(listOf("/" to "index", "/library" to "library", "/tidal" to "tidal", "/playlists" to "playlists").map {
             mapOf("key" to it.first, "name" to it.second, "label" to (labels[it.first] ?: it.second))
         })
     }

@@ -38,7 +38,9 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
     private var generation = 0
     private var rawCatalog = "{}"
     private var rawRecent = "[]"
-    private data class Cache(val raw: String, val catalog: HomeCatalog)
+    private var seed = System.currentTimeMillis()
+    private var lastSongCount = -1
+    private data class Cache(val raw: String, val seed: Long, val catalog: HomeCatalog)
     private data class RecentCache(val raw: String, val items: List<HomeItem>)
     // A detached worker can finish late; its cache is never shared with a new attachment.
     private val parsed = ThreadLocal<Cache>()
@@ -48,8 +50,6 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
     private var lightweight = false
     private var userName = ""
     private var avatar = ""
-    private var nowPlaying: HomeNowPlaying? = null
-    private var rawNowPlaying = ""
     private var topInset = 0
     private var bottomInset = style.dp(180)
     private var dialog: AlertDialog? = null
@@ -66,8 +66,8 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
         if (!style.motionEnabled) return
         for (i in 0 until list.childCount) {
             val child = list.getChildAt(i)
-            child.alpha = 0f; child.translationY = style.dp(18).toFloat()
-            child.animate().alpha(1f).translationY(0f).setStartDelay(40L + i * 45L).setDuration(420)
+            child.alpha = 0f; child.translationY = style.dp(16).toFloat()
+            child.animate().alpha(1f).translationY(0f).setStartDelay(30L + i * 45L).setDuration(400)
                 .setInterpolator(HomePressMotion.SETTLE).start()
         }
     }
@@ -77,41 +77,44 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
         list.layoutManager = LinearLayoutManager(ui)
         list.adapter = rows; list.itemAnimator = null
         list.isVerticalScrollBarEnabled = false
+        list.clipChildren = false
         list.clipToPadding = false
         list.setPadding(0, style.dp(6), 0, bottomInset)
         addView(list, LayoutParams(-1, -1))
     }
+
     fun setCatalog(value: String) { if (rawCatalog != value) { rawCatalog = value; schedule() } }
     fun setRecentlyPlayed(value: String) { if (rawRecent != value) { rawRecent = value; schedule() } }
     // Album palettes ease across the page instead of repainting in a single frame.
     private val appearance = expo.modules.playerchrome.AppearanceTween(this) { style.colors = it; repaint() }
     fun setAppearance(value: Map<String, String>) = appearance.set(value)
     fun setLabels(value: Map<String, String>) { style.labels = value; repaint() }
-    fun setUserName(value: String) { userName = value; refreshTop() }
-    fun setAvatar(value: String) { avatar = value; refreshTop() }
-    /** Tiny JSON for "Seguir escuchando"; updates only the top row, never the catalog. */
-    fun setNowPlaying(value: String) {
-        if (value == rawNowPlaying) return
-        rawNowPlaying = value; nowPlaying = HomeNowPlaying.parse(value); refreshTop()
-    }
-    private fun refreshTop() { if (rows.itemCount > 0) rows.notifyItemChanged(0) }
+    fun setUserName(value: String) { userName = value; refreshHero() }
+    fun setAvatar(value: String) { avatar = value; refreshHero() }
+    private fun refreshHero() { if (rows.itemCount > 0) rows.notifyItemChanged(0) }
     fun setScanning(value: Boolean) { scanning = value; repaint() }
-    fun setLightweight(value: Boolean) { if (lightweight != value) { lightweight = value; style.lightweight = value; repaint() } }
+    fun setLightweight(value: Boolean) {
+        if (lightweight != value) { lightweight = value; style.lightweight = value; schedule(); repaint() }
+    }
     fun setTopInset(value: Double) { topInset = style.dp(value.toFloat().coerceAtLeast(0f)); applyInsets() }
     fun setBottomInset(value: Double) { bottomInset = style.dp(value.toFloat().coerceAtLeast(0f)); applyInsets() }
     private fun applyInsets() { list.setPadding(0, topInset + style.dp(6), 0, bottomInset) }
+
     private fun repaint() {
         setBackgroundColor(style.background)
         rows.notifyItemRangeChanged(0, rows.itemCount, "appearance")
     }
+
     private fun emit(action: String, id: String = "", value: String = "") {
         onAction(mapOf("action" to action, "id" to id, "value" to value))
     }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         worker = Executors.newSingleThreadExecutor()
         schedule()
     }
+
     override fun onDetachedFromWindow() {
         generation++
         scrollState = list.layoutManager?.onSaveInstanceState()
@@ -120,59 +123,48 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
         trackSheet?.dispose(); trackSheet = null
         super.onDetachedFromWindow()
     }
+
     private fun schedule() {
         generation++
         main.removeCallbacks(submitWork)
         if (isAttachedToWindow) main.post(submitWork)
     }
+
     private fun project() {
         val revision = generation
-        val raw = rawCatalog; val history = rawRecent
-        val dayLabel = dayLabeler()
+        val raw = rawCatalog; val history = rawRecent; val light = lightweight; val currentSeed = seed
         work?.cancel(true)
         work = worker?.submit {
             val result = runCatching {
-                val snapshot = parsed.get()?.takeIf { it.raw == raw }?.catalog
-                    ?: HomeCatalog(raw).also { parsed.set(Cache(raw, it)) }
+                val cached = parsed.get()?.takeIf { it.raw == raw && it.seed == currentSeed }?.catalog
+                val snapshot = cached ?: HomeCatalog(raw, currentSeed).also { parsed.set(Cache(raw, currentSeed, it)) }
                 val recent = parsedRecent.get()?.takeIf { it.raw == history }?.items
                     ?: HomeItem.parseList(JSONArray(history)).also { parsedRecent.set(RecentCache(history, it)) }
-                snapshot to snapshot.rows(recent, dayLabel)
+                snapshot to snapshot.rows(recent, light)
             }
             main.post {
                 if (!isAttachedToWindow || revision != generation) return@post
                 result.onSuccess { (snapshot, content) ->
+                    if (lastSongCount != -1 && snapshot.songs.size != lastSongCount) {
+                        seed = System.currentTimeMillis()
+                    }
+                    lastSongCount = snapshot.songs.size
                     catalog = snapshot
                     rows.submitList(content) {
                         scrollState?.let { list.layoutManager?.onRestoreInstanceState(it); scrollState = null }
                         if (!entered && content.size > 1) { entered = true; list.post { cascade() } }
                     }
                 }.onFailure {
-                    rows.submitList(listOf(HomeRow("top"), HomeRow("error")))
+                    rows.submitList(listOf(HomeRow("hero"), HomeRow("error")))
                 }
             }
         }
     }
-    /** "Hoy", "Ayer", then a short date, computed with the app's language. */
-    private fun dayLabeler(): (Long) -> String {
-        val locale = java.util.Locale.forLanguageTag(style.label("locale").ifEmpty { "es" })
-        val today = style.label("today"); val yesterday = style.label("yesterday")
-        val format = java.text.SimpleDateFormat("d MMM", locale)
-        val start = java.util.Calendar.getInstance().apply {
-            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val day = 24L * 60 * 60 * 1000
-        return { time ->
-            when {
-                time >= start -> today
-                time >= start - day -> yesterday
-                else -> format.format(java.util.Date(time)).replace(".", "")
-            }
-        }
-    }
+
     private fun trackAction(item: HomeItem, longPress: Boolean) {
         if (longPress) showActions(item) else emit("play", item.id)
     }
+
     private fun showActions(item: HomeItem) {
         val local = catalog?.songs?.any { it.id == item.id } == true
         val actions = if (local) listOf("queue", "playlist", "remove", "deleteFile") else listOf("queue", "playlist")
@@ -192,6 +184,7 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
                 }
             } }).also { it.show() }
     }
+
     private fun showPlaylists(item: HomeItem) {
         val choices = catalog?.playlists.orEmpty()
         val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
@@ -211,6 +204,7 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
                 } else emit("playlist", item.id, choices[index - 1].id)
             }.setNegativeButton(style.label("cancel"), null).show()
     }
+
     private fun confirmRemoval(item: HomeItem, file: Boolean) {
         val action = if (file) "deleteFile" else "remove"
         val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
@@ -224,16 +218,11 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
         override fun areItemsTheSame(a: HomeRow, b: HomeRow) = a.key == b.key
         override fun areContentsTheSame(a: HomeRow, b: HomeRow) = a == b
     }) {
-        override fun getItemViewType(position: Int) = getItem(position).key.let { key ->
-            when {
-                key == "top" -> 0
-                key == "recentlyPlayed" -> 1
-                key.startsWith("section:") -> 2
-                key.startsWith("day:") -> 3
-                key.startsWith("track:") -> 4
-                key.startsWith("albums:") -> 5
-                else -> 6
-            }
+        override fun getItemViewType(position: Int) = when (getItem(position).key) {
+            "hero" -> 0
+            "albumsSection" -> 2
+            "empty", "error" -> 3
+            else -> 1
         }
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(viewType)
         override fun onBindViewHolder(holder: Holder, position: Int) = holder.bind(getItem(position))
@@ -242,43 +231,34 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
         }
         override fun onViewRecycled(holder: Holder) { holder.savePosition() }
     }
+
     private inner class Holder(kind: Int) : RecyclerView.ViewHolder(when (kind) {
-        0 -> HomeTop(style) { action, id -> emit(action, id) }
-        1 -> HomeRail(style, false, ::trackAction, null)
-        2 -> HomeSectionHeader(style) { key -> emit(if (key == "albumsSection") "albums" else "library") }
-        3 -> HomeDayHeader(style)
-        4 -> HomeTrackRow(style, ::trackAction)
-        5 -> HomeAlbumPair(style) { emit("album", it.id) }
+        0 -> HomeHero(style, ::trackAction) { emit("settings") }
+        1 -> HomeRail(style, album = false, action = ::trackAction) { emit("library") }
+        2 -> HomeRail(style, album = true, action = { item, _ -> emit("album", item.id) }) { emit("albums") }
         else -> Empty()
     }) {
         init { itemView.layoutParams = RecyclerView.LayoutParams(-1, -2) }
         fun savePosition() { (itemView as? HomeRail)?.let { railPositions[it.key] = it.saveScroll() } }
         fun bind(row: HomeRow) {
             when (val view = itemView) {
-                is HomeTop -> view.bind(nowPlaying, catalog?.counts ?: HomeCounts(0, 0, 0, 0), userName, avatar)
+                is HomeHero -> view.bind(row.items, userName, avatar)
                 is HomeRail -> {
                     if (view.key != row.key) savePosition()
                     view.bind(row, railPositions[row.key])
                 }
-                is HomeSectionHeader -> view.bind(row.key.removePrefix("section:"))
-                is HomeDayHeader -> view.bind(row.text)
-                is HomeTrackRow -> row.items.firstOrNull()?.let(view::bind)
-                is HomeAlbumPair -> view.bind(row.items)
                 is Empty -> view.bind(row.key == "error")
             }
         }
         fun paint() {
             when (val view = itemView) {
-                is HomeTop -> view.paint()
+                is HomeHero -> view.paint()
                 is HomeRail -> view.paint()
-                is HomeSectionHeader -> view.paint()
-                is HomeDayHeader -> view.paint()
-                is HomeTrackRow -> view.paint()
-                is HomeAlbumPair -> view.paint()
                 is Empty -> view.paint()
             }
         }
     }
+
     private inner class Empty : LinearLayout(ui) {
         private val icon = HomeGlyph(style, false)
         private val title = style.text(20f, 800)

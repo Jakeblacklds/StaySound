@@ -18,6 +18,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Easing, useSharedValue, withTiming } from 'react-native-reanimated';
 import { AlbumColors, getImageColors } from '../services/colorExtractor';
 import { deepenAlbumPalette } from '../utils/albumSurface';
+import { getStayCoverColors } from '../utils/stayCoverPalette';
 import { useTheme } from '../theme/ThemeProvider';
 
 // Neutral starting palettes — initialized to a light-neutral or dark-neutral
@@ -71,6 +72,11 @@ interface UseDynamicColorsOptions {
      * clean light tints.
      */
     alwaysDeepen?: boolean;
+    /**
+     * Deterministic StayCover seed (title + artist) used when imageUri is missing or fails,
+     * so tracks without album art still drive dynamic colors matching their generated cover.
+     */
+    fallbackSeed?: string;
 }
 
 export function useDynamicColorsWithOptions(imageUri: string | undefined, options?: UseDynamicColorsOptions) {
@@ -98,6 +104,7 @@ export function useDynamicColorsWithOptions(imageUri: string | undefined, option
     const [isLoading, setIsLoading] = useState(false);
     const enabled = options?.enabled ?? true;
     const deepenDark = (options?.deepenDarkBackground ?? false) && isDark;
+    const fallbackSeed = options?.fallbackSeed?.trim() || '';
 
     // Pick the correct default based on the current app theme so shared values
     // start on the right side of the dark/light spectrum.
@@ -141,13 +148,30 @@ export function useDynamicColorsWithOptions(imageUri: string | undefined, option
             return;
         }
 
-        if (!imageUri) {
+        const applyGeneratedFallback = () => {
+            if (fallbackSeed) {
+                const raw = getStayCoverColors(fallbackSeed);
+                const extracted = (deepenDark || alwaysDeepen) ? deepenAlbumPalette(raw) : raw;
+                const forTheme = deepenDark ? extracted : raw;
+                setRawColors(extracted);
+                setIsLoading(false);
+                animatePalette(extracted);
+                if (applyToTheme && config.dynamicColors && config.style === 'material3') {
+                    setDynamicPalette(forTheme);
+                }
+                return;
+            }
             setRawColors(fallbackColors);
+            setIsLoading(false);
             animatePalette(fallbackColors);
-            // Reset theme to default colors when no artwork.
-            if (applyToTheme && config.dynamicColors) {
+            // Not after a failed load: the theme would feed back into these colors and retry forever.
+            if (!imageUri && applyToTheme && config.dynamicColors) {
                 setDynamicPalette(fallbackColors);
             }
+        };
+
+        if (!imageUri) {
+            applyGeneratedFallback();
             return;
         }
 
@@ -174,16 +198,14 @@ export function useDynamicColorsWithOptions(imageUri: string | undefined, option
             })
             .catch(() => {
                 if (cancelled) return;
-                setRawColors(fallbackColors);
-                setIsLoading(false);
-                animatePalette(fallbackColors);
+                applyGeneratedFallback();
             });
 
         return () => {
             cancelled = true;
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [alwaysDeepen, animatePalette, applyToTheme, config.dynamicColors, deepenDark, enabled, fallbackColors, imageUri, setDynamicPalette]);
+    }, [alwaysDeepen, animatePalette, applyToTheme, config.dynamicColors, deepenDark, enabled, fallbackColors, fallbackSeed, imageUri, setDynamicPalette]);
 
     return {
         colors: rawColors,

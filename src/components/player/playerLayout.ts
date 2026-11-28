@@ -3,8 +3,8 @@ export const MINI_MARGIN = 0;
 export const TAB_BAR_HEIGHT = 70;
 // Shared Android dock geometry: navigation, mini controls and expanding shell.
 export const ANDROID_DOCK_INSET = 20;
-export const ANDROID_MINI_RADIUS = 24;
-export const ANDROID_MINI_OFFSET = 4;
+export const ANDROID_MINI_RADIUS = MINI_HEIGHT / 2;
+export const ANDROID_MINI_OFFSET = 6;
 // Unfolded (the Fold's inner screen) and tablets: tabs move to a rail on the left edge and the
 // mini player floats at phone width, centred in the content beside it.
 export const ANDROID_RAIL_WIDTH = 84;

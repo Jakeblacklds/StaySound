@@ -110,7 +110,9 @@ internal class PlayerLyricsPane(context: Context, appContext: AppContext,
         val track = value.optJSONObject("track") ?: JSONObject()
         title.text = track.optString("title"); artist.text = track.optString("artist"); quality.text = track.optString("quality")
         quality.visibility = if (quality.text.isEmpty()) GONE else VISIBLE
-        val uri = track.optString("artwork"); art.load(uri); backdrop.load(uri, value.optBoolean("lite"))
+        val uri = track.optString("artwork")
+        val seed = StayCover.seed(track.optString("title"), track.optString("artist"))
+        art.load(uri, coverSeed = seed); backdrop.load(uri, value.optBoolean("lite"))
         backdrop.setDark(true)
         progress.durationMs = track.optLong("duration"); offset = state.optLong("offset")
         val font = state.optString("font", "classic"); val motion = state.optString("profile", "velvet")

@@ -56,13 +56,13 @@ class MiniPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     private var intro = 1f
 
     init {
-        content.setPadding(px(10), 0, px(4), 0)
+        content.setPadding(px(9), 0, px(8), 0)
         addView(content, LayoutParams(-1, -1))
         metadata.addView(title, LinearLayout.LayoutParams(-1, -2))
         metadata.addView(artist, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(3) })
-        // Reserve the same 48dp cover and 12dp gap as the expanding shared artwork.
+        // Reserve the 48dp concentric disc (at x=9dp) plus a 12dp gap before the title.
         open.addView(metadata, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL).apply {
-            leftMargin = px(60); rightMargin = px(8)
+            leftMargin = px(60); rightMargin = px(6)
         })
         open.setOnClickListener { emit("open") }
         content.addView(open, LinearLayout.LayoutParams(0, -1, 1f))

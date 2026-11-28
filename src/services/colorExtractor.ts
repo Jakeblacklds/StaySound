@@ -198,24 +198,21 @@ function getContrastingTextColor(bgColor: string): string {
 
 /**
  * Extract colors from an image URI and return a full AlbumColors palette.
+ * Rejects when the image can't be read, so callers can fall back to the colors
+ * of the generated cover that is shown in its place.
  */
 export async function extractColorsFromImage(imageUri: string): Promise<AlbumColors> {
-    try {
-        if (!imageUri) {
-            return DEFAULT_COLORS;
-        }
-
-        const result = await getColors(imageUri, {
-            fallback: '#121212',
-            cache: true,
-            key: imageUri,
-        });
-
-        return processColorResult(result);
-    } catch (error) {
-        console.warn('[ColorExtractor] Failed to extract colors:', error);
+    if (!imageUri) {
         return DEFAULT_COLORS;
     }
+
+    const result = await getColors(imageUri, {
+        fallback: '#121212',
+        cache: true,
+        key: imageUri,
+    });
+
+    return processColorResult(result);
 }
 
 /**
