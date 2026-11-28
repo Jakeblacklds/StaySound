@@ -102,6 +102,14 @@ object StayIcons {
     fun role(kind: String): String = ROLES[kind] ?: "action"
     /** Kinds that play their flourish once per tap. State, morph and still icons never do. */
     val ANIMATED = KINDS.filter { role(it) == "action" }.toSet()
+    /**
+     * State icons that also play an arrival when they take their pose (a tab whose screen opens):
+     * the host runs flourish 0→1 over [ARRIVAL_MS] and starts the state spring [ARRIVAL_DELAY_MS]
+     * later, so the anticipation reads before the pose. Arrival beats are 0 at both ends of the flourish.
+     */
+    val ARRIVES = setOf("tab-home", "tab-library", "tab-search", "tab-playlists")
+    const val ARRIVAL_MS = 900L
+    const val ARRIVAL_DELAY_MS = 110L
     /** True for icons whose pose follows their state and holds it (tabs, toggles, the heart). */
     fun holdsState(kind: String?) = kind != null && role(kind) == "state"
     /**
@@ -515,10 +523,16 @@ object StayIcons {
                 }
             }
             "tab-home" -> {
-                // Pure un-warped StaySound S logo: scales cleanly into stride with a refined Corte baseline.
+                // The S itself. Held: full size, standing on a Corte floor. Arriving (f): it crouches,
+                // springs up leaning into its own lean while its shadow shrinks, lands with a squash that
+                // spreads the floor, and sways once before it stands still.
                 val t = s; val mid = between(s)
+                val crouch = hop(f, 0f, .26f); val stretch = hop(f, .12f, .22f)
+                val air = hop(f, .12f, .46f); val land = hop(f, .52f, .2f); val sway = wobble(f, .62f, .38f)
                 pen.save()
-                pen.translate(12f + .4f * mid, 12f - .9f * t)
+                pen.translate(12f + .4f * mid, 12f - .9f * t + .9f * crouch - 2.6f * air)
+                pen.rotate(-7f * hop(f, .14f, .42f) + 3f * sway, 0f, 6.2f)
+                pen.scale(1f + .1f * crouch - .07f * stretch + .09f * land, 1f - .13f * crouch + .12f * stretch - .11f * land, 0f, 6.2f)
                 val k = mix(.88f, 1f, t) * (1f - .05f * p)
                 pen.scale(k * (1f + .08f * mid), k * (1f - .06f * mid), 0f, 0f)
                 pen.scale(S_SCALE, S_SCALE, 0f, 0f)
@@ -526,46 +540,75 @@ object StayIcons {
                 pen.begin(); pen.svgPath(S_MARK); pen.fill()
                 pen.restore()
                 val floor = clamp01(t * 1.35f - .35f)
-                if (floor > .01f) { slab(pen, 12f - 5.4f * floor, 12f + 5f * floor, 19.8f, 1.65f, true, true, .8f); pen.fill(.55f * floor) }
+                val spread = floor * (1f - .42f * air + .24f * land)
+                if (floor > .01f && spread > .12f) {
+                    slab(pen, 12f - 5.4f * spread, 12f + 5f * spread, 19.8f, 1.65f, true, true, .8f)
+                    pen.fill(floor * (.55f - .25f * air + .3f * land))
+                }
             }
             "tab-library" -> {
-                // Crisp framed album jacket with spine crease + vinyl record emerging seamlessly from its right edge.
+                // The jacket and its record. Held: the record has slid out and turned. Arriving (f): the
+                // record tucks in, shoots out past its mark with a light running over its grooves, and the
+                // whole jacket rocks on its foot as it comes back.
                 val t = s; val mid = between(s)
+                val tuck = hop(f, 0f, .3f); val shoot = hop(f, .16f, .42f); val rock = wobble(f, .3f, .7f)
+                pen.save(); pen.rotate(3f * tuck - 4f * rock, 8.4f, 18f)
                 val recoil = -.6f * mid
                 val clipX = 15.1f + recoil
-                val cx = 14.8f + 2f * t - .6f * p
-                val cy = 12f - .3f * mid
+                val cx = 14.8f + 2f * t - .6f * p - 1.6f * tuck + 1.2f * shoot
+                val cy = 12f - .3f * mid - .5f * shoot
                 val r = 5.3f
                 clippedVinyl(pen, cx, cy, r, clipX, 160f * t + 90f * mid, clamp01(t))
+                val shine = hop(f, .2f, .5f)
+                if (shine > .01f && cx > clipX + 1f) {
+                    val gr = r * .62f
+                    val gHalf = (acos(((clipX - cx) / gr).coerceIn(-.95f, .95f).toDouble()) * 180.0 / PI).toFloat()
+                    val a0 = -gHalf + 6f + (2f * gHalf - 34f) * seg(f, .2f, .5f)
+                    pen.begin(); pen.arc(cx, cy, gr, a0, 22f); pen.stroke(1.4f, .95f * shine)
+                }
                 pen.save(); pen.translate(recoil, 0f)
                 pen.begin(); pen.roundRect(2.4f, 6f, 14.4f, 18f, 2f); pen.fill(.14f + .18f * clamp01(t)); pen.stroke(2f)
                 pen.begin(); pen.moveTo(5.4f, 6.4f); pen.lineTo(5.4f, 17.6f); pen.stroke(1.4f, .42f)
                 pen.restore()
+                pen.restore()
             }
             "tab-search" -> {
-                // Sleek magnifying glass: tilts cleanly into focus, fills with soft glass tint and a delicate glint.
+                // The lens. Held: tilted into focus with tinted glass and a glint. Arriving (f): it cocks
+                // back, swings forward, a shine crosses the glass and a focus ring opens out while it
+                // scans left and right before settling.
                 val t = s; val mid = between(s)
-                pen.save(); pen.rotate(-8f * t - 7f * mid, 19.2f, 19.2f)
-                val cx = 10.6f - .35f * p - .7f * mid; val cy = 10.6f - .35f * p - .7f * mid
-                val r = 6.1f + .3f * t + .45f * mid
+                val cock = hop(f, 0f, .28f); val swing = hop(f, .12f, .5f); val scan = wobble(f, .36f, .64f)
+                pen.save(); pen.rotate(-8f * t - 7f * mid + 12f * cock - 10f * swing, 19.2f, 19.2f)
+                val cx = 10.6f - .35f * p - .7f * mid - .6f * swing + 1.5f * scan
+                val cy = 10.6f - .35f * p - .7f * mid - .6f * swing
+                val r = 6.1f + .3f * t + .45f * mid - .5f * cock + .35f * swing
                 lens(pen, cx, cy, r, .18f * clamp01(t))
                 val glint = clamp01(t * 1.5f - .5f)
                 if (glint > .01f) { pen.begin(); pen.arc(cx, cy, r - 2.3f, 204f, 56f * glint); pen.stroke(1.5f, .78f * glint) }
+                val shine = hop(f, .2f, .42f)
+                if (shine > .01f) { pen.begin(); pen.arc(cx, cy, r - 2.3f, 150f + 150f * seg(f, .2f, .42f), 34f); pen.stroke(1.5f, .9f * shine) }
+                val ping = seg(f, .34f, .46f)
+                val ring = .45f * (1f - ping) * min(1f, ping * 6f)
+                if (ring > .01f) { pen.begin(); pen.circle(cx, cy, r + .4f + 3.2f * outCubic(ping)); pen.stroke(.4f + 1.3f * (1f - ping), ring) }
                 pen.restore()
             }
             "tab-playlists" -> {
-                // Crisp Corte track bars that glide out in sequence + clean spinning vinyl badge.
+                // Corte track bars and a disc. Held: the bars reach out and the disc has turned. Arriving
+                // (f): the bars pull in and fire out one after another; the disc hops, spins and bounces.
                 val t = s; val mid = between(s)
+                val pull = hop(f, 0f, .28f)
                 for (i in 0..2) {
                     val reach = clamp01(t * 1.4f - i * .2f)
-                    val head = PLAYLIST_HEADS[i] - 1.8f + 1.8f * reach + 1.2f * between(reach) - .8f * p
+                    val head = PLAYLIST_HEADS[i] - 1.8f + 1.8f * reach + 1.2f * between(reach) - .8f * p -
+                        1.4f * pull + 1.8f * hop(f, .14f + i * .07f, .36f)
                     if (i < 2) {
                         slab(pen, 2.8f, head, 5f + i * 5.2f, 2.2f, false, true, .72f); pen.fill()
                     } else {
                         pen.begin(); pen.roundRect(2.8f, 5f + i * 5.2f, head, 5f + i * 5.2f + 2.2f, 1.1f); pen.fill()
                     }
                 }
-                miniDisc(pen, 17.2f, 16.8f - 1.8f * mid, 4f, 150f * t + 90f * mid)
+                val spin = (360f * inOut(seg(f, .1f, .8f))) % 360f
+                miniDisc(pen, 17.2f, 16.8f - 1.8f * mid - 3.2f * hop(f, .1f, .34f) - .9f * hop(f, .44f, .16f), 4f, 150f * t + 90f * mid + spin)
             }
             "stardust" -> {
                 val tw = 1f + .24f * hop(f, 0f, .35f); val tw2 = 1f + .4f * hop(f, .18f, .35f)
@@ -795,6 +838,7 @@ object StayIcons {
     }
 
     private fun outCubic(u: Float) = 1f - (1f - u) * (1f - u) * (1f - u)
+    private fun inOut(u: Float): Float { if (u < .5f) return 4f * u * u * u; val v = -2f * u + 2f; return 1f - v * v * v / 2f }
     private fun outBack(u: Float): Float { val c = 1.7f; val v = u - 1f; return 1f + (c + 1f) * v * v * v + c * v * v }
     private fun mix(a: Float, b: Float, t: Float) = a + (b - a) * t
     private fun clamp01(v: Float) = v.coerceIn(0f, 1f)

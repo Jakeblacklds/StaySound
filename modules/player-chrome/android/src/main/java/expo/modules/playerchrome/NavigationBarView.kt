@@ -5,6 +5,7 @@ import android.graphics.*
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -55,6 +56,7 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
             tab.button.setOnLongClickListener {
                 if (nativeAction == null) onAction(mapOf("action" to "longPress", "key" to key)); true
             }
+            tab.onPress = { amount -> pressPreview(key, tab, amount) }
             tabs[key] = tab
             tab.motionEnabled = motionEnabled
             tab.setColors(color(appearance["muted"]), color(appearance["accent"]))
@@ -123,6 +125,11 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
         elevation = if (value) 0f else dp(4f)
         if (appearance.isNotEmpty()) setAppearance(appearance)
     }
+    private fun pressPreview(key: String, tab: NativeTab, amount: Float) {
+        if (tab.button.width == 0) return
+        surface.press(row.left + tab.button.left + tab.button.width / 2f,
+            row.top + tab.button.top + tab.indicatorCenterY(), amount, key == activeKey)
+    }
     private fun moveIndicator(animate: Boolean) {
         val tab = tabs[activeKey] ?: run { surface.resetIndicator(); return }
         if (tab.button.width == 0) return
@@ -140,25 +147,78 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
     }
 }
 
+/**
+ * The selection pill as a liquid: its two ends ride separate springs. The end facing the new tab
+ * is stiff and leaves first, the far end is soft and catches up, so the pill stretches thin
+ * while it travels and gathers back on arrival, where a short glow marks the landing.
+ * Pure, so the shape is unit tested and mirrored by docs/previews/navbar-motion.html.
+ */
+internal object DockPill {
+    const val LEAD_STIFFNESS = 620f
+    const val LEAD_DAMPING = 39.8f   // ζ≈.80
+    const val TRAIL_STIFFNESS = 230f
+    const val TRAIL_DAMPING = 24.9f  // ζ≈.82
+    const val CROSS_STIFFNESS = 400f
+    const val CROSS_DAMPING = 34f    // ζ≈.85
+    const val LANDING_MS = 640L
+    /** Half extents in dp along the bar and across it, for a horizontal dock. */
+    const val HALF_LONG = 27f
+    const val HALF_SHORT = 16f
+    /** How far apart (dp) the two ends must be for the pill to reach its thinnest. */
+    const val STRETCH_SPAN = 72f
+    const val THIN = .2f
+
+    /** 0 at rest, 1 once the ends are [STRETCH_SPAN] apart. */
+    fun stretch(lo: Float, hi: Float, density: Float) = (kotlin.math.abs(hi - lo) / (STRETCH_SPAN * density)).coerceIn(0f, 1f)
+    /** The pill thins while stretched, like a drop pulled along: the factor on its short half extent. */
+    fun thinning(lo: Float, hi: Float, density: Float) = 1f - THIN * stretch(lo, hi, density)
+    /** Landing glow over the [LANDING_MS] pulse: 0 at both ends, peaking as the far end lands. */
+    fun glow(pulse: Float) = TabBeats.hop(pulse, .18f, .62f)
+}
+
 private class DockSurface(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bounds = RectF()
     private val indicatorBounds = RectF()
-    // Both axes travel, so the same pill glides across the dock or down the rail.
-    private val indicatorX = ChromeMotion(0f) { invalidate() }
-    private val indicatorY = ChromeMotion(0f) { invalidate() }
+    // Two ends along the bar's axis and one centre across it, so the same pill flows across the dock or down the rail.
+    private val lo = ChromeMotion(0f) { invalidate() }
+    private val hi = ChromeMotion(0f) { invalidate() }
+    private val cross = ChromeMotion(0f) { invalidate() }
+    private val pulse = ChromeMotion(1f) { invalidate() }
     private var indicatorReady = false
+    // A finger on a tab: where, and how far in (the tab's own press spring, overshoot included).
+    private var pressMain = 0f
+    private var pressCross = 0f
+    private var pressAmount = 0f
+    private var pressOnActive = false
+    private val glowShader = RadialGradient(0f, 0f, 1f, intArrayOf(Color.WHITE, Color.WHITE, Color.TRANSPARENT), floatArrayOf(0f, .35f, 1f), Shader.TileMode.CLAMP)
+    private val glowMatrix = Matrix()
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { shader = glowShader }
     var accent = Color.WHITE
         set(value) { field = value; invalidate() }
     fun select(x: Float, y: Float, animate: Boolean) {
+        val main = if (vertical) y else x
+        val across = if (vertical) x else y
         if (animate && indicatorReady) {
-            indicatorX.curve(x, 320L, PathInterpolator(.16f, 1f, .3f, 1f)); indicatorY.curve(y, 320L, PathInterpolator(.16f, 1f, .3f, 1f))
-        } else { indicatorX.snap(x); indicatorY.snap(y) }
+            val centre = (lo.value + hi.value) / 2f
+            val forward = main >= centre
+            val lead = if (forward) hi else lo
+            val trail = if (forward) lo else hi
+            lead.spring(main, DockPill.LEAD_DAMPING, DockPill.LEAD_STIFFNESS, 1f, retune = true)
+            trail.spring(main, DockPill.TRAIL_DAMPING, DockPill.TRAIL_STIFFNESS, 1f, retune = true)
+            cross.spring(across, DockPill.CROSS_DAMPING, DockPill.CROSS_STIFFNESS, 1f, retune = true)
+            pulse.snap(0f); pulse.curve(1f, DockPill.LANDING_MS, LinearInterpolator())
+        } else { lo.snap(main); hi.snap(main); cross.snap(across); pulse.snap(1f) }
         indicatorReady = true
         invalidate()
     }
+    fun press(x: Float, y: Float, amount: Float, onActive: Boolean) {
+        pressMain = if (vertical) y else x; pressCross = if (vertical) x else y
+        pressAmount = amount; pressOnActive = onActive
+        invalidate()
+    }
     fun resetIndicator() { indicatorReady = false; stop(); invalidate() }
-    fun stop() { indicatorX.cancel(); indicatorY.cancel() }
+    fun stop() { lo.cancel(); hi.cancel(); cross.cancel(); pulse.snap(1f) }
     private var shade: Shader? = null
     var ink = Color.TRANSPARENT
         set(value) { field = value; invalidate() }
@@ -180,12 +240,32 @@ private class DockSurface(context: Context) : View(context) {
     }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val borderBounds = RectF()
+    /** A soft accent bloom of [radius] around ([main], [across]). */
+    private fun bloom(canvas: Canvas, main: Float, across: Float, radius: Float, alpha: Int) {
+        if (alpha <= 0) return
+        val cx = if (vertical) across else main; val cy = if (vertical) main else across
+        glowMatrix.setScale(radius, radius * .72f); glowMatrix.postTranslate(cx, cy)
+        glowShader.setLocalMatrix(glowMatrix)
+        glowPaint.colorFilter = PorterDuffColorFilter(accent, PorterDuff.Mode.SRC_IN)
+        glowPaint.alpha = alpha.coerceAtMost(255)
+        canvas.drawCircle(cx, cy, radius, glowPaint)
+    }
+    /** The pill spanning [a]..[b] along the bar, centred on [across], [short] thick. */
+    private fun pill(canvas: Canvas, a: Float, b: Float, across: Float, long: Float, short: Float, alpha: Int) {
+        val lo = minOf(a, b) - long; val hi = maxOf(a, b) + long
+        if (vertical) indicatorBounds.set(across - short, lo, across + short, hi)
+        else indicatorBounds.set(lo, across - short, hi, across + short)
+        paint.color = ColorUtils.setAlphaComponent(accent, alpha.coerceIn(0, 255))
+        val radius = minOf(indicatorBounds.width(), indicatorBounds.height()) / 2f
+        canvas.drawRoundRect(indicatorBounds, radius, radius, paint)
+    }
     override fun onDraw(canvas: Canvas) {
+        val dockRadius = if (vertical) dp(28f) else bounds.height() / 2f
         paint.shader = null; paint.color = ink
-        canvas.drawRoundRect(bounds, dp(24f), dp(24f), paint)
+        canvas.drawRoundRect(bounds, dockRadius, dockRadius, paint)
         if (shade != null) {
             paint.shader = shade; paint.alpha = (255 * shadeOpacity.coerceIn(0f, 1f)).toInt()
-            canvas.drawRoundRect(bounds, dp(24f), dp(24f), paint)
+            canvas.drawRoundRect(bounds, dockRadius, dockRadius, paint)
         }
         paint.shader = null
         if (!dark && ink != Color.TRANSPARENT) {
@@ -193,18 +273,29 @@ private class DockSurface(context: Context) : View(context) {
             strokePaint.strokeWidth = strokeW
             strokePaint.color = 0x1A000000
             borderBounds.set(strokeW * 0.5f, strokeW * 0.5f, bounds.width() - strokeW * 0.5f, bounds.height() - strokeW * 0.5f)
-            canvas.drawRoundRect(borderBounds, dp(24f), dp(24f), strokePaint)
+            canvas.drawRoundRect(borderBounds, dockRadius, dockRadius, strokePaint)
+        }
+        val density = resources.displayMetrics.density
+        val long = (if (vertical) DockPill.HALF_SHORT else DockPill.HALF_LONG) * density
+        val shortRest = (if (vertical) DockPill.HALF_LONG else DockPill.HALF_SHORT) * density
+        val held = pressAmount.coerceIn(0f, 1f)
+        // A finger on another tab previews the pill there: a faint ghost growing in under it.
+        if (held > .01f && !pressOnActive) {
+            val grow = .82f + .18f * held
+            bloom(canvas, pressMain, pressCross, dp(34f), (46 * held).toInt())
+            pill(canvas, pressMain, pressMain, pressCross, long * grow, shortRest * grow, ((if (dark) 22 else 18) * held).toInt())
         }
         if (indicatorReady) {
-            paint.color = ColorUtils.setAlphaComponent(accent, if (dark) 38 else 30)
-            indicatorBounds.set(indicatorX.value - dp(27f), indicatorY.value - dp(16f),
-                indicatorX.value + dp(27f), indicatorY.value + dp(16f))
-            canvas.drawRoundRect(indicatorBounds, dp(16f), dp(16f), paint)
+            val glow = DockPill.glow(pulse.value) + (if (pressOnActive) .6f * held else 0f)
+            val centre = (lo.value + hi.value) / 2f
+            bloom(canvas, centre, cross.value, dp(40f), ((if (dark) 30 else 18) + 70 * glow).toInt())
+            pill(canvas, lo.value, hi.value, cross.value, long, shortRest * DockPill.thinning(lo.value, hi.value, density), (if (dark) 38 else 30) + (34 * glow).toInt())
         }
     }
 }
 
 private class NativeTab(context: Context, name: String, label: String) {
+    private val kind = when (name) { "home", "index" -> "tab-home"; "library" -> "tab-library"; "search", "tidal" -> "tab-search"; else -> "tab-playlists" }
     private val icon = FrameLayout(context).apply { clipChildren = false; clipToPadding = false }
     private val glyph = TabGlyph(context, name)
     private val text = context.chromeText(12f, 600).apply {
@@ -213,14 +304,19 @@ private class NativeTab(context: Context, name: String, label: String) {
     private var muted = Color.WHITE
     private var accent = Color.WHITE
     private val selected = ChromeMotion(0f) { update() }
+    // The arrival: StayIcons beats layered on the held pose while the screen opens (0 → 1, linear).
+    private val arrival = ChromeMotion(1f) { glyph.flourish = it }
+    private val startPose = Runnable { selected.spring(1f, 19f, 300f, 1f) }
     var motionEnabled = true
-    // Held: squash in quickly. Released: an underdamped spring (ζ≈.38) overshoots past rest,
-    // which is what makes the icon pop back out instead of just un-squashing.
-    private val press = ChromeMotion(0f) { glyph.press = it }
+    /** Tells the bar how far the finger is in, so the dock can preview the pill and bloom under it. */
+    var onPress: ((Float) -> Unit)? = null
+    // Held: lift and light up quickly. Released: an underdamped spring (ζ≈.38) dips past rest,
+    // which is what makes the icon land instead of just sinking back.
+    private val press = ChromeMotion(0f) { glyph.press = it; update(); onPress?.invoke(it) }
     val button = ChromeButton(context) { held ->
         when {
             !motionEnabled -> press.snap(0f)
-            held -> press.curve(1f, 110L, PathInterpolator(.33f, 1f, .68f, 1f))
+            held -> press.curve(1f, 120L, PathInterpolator(.33f, 1f, .68f, 1f))
             else -> press.spring(0f, 15.6f, 420f, 1f)
         }
     }.apply { tab = true; contentDescription = label; clipChildren = false; clipToPadding = false }
@@ -246,22 +342,32 @@ private class NativeTab(context: Context, name: String, label: String) {
     }
     /**
      * The icon takes its selected pose and holds it while its screen is open (StayIcons "state" role).
-     * Arriving springs a little past the pose (ζ≈.55); leaving settles straight home (ζ≈.9).
+     * Arriving plays the icon's arrival beats and starts the pose spring (ζ≈.55) once the
+     * anticipation has read; leaving settles straight home (ζ≈.9) and lets any beat finish.
      */
     fun select(value: Boolean, animate: Boolean) {
         button.isSelected = value
+        button.removeCallbacks(startPose)
         val target = if (value) 1f else 0f
-        if (!animate || !motionEnabled) { selected.snap(target); press.snap(0f); return }
-        if (value) selected.spring(1f, 19f, 300f, 1f) else selected.spring(0f, 31f, 300f, 1f)
+        if (!animate || !motionEnabled) { selected.snap(target); arrival.snap(1f); press.snap(0f); return }
+        if (value) {
+            if (kind in StayIcons.ARRIVES) {
+                arrival.snap(0f); arrival.curve(1f, StayIcons.ARRIVAL_MS, LinearInterpolator())
+                button.postDelayed(startPose, StayIcons.ARRIVAL_DELAY_MS)
+            } else startPose.run()
+        } else selected.spring(0f, 31f, 300f, 1f)
     }
     private fun update() {
         val s = selected.value
-        icon.translationY = -button.dp(.5f) * s
+        val p = press.value
+        // Lift on press (the dip on release comes from the spring's overshoot), and a half-step rise once selected.
+        icon.translationY = -button.dp(.5f) * s - button.dp(2.5f) * p
+        text.translationY = -button.dp(1f) * s.coerceIn(0f, 1.2f)
         glyph.selection = s
-        text.setTextColor(ColorUtils.blendARGB(muted, accent, s.coerceIn(0f, 1f)))
+        text.setTextColor(ColorUtils.blendARGB(muted, accent, (s + .3f * p.coerceAtLeast(0f)).coerceIn(0f, 1f)))
     }
     fun indicatorCenterY() = (icon.parent as View).top + icon.top + icon.height / 2f
-    fun dispose() { selected.cancel(); press.snap(0f) }
+    fun dispose() { button.removeCallbacks(startPose); selected.cancel(); arrival.snap(1f); press.snap(0f) }
 }
 
 private const val RAIL_TAB_HEIGHT = 76

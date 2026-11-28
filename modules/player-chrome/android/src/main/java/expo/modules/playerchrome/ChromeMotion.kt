@@ -51,9 +51,14 @@ internal class ChromeMotion(initial: Float, private val update: (Float) -> Unit)
             start()
         }
     }
-    fun spring(target: Float, damping: Float, stiffness: Float, mass: Float) {
+    /** [retune] also swaps an in-flight spring's stiffness and damping (the dock's leading and trailing edges trade roles). */
+    fun spring(target: Float, damping: Float, stiffness: Float, mass: Float, retune: Boolean = false) {
         // Retarget an in-flight spring without discarding its velocity.
         if (animationsEnabled() && spring?.isRunning == true) {
+            if (retune) spring?.spring?.apply {
+                this.stiffness = stiffness / mass
+                dampingRatio = damping / (2f * sqrt(stiffness * mass))
+            }
             spring?.animateToFinalPosition(target)
             return
         }

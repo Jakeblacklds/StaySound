@@ -4724,6 +4724,8 @@ save
 scale 1 1 12 12
 save
 translate 12 12
+rotate 0 0 6.2
+scale 1 1 0 6.2
 scale 0.88 0.88 0 0
 scale 0.0331 0.0331 0 0
 translate -503 -511
@@ -4737,6 +4739,8 @@ save
 scale 0.93 0.93 12 12
 save
 translate 12 12
+rotate 0 0 6.2
+scale 1 1 0 6.2
 scale 0.836 0.836 0 0
 scale 0.0331 0.0331 0 0
 translate -503 -511
@@ -4750,6 +4754,8 @@ save
 scale 1.0245 1.0245 12 12
 save
 translate 12 11.1
+rotate 0 0 6.2
+scale 1 1 0 6.2
 scale 1.0175 1.0175 0 0
 scale 0.0331 0.0331 0 0
 translate -503 -511
@@ -4769,7 +4775,9 @@ restore
 save
 scale 1 1 12 12
 save
-translate 12 11.1
+translate 12 11.9415
+rotate 0 0 6.2
+scale 1.0935 0.8784 0 6.2
 scale 1 1 0 0
 scale 0.0331 0.0331 0 0
 translate -503 -511
@@ -4789,7 +4797,9 @@ restore
 save
 scale 1 1 12 12
 save
-translate 12.4 11.55
+translate 12.4 9.1001
+rotate -6.5161 0 6.2
+scale 0.9622 1.0649 0 6.2
 scale 1.0152 0.8836 0 0
 scale 0.0331 0.0331 0 0
 translate -503 -511
@@ -4798,18 +4808,20 @@ svgPath 313
 fill 1
 restore
 begin
-moveTo 11.565 19.8
-lineTo 13.625 19.8
-lineTo 12.305 21.45
-lineTo 10.245 21.45
+moveTo 12.2595 19.8
+lineTo 12.9819 19.8
+lineTo 11.6619 21.45
+lineTo 10.9395 21.45
 close
-fill 0.1788
+fill 0.1022
 restore
 # tab-home 0 0.6 1
 save
 scale 1 1 12 12
 save
 translate 12 11.1
+rotate 0 0 6.2
+scale 1.0856 0.8954 0 6.2
 scale 1 1 0 0
 scale 0.0331 0.0331 0 0
 translate -503 -511
@@ -4818,16 +4830,18 @@ svgPath 313
 fill 1
 restore
 begin
-moveTo 7.92 19.8
-lineTo 17 19.8
-lineTo 15.68 21.45
-lineTo 6.6 21.45
+moveTo 6.6874 19.8
+lineTo 18.1413 19.8
+lineTo 16.8213 21.45
+lineTo 5.3674 21.45
 close
-fill 0.55
+fill 0.8353
 restore
 # tab-library 0 1 0
 save
 scale 1 1 12 12
+save
+rotate 0 8.4 18
 begin
 arc 14.8 12 5.3 -86.7551 173.5102
 close
@@ -4850,9 +4864,12 @@ lineTo 5.4 17.6
 stroke 1.4 0.42
 restore
 restore
+restore
 # tab-library 1 1 0
 save
 scale 0.93 0.93 12 12
+save
+rotate 0 8.4 18
 begin
 arc 14.2 12 5.3 -80.2232 160.4463
 close
@@ -4875,9 +4892,12 @@ lineTo 5.4 17.6
 stroke 1.4 0.42
 restore
 restore
+restore
 # tab-library -0.35 1 1
 save
 scale 1.0245 1.0245 12 12
+save
+rotate 0 8.4 18
 begin
 arc 17.01 12 5.3 -111.1234 222.2467
 close
@@ -4903,22 +4923,22 @@ lineTo 5.4 17.6
 stroke 1.4 0.42
 restore
 restore
+restore
 # tab-library 0 0.1 1
 save
 scale 1 1 12 12
+save
+rotate 2.5981 8.4 18
 begin
-arc 16.8 12 5.3 -108.7086 217.4171
+arc 15.4144 12 5.3 -93.4004 186.8008
 close
 fill 0.22
 begin
-arc 16.8 12 5.3 -108.7086 217.4171
+arc 15.4144 12 5.3 -93.4004 186.8008
 stroke 2 1
 begin
-arc 16.8 12 3.286 -24.8 44
+arc 15.4144 12 3.286 -24.8 44
 stroke 1.3 0.65
-begin
-circle 16.8 12 1.25
-fill 0.85
 save
 translate 0 0
 begin
@@ -4931,22 +4951,28 @@ lineTo 5.4 17.6
 stroke 1.4 0.42
 restore
 restore
+restore
 # tab-library 0 0.3 0.5
 save
 scale 1 1 12 12
+save
+rotate 0 8.4 18
 begin
-arc 15.8 11.7 5.3 -104.1986 208.3971
+arc 16.8392 11.267 5.3 -116.191 232.3819
 close
 fill 0.17
 begin
-arc 15.8 11.7 5.3 -104.1986 208.3971
+arc 16.8392 11.267 5.3 -116.191 232.3819
 stroke 2 1
 begin
-arc 15.8 11.7 3.286 -23.4 44
+arc 16.8392 11.267 3.286 -23.4 44
 stroke 1.3 0.65
 begin
-circle 15.8 11.7 1.25
+circle 16.8392 11.267 1.25
 fill 0.85
+begin
+arc 16.8392 11.267 3.286 -82.0327 22
+stroke 1.4 0.5584
 save
 translate -0.6 0
 begin
@@ -4959,9 +4985,12 @@ lineTo 5.4 17.6
 stroke 1.4 0.42
 restore
 restore
+restore
 # tab-library 0 0.6 1
 save
 scale 1 1 12 12
+save
+rotate 0.608 8.4 18
 begin
 arc 16.8 12 5.3 -108.7086 217.4171
 close
@@ -4975,6 +5004,9 @@ stroke 1.3 0.65
 begin
 circle 16.8 12 1.25
 fill 0.85
+begin
+arc 16.8 12 3.286 51.4926 22
+stroke 1.4 0.5584
 save
 translate 0 0
 begin
@@ -4985,6 +5017,7 @@ begin
 moveTo 5.4 6.4
 lineTo 5.4 17.6
 stroke 1.4 0.42
+restore
 restore
 restore
 # tab-search 0 1 0
@@ -5037,17 +5070,17 @@ restore
 save
 scale 1 1 12 12
 save
-rotate -8 19.2 19.2
+rotate 2.8116 19.2 19.2
 begin
-circle 10.6 10.6 6.4
+circle 10.6 10.6 5.9495
 fill 0.18
 stroke 2.15 1
 begin
-moveTo 15.1255 15.1255
-lineTo 19.5255 19.5255
+moveTo 14.8069 14.8069
+lineTo 19.2069 19.2069
 stroke 2.35 1
 begin
-arc 10.6 10.6 4.1 204 56
+arc 10.6 10.6 3.6495 204 56
 stroke 1.5 0.78
 restore
 restore
@@ -5055,36 +5088,45 @@ restore
 save
 scale 1 1 12 12
 save
-rotate -11 19.2 19.2
+rotate -20.0483 19.2 19.2
 begin
-circle 9.9 9.9 6.7
+circle 9.3571 9.3571 7.0167
 fill 0.09
 stroke 2.15 1
 begin
-moveTo 14.6376 14.6376
-lineTo 19.0376 19.0376
+moveTo 14.3187 14.3187
+lineTo 18.7187 18.7187
 stroke 2.35 1
 begin
-arc 9.9 9.9 4.4 204 14
+arc 9.3571 9.3571 4.7167 204 14
 stroke 1.5 0.195
+begin
+arc 9.3571 9.3571 4.7167 185.7143 34
+stroke 1.5 0.6122
 restore
 restore
 # tab-search 0 0.6 1
 save
 scale 1 1 12 12
 save
-rotate -8 19.2 19.2
+rotate -9.2533 19.2 19.2
 begin
-circle 10.6 10.6 6.4
+circle 10.3423 10.5248 6.4439
 fill 0.18
 stroke 2.15 1
 begin
-moveTo 15.1255 15.1255
-lineTo 19.5255 19.5255
+moveTo 14.8988 15.0813
+lineTo 19.2988 19.4813
 stroke 2.35 1
 begin
-arc 10.6 10.6 4.1 204 56
+arc 10.3423 10.5248 4.1439 204 56
 stroke 1.5 0.78
+begin
+arc 10.3423 10.5248 4.1439 292.8571 34
+stroke 1.5 0.1341
+begin
+circle 10.3423 10.5248 9.7809
+stroke 0.9652 0.1957
 restore
 restore
 # tab-playlists 0 1 0
@@ -5185,20 +5227,20 @@ save
 scale 1 1 12 12
 begin
 moveTo 2.8 5
-lineTo 20.8 5
-lineTo 19.216 7.2
+lineTo 19.5386 5
+lineTo 17.9546 7.2
 lineTo 2.8 7.2
 close
 fill 1
 begin
 moveTo 2.8 10.2
-lineTo 15.4 10.2
-lineTo 13.816 12.4
+lineTo 14.1386 10.2
+lineTo 12.5546 12.4
 lineTo 2.8 12.4
 close
 fill 1
 begin
-roundRect 2.8 15.4 10.6 17.6 1.1
+roundRect 2.8 15.4 9.3386 17.6 1.1
 fill 1
 begin
 circle 17.2 16.8 4
@@ -5216,30 +5258,30 @@ save
 scale 1 1 12 12
 begin
 moveTo 2.8 5
-lineTo 21.268 5
-lineTo 19.684 7.2
+lineTo 23.0407 5
+lineTo 21.4567 7.2
 lineTo 2.8 7.2
 close
 fill 1
 begin
 moveTo 2.8 10.2
-lineTo 15.7 10.2
-lineTo 14.116 12.4
+lineTo 16.9728 10.2
+lineTo 15.3888 12.4
 lineTo 2.8 12.4
 close
 fill 1
 begin
-roundRect 2.8 15.4 10.348 17.6 1.1
+roundRect 2.8 15.4 10.6606 17.6 1.1
 fill 1
 begin
-circle 17.2 15 4
+circle 17.2 11.9222 4
 fill 0.14
 stroke 1.9 1
 begin
-circle 17.2 15 1.25
+circle 17.2 11.9222 1.25
 fill 1
 begin
-arc 17.2 15 2.48 365 56
+arc 17.2 11.9222 2.48 387.5 56
 stroke 1.05 0.65
 restore
 # tab-playlists 0 0.6 1
@@ -5260,7 +5302,7 @@ lineTo 2.8 12.4
 close
 fill 1
 begin
-roundRect 2.8 15.4 10.6 17.6 1.1
+roundRect 2.8 15.4 11.2156 17.6 1.1
 fill 1
 begin
 circle 17.2 16.8 4
@@ -5270,7 +5312,7 @@ begin
 circle 17.2 16.8 1.25
 fill 1
 begin
-arc 17.2 16.8 2.48 350 56
+arc 17.2 16.8 2.48 634.0625 56
 stroke 1.05 0.65
 restore
 # play-pause 0 1 0

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, type SVGProps } from 'react';
-import { ANIMATED, drawStayIcon, resolveIcon, stateOf } from './stayIcons';
+import { ANIMATED, ARRIVAL_DELAY_MS, ARRIVAL_MS, ARRIVES, drawStayIcon, resolveIcon, stateOf } from './stayIcons';
 import { cubicBezier, Motion } from './iconMotion';
 import { SvgPen } from './pens';
 
@@ -35,9 +35,16 @@ export function StayIcon({ name, size = 20, state, still = false, className, ...
   const target = state ?? stateOf(name);
   const mounted = useRef(false);
   useLayoutEffect(() => {
-    if (!mounted.current) { mounted.current = true; motion.state.snap(target); return; }
+    if (!mounted.current) { mounted.current = true; motion.state.snap(target); return undefined; }
+    // A tab taking its pose plays its arrival and lets the anticipation read before the pose springs in.
+    if (kind && ARRIVES.has(kind) && target > motion.state.value) {
+      motion.flourish.snap(0); motion.flourish.curve(1, ARRIVAL_MS);
+      const timer = setTimeout(() => motion.state.spring(target, 19, 300, 1), ARRIVAL_DELAY_MS);
+      return () => clearTimeout(timer);
+    }
     motion.state.spring(target, 17.3, 300, 1);
-  }, [target, motion]);
+    return undefined;
+  }, [target, motion, kind]);
 
   useEffect(() => {
     const host = svg.current?.parentElement?.closest<HTMLElement>(HOST);

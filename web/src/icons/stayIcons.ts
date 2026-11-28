@@ -74,6 +74,7 @@ export function wobble(f: number, start: number, duration: number) {
   return u <= 0 || u >= 1 ? 0 : Math.exp(-4.2 * u) * Math.sin(2 * Math.PI * 1.6 * u);
 }
 const outCubic = (u: number) => 1 - (1 - u) ** 3;
+const inOut = (u: number) => (u < 0.5 ? 4 * u * u * u : 1 - (-2 * u + 2) ** 3 / 2);
 function outBack(u: number) { const c = 1.7; const v = u - 1; return 1 + (c + 1) * v * v * v + c * v * v; }
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -127,6 +128,14 @@ export const ROLES: Partial<Record<StayIconKind, StayIconRole>> = {
 export const roleOf = (kind: StayIconKind): StayIconRole => ROLES[kind] ?? 'action';
 /** Kinds that play their flourish once per tap. State, morph and still icons never do. */
 export const ANIMATED = new Set<string>(KINDS.filter(kind => roleOf(kind) === 'action'));
+/**
+ * State icons that also play an arrival when they take their pose (a tab whose screen opens):
+ * the host runs flourish 0→1 over ARRIVAL_MS and starts the state spring ARRIVAL_DELAY_MS later,
+ * so the anticipation reads before the pose. Arrival beats are 0 at both ends of the flourish.
+ */
+export const ARRIVES = new Set<string>(['tab-home', 'tab-library', 'tab-search', 'tab-playlists']);
+export const ARRIVAL_MS = 900;
+export const ARRIVAL_DELAY_MS = 110;
 
 const KIND_SET = new Set<string>(KINDS);
 export function resolveIcon(name: string): StayIconKind | null {
@@ -571,10 +580,16 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
       }
     } break;
     case 'tab-home': {
-      // Pure un-warped StaySound S logo: scales cleanly into stride with a refined Corte baseline.
+      // The S itself. Held: full size, standing on a Corte floor. Arriving (f): it crouches,
+      // springs up leaning into its own lean while its shadow shrinks, lands with a squash that
+      // spreads the floor, and sways once before it stands still.
       const t = s; const mid = between(s);
+      const crouch = hop(f, 0, 0.26); const stretch = hop(f, 0.12, 0.22);
+      const air = hop(f, 0.12, 0.46); const land = hop(f, 0.52, 0.2); const sway = wobble(f, 0.62, 0.38);
       pen.save();
-      pen.translate(12 + 0.4 * mid, 12 - 0.9 * t);
+      pen.translate(12 + 0.4 * mid, 12 - 0.9 * t + 0.9 * crouch - 2.6 * air);
+      pen.rotate(-7 * hop(f, 0.14, 0.42) + 3 * sway, 0, 6.2);
+      pen.scale(1 + 0.1 * crouch - 0.07 * stretch + 0.09 * land, 1 - 0.13 * crouch + 0.12 * stretch - 0.11 * land, 0, 6.2);
       const k = mix(0.88, 1.0, t) * (1 - 0.05 * p);
       pen.scale(k * (1 + 0.08 * mid), k * (1 - 0.06 * mid), 0, 0);
       pen.scale(S_SCALE, S_SCALE, 0, 0);
@@ -582,46 +597,75 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
       pen.begin(); pen.svgPath(S_MARK); pen.fill();
       pen.restore();
       const floor = clamp01(t * 1.35 - 0.35);
-      if (floor > 0.01) { slab(pen, 12 - 5.4 * floor, 12 + 5.0 * floor, 19.8, 1.65, true, true, 0.8); pen.fill(0.55 * floor); }
+      const spread = floor * (1 - 0.42 * air + 0.24 * land);
+      if (floor > 0.01 && spread > 0.12) {
+        slab(pen, 12 - 5.4 * spread, 12 + 5.0 * spread, 19.8, 1.65, true, true, 0.8);
+        pen.fill(floor * (0.55 - 0.25 * air + 0.3 * land));
+      }
     } break;
     case 'tab-library': {
-      // Crisp framed album jacket with spine crease + vinyl record emerging seamlessly from its right edge.
+      // The jacket and its record. Held: the record has slid out and turned. Arriving (f): the
+      // record tucks in, shoots out past its mark with a light running over its grooves, and the
+      // whole jacket rocks on its foot as it comes back.
       const t = s; const mid = between(s);
+      const tuck = hop(f, 0, 0.3); const shoot = hop(f, 0.16, 0.42); const rock = wobble(f, 0.3, 0.7);
+      pen.save(); pen.rotate(3 * tuck - 4 * rock, 8.4, 18);
       const recoil = -0.6 * mid;
       const clipX = 15.1 + recoil;
-      const cx = 14.8 + 2.0 * t - 0.6 * p;
-      const cy = 12.0 - 0.3 * mid;
+      const cx = 14.8 + 2.0 * t - 0.6 * p - 1.6 * tuck + 1.2 * shoot;
+      const cy = 12.0 - 0.3 * mid - 0.5 * shoot;
       const r = 5.3;
       clippedVinyl(pen, cx, cy, r, clipX, 160 * t + 90 * mid, clamp01(t));
+      const shine = hop(f, 0.2, 0.5);
+      if (shine > 0.01 && cx > clipX + 1) {
+        const gr = r * 0.62;
+        const gHalf = (Math.acos(Math.min(0.95, Math.max(-0.95, (clipX - cx) / gr))) * 180) / Math.PI;
+        const a0 = -gHalf + 6 + (2 * gHalf - 34) * seg(f, 0.2, 0.5);
+        pen.begin(); pen.arc(cx, cy, gr, a0, 22); pen.stroke(1.4, 0.95 * shine);
+      }
       pen.save(); pen.translate(recoil, 0);
       pen.begin(); pen.roundRect(2.4, 6.0, 14.4, 18.0, 2.0); pen.fill(0.14 + 0.18 * clamp01(t)); pen.stroke(2.0);
       pen.begin(); pen.moveTo(5.4, 6.4); pen.lineTo(5.4, 17.6); pen.stroke(1.4, 0.42);
       pen.restore();
+      pen.restore();
     } break;
     case 'tab-search': {
-      // Sleek magnifying glass: tilts cleanly into focus, fills with soft glass tint and a delicate glint.
+      // The lens. Held: tilted into focus with tinted glass and a glint. Arriving (f): it cocks
+      // back, swings forward, a shine crosses the glass and a focus ring opens out while it
+      // scans left and right before settling.
       const t = s; const mid = between(s);
-      pen.save(); pen.rotate(-8 * t - 7 * mid, 19.2, 19.2);
-      const cx = 10.6 - 0.35 * p - 0.7 * mid; const cy = 10.6 - 0.35 * p - 0.7 * mid;
-      const r = 6.1 + 0.3 * t + 0.45 * mid;
+      const cock = hop(f, 0, 0.28); const swing = hop(f, 0.12, 0.5); const scan = wobble(f, 0.36, 0.64);
+      pen.save(); pen.rotate(-8 * t - 7 * mid + 12 * cock - 10 * swing, 19.2, 19.2);
+      const cx = 10.6 - 0.35 * p - 0.7 * mid - 0.6 * swing + 1.5 * scan;
+      const cy = 10.6 - 0.35 * p - 0.7 * mid - 0.6 * swing;
+      const r = 6.1 + 0.3 * t + 0.45 * mid - 0.5 * cock + 0.35 * swing;
       lens(pen, cx, cy, r, 0.18 * clamp01(t));
       const glint = clamp01(t * 1.5 - 0.5);
       if (glint > 0.01) { pen.begin(); pen.arc(cx, cy, r - 2.3, 204, 56 * glint); pen.stroke(1.5, 0.78 * glint); }
+      const shine = hop(f, 0.2, 0.42);
+      if (shine > 0.01) { pen.begin(); pen.arc(cx, cy, r - 2.3, 150 + 150 * seg(f, 0.2, 0.42), 34); pen.stroke(1.5, 0.9 * shine); }
+      const ping = seg(f, 0.34, 0.46);
+      const ring = 0.45 * (1 - ping) * Math.min(1, ping * 6);
+      if (ring > 0.01) { pen.begin(); pen.circle(cx, cy, r + 0.4 + 3.2 * outCubic(ping)); pen.stroke(0.4 + 1.3 * (1 - ping), ring); }
       pen.restore();
     } break;
     case 'tab-playlists': {
-      // Crisp Corte track bars that glide out in sequence + clean spinning vinyl badge.
+      // Corte track bars and a disc. Held: the bars reach out and the disc has turned. Arriving
+      // (f): the bars pull in and fire out one after another; the disc hops, spins and bounces.
       const t = s; const mid = between(s);
+      const pull = hop(f, 0, 0.28);
       for (let i = 0; i <= 2; i++) {
         const reach = clamp01(t * 1.4 - i * 0.2);
-        const head = PLAYLIST_HEADS[i] - 1.8 + 1.8 * reach + 1.2 * between(reach) - 0.8 * p;
+        const head = PLAYLIST_HEADS[i] - 1.8 + 1.8 * reach + 1.2 * between(reach) - 0.8 * p
+          - 1.4 * pull + 1.8 * hop(f, 0.14 + i * 0.07, 0.36);
         if (i < 2) {
           slab(pen, 2.8, head, 5.0 + i * 5.2, 2.2, false, true, 0.72); pen.fill();
         } else {
           pen.begin(); pen.roundRect(2.8, 5.0 + i * 5.2, head, 5.0 + i * 5.2 + 2.2, 1.1); pen.fill();
         }
       }
-      miniDisc(pen, 17.2, 16.8 - 1.8 * mid, 4.0, 150 * t + 90 * mid);
+      const spin = (360 * inOut(seg(f, 0.1, 0.8))) % 360;
+      miniDisc(pen, 17.2, 16.8 - 1.8 * mid - 3.2 * hop(f, 0.1, 0.34) - 0.9 * hop(f, 0.44, 0.16), 4.0, 150 * t + 90 * mid + spin);
     } break;
     case 'stardust': {
       const tw = 1 + 0.24 * hop(f, 0, 0.35); const tw2 = 1 + 0.4 * hop(f, 0.18, 0.35);

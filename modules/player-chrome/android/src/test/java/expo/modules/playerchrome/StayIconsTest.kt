@@ -39,6 +39,18 @@ class StayIconsTest {
         }
     }
 
+    /** A tab's arrival plays on top of whatever pose it is in, so it must not jump when it starts or ends. */
+    @Test fun arrivalBeatsRestAtBothEndsInEveryPose() {
+        assertTrue(StayIcons.ARRIVES.all { StayIcons.holdsState(it) })
+        StayIcons.ARRIVES.forEach { kind -> states.forEach { s ->
+            val start = SvgPen().also { StayIcons.draw(it, kind, 0f, 0f, s) }.signature()
+            val end = SvgPen().also { StayIcons.draw(it, kind, 0f, 1f, s) }.signature()
+            assertTrue("$kind s=$s jumps when its arrival starts", start == end)
+            val mid = SvgPen().also { StayIcons.draw(it, kind, 0f, .35f, s) }.signature()
+            assertTrue("$kind s=$s has no arrival", mid != end)
+        } }
+    }
+
     /** Tabs and toggles hold a pose instead of playing a tap beat, and that pose must be visibly theirs. */
     @Test fun stateIconsHoldADistinctPoseAndNeverPlayATapBeat() {
         val held = StayIcons.KINDS.filter { StayIcons.holdsState(it) }
