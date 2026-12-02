@@ -64,6 +64,11 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
     private val list = RecyclerView(ui)
     private val rows = Rows()
     private val back = FrameLayout(ui)
+    // Unfolded: the hero stands in its own scrolling pane on the left; the songs and albums fill the rest.
+    private val pane = android.widget.ScrollView(ui).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; visibility = GONE }
+    private val paneHero by lazy { Hero(stacked = true) }
+    private var wide = false
+    private var paneWidth = 0
     private val backGlyph = DetailGlyph(style, "back")
     private val submitWork = Runnable { project() }
 
@@ -74,6 +79,8 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
         frame.addView(backdrop, FrameLayout.LayoutParams(-1, -1))
         frame.addView(wash, FrameLayout.LayoutParams(-1, -1))
         frame.addView(list, FrameLayout.LayoutParams(-1, -1))
+        frame.addView(pane, FrameLayout.LayoutParams(0, -1))
+        pane.addView(paneHero, FrameLayout.LayoutParams(-1, -2))
         back.addView(backGlyph, FrameLayout.LayoutParams(style.dp(24), style.dp(24), Gravity.CENTER))
         back.isClickable = true; back.isFocusable = true; back.foreground = style.ripple(20)
         back.setOnClickListener { emitBack() }
@@ -107,15 +114,19 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
     fun setBottomInset(value: Double) { bottomInset = style.dp(value.toInt().coerceAtLeast(0)); applyInsets() }
     private fun applyInsets() {
         list.setPadding(0, topInset + style.dp(72), 0, bottomInset)
+        pane.setPadding(0, topInset + style.dp(64), 0, bottomInset)
         back.layoutParams = FrameLayout.LayoutParams(style.dp(48), style.dp(48)).apply {
             topMargin = topInset + style.dp(10); leftMargin = style.dp(16)
         }
     }
     private fun repaint() {
         back.contentDescription = style.label("back")
-        back.background = style.shape(ColorUtils.setAlphaComponent(style.surface, 180), 20)
+        back.background = if (style.dark) style.shape(ColorUtils.setAlphaComponent(style.surface, 180), 20)
+            else style.shape(ColorUtils.setAlphaComponent(style.background, 232), 20, style.outlineVariant)
+        back.foreground = style.ripple(20)
         backGlyph.tint = style.ink
         rows.notifyItemRangeChanged(0, rows.itemCount)
+        if (wide) page?.let(paneHero::bind)
     }
     private fun heroArtwork() = page?.artwork.orEmpty().ifEmpty {
         if (page?.selection?.kind == "artist") artistInfo["photo"].orEmpty() else page?.thumbnail.orEmpty()
@@ -123,8 +134,11 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
     private fun paintBackdrop() {
         frame.setBackgroundColor(style.background)
         val tone = style.color("paletteBackground", style.background)
-        wash.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
-            ColorUtils.setAlphaComponent(tone, 195), ColorUtils.setAlphaComponent(tone, 225), style.background))
+        wash.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, if (style.dark) {
+            intArrayOf(ColorUtils.setAlphaComponent(tone, 195), ColorUtils.setAlphaComponent(tone, 225), style.background)
+        } else {
+            intArrayOf(ColorUtils.setAlphaComponent(tone, 215), ColorUtils.setAlphaComponent(style.background, 238), style.background)
+        })
         backdrop.visibility = if (style.lightweight) GONE else VISIBLE
         wash.visibility = if (style.lightweight) GONE else VISIBLE
         if (!isAttachedToWindow) return
@@ -141,7 +155,8 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
     private fun emit(name: String, id: String) { page?.action(name, id)?.let { onAction(it.payload()) } }
     private fun queueMenu(track: DetailTrack) {
         dialog?.dismiss()
-        dialog = MaterialAlertDialogBuilder(ui).setTitle(track.title)
+        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
+        dialog = MaterialAlertDialogBuilder(themed).setTitle(track.title)
             .setItems(arrayOf(style.label("queue"))) { _, _ -> emit("queue", track.id) }
             .setNegativeButton(style.label("cancel"), null).show()
         // Dialog owns Back while open. Otherwise Android Back belongs to the existing router stack.
@@ -177,22 +192,40 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
                 saveRail()
                 result.onSuccess { next ->
                     page = next
+                    bindPane()
                     rows.submitList(content(next)) {
                         scrollState?.let { list.layoutManager?.onRestoreInstanceState(it); scrollState = null }
                     }
                 }.onFailure {
-                    page = null; rows.submitList(listOf(Row("error")))
+                    page = null; bindPane(); rows.submitList(listOf(Row("error")))
                 }
                 paintBackdrop()
             }
         }
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val widthDp = w / resources.displayMetrics.density
+        val next = widthDp >= 600f
+        val nextPane = if (next) (widthDp * .4f).coerceIn(300f, 420f).toInt() else 0
+        if (next == wide && nextPane == paneWidth) return
+        wide = next; paneWidth = nextPane
+        post { bindPane(); page?.let { rows.submitList(content(it)) } }
+    }
+    private fun bindPane() {
+        val shown = wide && page?.found == true
+        pane.visibility = if (shown) VISIBLE else GONE
+        (pane.layoutParams as FrameLayout.LayoutParams).width = style.dp(paneWidth)
+        (list.layoutParams as FrameLayout.LayoutParams).leftMargin = if (shown) style.dp(paneWidth) else 0
+        pane.requestLayout(); list.requestLayout()
+        if (shown) page?.let(paneHero::bind)
+    }
     private data class Row(val kind: String, val id: String = "", val track: DetailTrack? = null,
         val index: Int = 0, val page: DetailPage? = null)
     private fun content(page: DetailPage): List<Row> = buildList {
         if (!page.found) { add(Row("notFound")); return@buildList }
-        add(Row("hero", page = page))
+        if (!wide) add(Row("hero", page = page))
         if (page.tracks.isEmpty()) add(Row("empty")) else {
             add(Row(if (page.selection.kind == "artist") "topSongs" else "tracks"))
             page.visibleTracks.forEachIndexed { index, track -> add(Row("track", track.id, track, index)) }
@@ -232,17 +265,20 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
         background = style.shape(style.primary, 15); setTextColor(style.onPrimary)
         isFocusable = true; foreground = style.ripple(); setOnClickListener { action() }
     }
-    private inner class Hero : LinearLayout(ui) {
+    /** Phones: cover beside the copy. [stacked] (the unfolded pane): the cover at full pane width, copy beneath. */
+    private inner class Hero(private val stacked: Boolean = false) : LinearLayout(ui) {
         private val art = DetailArtwork(style, 28)
         private val info = column()
         init {
-            orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(style.dp(18), style.dp(12), style.dp(18), style.dp(34))
+            orientation = if (stacked) VERTICAL else HORIZONTAL; gravity = if (stacked) Gravity.START else Gravity.CENTER_VERTICAL
+            if (stacked) setPadding(style.dp(28), style.dp(8), style.dp(20), style.dp(24))
+            else setPadding(style.dp(18), style.dp(12), style.dp(18), style.dp(34))
             addView(art, LayoutParams(0, 0))
-            addView(info, LayoutParams(0, -2, 1f).apply { leftMargin = style.dp(18) })
+            addView(info, if (stacked) LayoutParams(-1, -2).apply { topMargin = style.dp(24) }
+                else LayoutParams(0, -2, 1f).apply { leftMargin = style.dp(18) })
         }
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-            val size = ((MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight) * .45f).toInt()
+            val size = ((MeasureSpec.getSize(widthMeasureSpec) - paddingLeft - paddingRight) * if (stacked) 1f else .45f).toInt()
             if (art.layoutParams.width != size || art.layoutParams.height != size) {
                 art.layoutParams = art.layoutParams.apply { width = size; height = size }
             }
@@ -276,7 +312,20 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
                         LayoutParams(-2, -2).apply { leftMargin = style.dp(7) })
                     setOnClickListener { emit("play", first.id) }
                 }
-                info.addView(play, LayoutParams(-2, -2).apply { topMargin = style.dp(14) })
+                val pass = LinearLayout(ui).apply {
+                    gravity = Gravity.CENTER; minimumHeight = style.dp(48)
+                    setPadding(style.dp(12), 0, style.dp(12), 0)
+                    background = style.shape(ColorUtils.setAlphaComponent(style.primary, 34), 15); foreground = style.ripple(15)
+                    isFocusable = true; contentDescription = style.label("pass")
+                    addView(DetailGlyph(style, "phone").apply { tint = style.primary }, LayoutParams(style.dp(18), style.dp(18)))
+                    addView(style.text(12f, 900).apply { text = style.label("pass"); setTextColor(style.primary) },
+                        LayoutParams(-2, -2).apply { leftMargin = style.dp(7) })
+                    setOnClickListener { emit("nearbySend", first.id) }
+                }
+                info.addView(LinearLayout(ui).apply {
+                    addView(play, LayoutParams(-2, -2))
+                    addView(pass, LayoutParams(-2, -2).apply { leftMargin = style.dp(8) })
+                }, LayoutParams(-2, -2).apply { topMargin = style.dp(14) })
             }
         }
     }
@@ -306,7 +355,9 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
         }
         fun bind(track: DetailTrack, index: Int) {
             val playing = currentTrackId == track.id
-            setBackgroundColor(if (playing) ColorUtils.setAlphaComponent(style.primary, 32) else Color.TRANSPARENT)
+            setBackgroundColor(if (playing) ColorUtils.setAlphaComponent(style.primary, if (style.dark) 32 else 22) else Color.TRANSPARENT)
+            foreground = style.ripple(0)
+            queue.foreground = style.ripple()
             number.text = if (playing) "▶" else (index + 1).toString(); number.setTextColor(if (playing) style.primary else style.subtle)
             art.visibility = if (page?.selection?.kind == "artist") VISIBLE else GONE
             art.bind(track.thumbnail.ifEmpty { track.artwork }, track.artwork)
@@ -356,6 +407,7 @@ class DetailView(context: Context, appContext: AppContext) : ExpoView(context, a
                 card.addView(subtitle, LinearLayout.LayoutParams(-1, -2).apply { topMargin = style.dp(4) })
             }
             fun bind(album: DetailAlbum) {
+                card.foreground = style.ripple()
                 art.bind(album.artwork, album.thumbnail); title.text = album.title; title.setTextColor(style.ink)
                 subtitle.text = album.artist; subtitle.setTextColor(style.subtle)
                 card.contentDescription = "${album.title}, ${album.artist}"

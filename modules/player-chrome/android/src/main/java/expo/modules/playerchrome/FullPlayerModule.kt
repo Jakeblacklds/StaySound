@@ -11,6 +11,7 @@ class FullPlayerModule : Module() {
             Prop("model") { view: FullPlayerView, value: String -> view.setModel(value) }
             Prop("visible") { view: FullPlayerView, value: Boolean -> view.setExpanded(value) }
             Prop("layoutConfig") { view: FullPlayerView, value: Map<String, Double> -> view.setGeometry(value) }
+            Prop("intro") { view: FullPlayerView, value: Double -> view.setIntro(value) }
             Prop("positionMs") { view: FullPlayerView, value: Double -> view.setPosition(value.toLong()) }
             Prop("palette") { view: FullPlayerView, value: Map<String, String> -> view.setPalette(value) }
             Prop("queue") { view: FullPlayerView, value: String -> view.setQueue(value) }

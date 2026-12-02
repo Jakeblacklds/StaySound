@@ -6,6 +6,7 @@ import { resolveAmazonMusicStreamFromTrack } from "../amazonMusicService";
 import { resolveDeezerStreamFromTrack } from "../deezerFallbackService";
 import { resolveQobuzStreamFromTrack } from "../qobuzKennyService";
 import { resolveSaavnStreamFromTrack } from "../saavnFallbackService";
+import { resolveYouTubeStream } from "../youtube/youtubeAudioService";
 import { getExtensionFromMime, getPlayableUrl } from "./files";
 import { getTidalTrackManifest } from "./manifest";
 
@@ -148,6 +149,35 @@ export async function createTidalStreamTrack(
       }
     } catch (qobuzError) {
       console.warn("[TidalService] Qobuz stream fallback failed:", qobuzError);
+    }
+
+    // Last resort: the YouTube Music album track. Lossy, so it only plays when every catalog source missed.
+    try {
+      const youTubeStream = await resolveYouTubeStream(
+        {
+          title: tidalTrack.title,
+          artist: tidalTrack.artist,
+          durationMs: tidalTrack.durationMs,
+        },
+        preferredQuality,
+      );
+      if (youTubeStream?.url) {
+        console.log("[TidalService] YouTube stream resolved", {
+          trackId: tidalTrack.id,
+          bitrate: youTubeStream.bitrate,
+        });
+        return {
+          ...buildExternalStreamTrack({
+            url: youTubeStream.url,
+            extension: "m4a",
+            codec: youTubeStream.label,
+            quality: "LOW",
+          }),
+          userAgent: youTubeStream.userAgent,
+        };
+      }
+    } catch (youTubeError) {
+      console.warn("[TidalService] YouTube stream fallback failed:", youTubeError);
     }
 
     return null;

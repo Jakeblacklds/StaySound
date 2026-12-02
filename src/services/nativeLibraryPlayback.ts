@@ -10,6 +10,7 @@ export interface NativeLibraryPlaybackSnapshot {
 interface LibraryPlaybackModule {
     playQueue?: (tracks: string, startIndex: number, requestedAt: number) => Promise<void>;
     cancelPendingPlayback?: () => Promise<void>;
+    replaceAroundCurrent?: (beforeTracks: string, afterTracks: string, expectedCurrentId: string) => Promise<boolean>;
     addListener: (event: string, callback: (event: any) => void) => EventSubscription;
 }
 

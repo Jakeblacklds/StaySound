@@ -1,5 +1,6 @@
 package expo.modules.karaokeview
 
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
 
 /**
@@ -40,7 +41,27 @@ object KaraokePcmSpectrumBridge {
     @Volatile
     private var latestSampleRate: Int = 0
 
+    private val activeConsumers = AtomicInteger(0)
+
+    @Volatile
+    private var lastSnapshotUptimeMs: Long = 0L
+
     private var logCount = 0
+
+    fun addConsumer() {
+        activeConsumers.incrementAndGet()
+    }
+
+    fun removeConsumer() {
+        activeConsumers.updateAndGet { current -> (current - 1).coerceAtLeast(0) }
+    }
+
+    @JvmStatic
+    fun isActive(): Boolean {
+        if (activeConsumers.get() > 0) return true
+        val lastRead = lastSnapshotUptimeMs
+        return lastRead > 0L && (android.os.SystemClock.uptimeMillis() - lastRead) <= 1500L
+    }
 
     @JvmStatic
     fun publishBands(bands: FloatArray, sampleRate: Int) {
@@ -63,6 +84,7 @@ object KaraokePcmSpectrumBridge {
 
     fun snapshot(targetBandCount: Int, renderDelayMs: Long = DEFAULT_RENDER_DELAY_MS): FloatArray {
         val now = android.os.SystemClock.uptimeMillis()
+        lastSnapshotUptimeMs = now
         val newest = latestUptimeMs
         if (newest == 0L || now - newest > STALE_AFTER_MS) {
             return FloatArray(targetBandCount)

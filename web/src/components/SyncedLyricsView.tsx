@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Track } from '@staysound/types/audio';
 import { webAudioEngine } from '../audio/webAudioEngine';
 import { perfProbe } from '../debug/perfProbe';
+import { installGeniusTranslations } from '../desktop/geniusTranslations';
 import { getKaraokeTrackPath } from '../karaoke/karaokeDesktop';
 import type { WebDynamicPalette } from '../library/dynamicColors';
 import {
@@ -15,6 +16,7 @@ import {
   cleanLyricsLookupMetadata,
 } from '../library/lyricsLookupMetadata';
 import { loadLocalGeneratedLyricsFor, lyricsSourcesStore } from '../library/lyricsSources';
+import { installTranslationSweep, TRANSLATION_SWEEP_CSS } from '../library/translationSweep';
 import {
   getLyricsTheme,
   LYRICS_THEME_HOST_VARS,
@@ -548,6 +550,8 @@ function installLyricsPolish(element: AmLyricsElement, themeCss: string): void {
 
     ${themeCss}
 
+    ${TRANSLATION_SWEEP_CSS}
+
     /* “Sala de escucha”: readable editorial lyrics. Inactive verses recede
        through tone, never through the heavy blur used by the old scene. */
     .lyrics-container .lyrics-line,
@@ -771,6 +775,21 @@ export function SyncedLyricsView({
     }
     setLyricsElement(element);
   }, [currentTrack.id, timingOffsetMs]);
+
+  // The translation under a sung line is swept by the voice, like the line itself.
+  useEffect(() => {
+    if (!lyricsElement) return;
+    return installTranslationSweep(lyricsElement);
+  }, [lyricsElement]);
+
+  // A person's translation from Genius before am-lyrics machine-translates the rest.
+  useEffect(() => {
+    if (!lyricsElement) return;
+    return installGeniusTranslations(lyricsElement, {
+      title: searchMetadata.title,
+      artist: searchMetadata.artist,
+    });
+  }, [lyricsElement, searchMetadata.title, searchMetadata.artist]);
 
   useEffect(() => {
     const element = lyricsElement;

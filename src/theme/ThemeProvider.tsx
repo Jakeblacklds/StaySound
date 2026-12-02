@@ -17,29 +17,18 @@ const themes: Record<ThemeStyle, { dark: Theme; light: Theme }> = {
 // 700ms ease-out — feels natural without being distracting
 const COLOR_ANIM_CONFIG = { duration: 700 };
 
-// Default colors that match the material3Dark theme so there's no flash on boot
-const DEFAULT_ANIM_COLORS = {
-    primary: '#8AB4FF',
-    background: '#080B12',
-    surface: '#101623',
-    surfaceVariant: '#1A2335',
-    primaryContainer: '#12315C',
-    onPrimaryContainer: '#D8E6FF',
-    onSurface: '#E8EEF9',
-    onSurfaceVariant: '#9BAAC4',
-    onBackground: '#E8EEF9',
-};
-
 function buildReadableLightDynamicColors(
     selectedTheme: Theme,
     m3Colors: Theme['colors'],
     dynamicPalette: AlbumColors,
 ) {
-    const background = mixHexColors(selectedTheme.colors.background, m3Colors.background, 0.18);
-    const surface = mixHexColors(selectedTheme.colors.surface, m3Colors.surface, 0.26);
-    const surfaceVariantBase = mixHexColors(selectedTheme.colors.surfaceVariant, m3Colors.surfaceVariant, 0.58);
+    // Keep light mode airy and gallery-clean: subtle album tint over pure white,
+    // clear tonal lift on surfaceVariant, and crisp near-black ink.
+    const background = mixHexColors('#FFFFFF', m3Colors.background, 0.24);
+    const surface = mixHexColors('#FFFFFF', m3Colors.surface, 0.14);
+    const surfaceVariantBase = mixHexColors('#F2F2F4', m3Colors.surfaceVariant, 0.46);
     const surfaceVariant = ensureColorContrast(surfaceVariantBase, surface, {
-        minRatio: 1.14,
+        minRatio: 1.13,
         targetColor: selectedTheme.colors.onSurface,
         fallbackColor: selectedTheme.colors.surfaceVariant,
     });
@@ -55,7 +44,7 @@ function buildReadableLightDynamicColors(
     });
     const primaryContainerBase = mixHexColors(m3Colors.primaryContainer, dynamicPalette.primary, 0.08);
     const primaryContainer = ensureColorContrast(primaryContainerBase, surface, {
-        minRatio: 1.2,
+        minRatio: 1.18,
         targetColor: selectedTheme.colors.onSurface,
         fallbackColor: m3Colors.primaryContainer,
     });
@@ -65,7 +54,7 @@ function buildReadableLightDynamicColors(
         0.06,
     );
     const secondaryContainer = ensureColorContrast(secondaryContainerBase, surface, {
-        minRatio: 1.16,
+        minRatio: 1.14,
         targetColor: selectedTheme.colors.onSurface,
         fallbackColor: selectedTheme.colors.secondaryContainer,
     });
@@ -75,7 +64,7 @@ function buildReadableLightDynamicColors(
         0.05,
     );
     const tertiaryContainer = ensureColorContrast(tertiaryContainerBase, surface, {
-        minRatio: 1.16,
+        minRatio: 1.14,
         targetColor: selectedTheme.colors.onSurface,
         fallbackColor: m3Colors.tertiaryContainer ?? selectedTheme.colors.surfaceVariant,
     });
@@ -88,14 +77,15 @@ function buildReadableLightDynamicColors(
             fallbackColor: selectedTheme.colors.outline,
         }
     );
+    const outlineVariant = mixHexColors('#E6E6E8', m3Colors.outlineVariant ?? outline, 0.35);
 
     const onBackground = ensureColorContrast(selectedTheme.colors.onBackground, background, {
-        minRatio: 9,
+        minRatio: 11,
         targetColor: selectedTheme.colors.onBackground,
         fallbackColor: selectedTheme.colors.onBackground,
     });
     const onSurface = ensureColorContrast(selectedTheme.colors.onSurface, surface, {
-        minRatio: 9,
+        minRatio: 11,
         targetColor: selectedTheme.colors.onSurface,
         fallbackColor: selectedTheme.colors.onSurface,
     });
@@ -105,11 +95,13 @@ function buildReadableLightDynamicColors(
         fallbackColor: selectedTheme.colors.onSurfaceVariant,
     });
     const onPrimary = pickReadableColor(primary, [
+        '#FFFFFF',
         m3Colors.onPrimary,
         selectedTheme.colors.onPrimary,
         onBackground,
     ]);
     const onSecondary = pickReadableColor(secondary, [
+        '#FFFFFF',
         m3Colors.onSecondary,
         selectedTheme.colors.onSecondary,
         onBackground,
@@ -156,6 +148,7 @@ function buildReadableLightDynamicColors(
         onTertiary,
         onTertiaryContainer,
         outline,
+        outlineVariant,
         onBackground,
         onSurface,
         onSurfaceVariant,
@@ -205,29 +198,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const [dynamicPalette, setDynamicPaletteState] = useState<AlbumColors | null>(null);
 
     const isDark = settings.mode === 'system' ? systemColorScheme === 'dark' : settings.mode === 'dark';
-
-    // ─── Animated shared values for smooth color transitions ───
-    const aPrimary = useSharedValue(DEFAULT_ANIM_COLORS.primary);
-    const aBackground = useSharedValue(DEFAULT_ANIM_COLORS.background);
-    const aSurface = useSharedValue(DEFAULT_ANIM_COLORS.surface);
-    const aSurfaceVariant = useSharedValue(DEFAULT_ANIM_COLORS.surfaceVariant);
-    const aPrimaryContainer = useSharedValue(DEFAULT_ANIM_COLORS.primaryContainer);
-    const aOnPrimaryContainer = useSharedValue(DEFAULT_ANIM_COLORS.onPrimaryContainer);
-    const aOnSurface = useSharedValue(DEFAULT_ANIM_COLORS.onSurface);
-    const aOnSurfaceVariant = useSharedValue(DEFAULT_ANIM_COLORS.onSurfaceVariant);
-    const aOnBackground = useSharedValue(DEFAULT_ANIM_COLORS.onBackground);
-
-    const animatedColors: AnimatedColors = React.useMemo(() => ({
-        primary: aPrimary,
-        background: aBackground,
-        surface: aSurface,
-        surfaceVariant: aSurfaceVariant,
-        primaryContainer: aPrimaryContainer,
-        onPrimaryContainer: aOnPrimaryContainer,
-        onSurface: aOnSurface,
-        onSurfaceVariant: aOnSurfaceVariant,
-        onBackground: aOnBackground,
-    }), [aPrimary, aBackground, aSurface, aSurfaceVariant, aPrimaryContainer, aOnPrimaryContainer, aOnSurface, aOnSurfaceVariant, aOnBackground]);
 
     const theme = React.useMemo(() => {
         const themeVariants = themes.material3;
@@ -293,6 +263,31 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
             return selectedTheme;
         }
     }, [settings.mode, settings.accentColor, settings.dynamicColors, settings.schemeVariant, isDark, dynamicPalette]);
+
+    // ─── Animated shared values for smooth color transitions ───
+    // Seeded from the first resolved theme so boot never fades in from another palette.
+    const aPrimary = useSharedValue(theme.colors.primary);
+    const aBackground = useSharedValue(theme.colors.background);
+    const aSurface = useSharedValue(theme.colors.surface);
+    const aSurfaceVariant = useSharedValue(theme.colors.surfaceVariant);
+    const aPrimaryContainer = useSharedValue(theme.colors.primaryContainer);
+    const aOnPrimaryContainer = useSharedValue(theme.colors.onPrimaryContainer ?? theme.colors.onPrimary);
+    const aOnSurface = useSharedValue(theme.colors.onSurface);
+    const aOnSurfaceVariant = useSharedValue(theme.colors.onSurfaceVariant ?? theme.colors.onSurface);
+    const aOnBackground = useSharedValue(theme.colors.onBackground);
+
+    const animatedColors: AnimatedColors = React.useMemo(() => ({
+        primary: aPrimary,
+        background: aBackground,
+        surface: aSurface,
+        surfaceVariant: aSurfaceVariant,
+        primaryContainer: aPrimaryContainer,
+        onPrimaryContainer: aOnPrimaryContainer,
+        onSurface: aOnSurface,
+        onSurfaceVariant: aOnSurfaceVariant,
+        onBackground: aOnBackground,
+    }), [aPrimary, aBackground, aSurface, aSurfaceVariant, aPrimaryContainer, aOnPrimaryContainer, aOnSurface, aOnSurfaceVariant, aOnBackground]);
+
 
     // ─── Sync Shared Values ──────────────────────────────────────────
     // We do this in useEffect to avoid "Writing to value during render" warnings.

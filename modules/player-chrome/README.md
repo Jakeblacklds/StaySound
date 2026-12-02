@@ -54,3 +54,22 @@ nuevas respetan el modo ligero y la opción del sistema de quitar animaciones.
 La revisión conjunta está en `out/android/StaySound-ui-polished.apk`. Incluye
 Home, miniplayer, navegación y biblioteca. La revisión visual y de gestos en
 un dispositivo sigue pendiente porque el acceso está desactivado en este entorno.
+
+## Franja derecha y expansión líquida (plegable abierto)
+
+Solo con la ventana ancha (≥600 dp, `StripGeometry.active` / `usesAndroidRail`), es decir,
+con el plegable abierto, las pestañas pasan a una franja vertical de 64 dp pegada al borde
+derecho, dentro de las safe areas (`StripGeometry.kt`, con su espejo `ANDROID_STRIP_*` en
+`playerLayout.ts`). Abajo apila los cuatro iconos sin texto, con objetivos de 64×56 dp y la
+etiqueta como `contentDescription`. Encima va el miniplayer compacto, con la portada (que abre
+el reproductor) y play/pausa. Las páginas de pestaña reservan ese ancho. El host nativo y JS
+cambian de diseño en vivo cuando cambia el ancho de la ventana, al abrir o cerrar el
+dispositivo.
+
+En ese modo el reproductor se abre solo con un toque en el mini y se expande de derecha a
+izquierda: primero avanza el borde izquierdo, después se suelta el derecho y la altura se
+llena al final. Se cierra deslizando hacia la derecha o con el chevrón, y se contrae de
+vuelta a la franja.
+
+En los teléfonos y con el plegable cerrado se mantienen la barra inferior, el mini encima de
+ella (con 8 dp de separación) y el gesto vertical de siempre.

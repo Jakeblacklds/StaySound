@@ -776,7 +776,7 @@ function BuildingStep({ colors }: { colors: any }) {
 export default function OnboardingScreen() {
     const rootNavigationState = useRootNavigationState();
     const insets = useSafeAreaInsets();
-    const { theme } = useTheme();
+    const { theme, isDark } = useTheme();
     const { t } = useI18n();
     const {
         completeOnboarding,
@@ -896,11 +896,13 @@ export default function OnboardingScreen() {
         [artistArtworkOverrides],
     );
 
-    // Dynamic colors from avatar
+    // Dynamic colors from avatar — in light mode keep app theme surface/text contrast intact.
     const { colors: dyn, animated } = useDynamicColors(avatarUri || undefined);
     const colors = useMemo(
-        () => avatarUri ? ({ ...theme.colors, ...dyn, onBackground: dyn.text, onSurfaceVariant: dyn.onSurface } as any) : theme.colors,
-        [avatarUri, dyn, theme.colors],
+        () => avatarUri && isDark
+            ? ({ ...theme.colors, ...dyn, onBackground: dyn.text, onSurfaceVariant: dyn.onSurface } as any)
+            : theme.colors,
+        [avatarUri, dyn, isDark, theme.colors],
     );
 
     // Navigation steps
@@ -915,7 +917,7 @@ export default function OnboardingScreen() {
         flex: 1,
         paddingTop: insets.top,
         paddingBottom: insets.bottom,
-        backgroundColor: avatarUri ? animated.background.value : theme.colors.background,
+        backgroundColor: avatarUri && isDark ? animated.background.value : theme.colors.background,
     }));
     const contentStyle = useAnimatedStyle(() => ({
         flex: 1,

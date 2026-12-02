@@ -20,7 +20,7 @@ cada persona abrir la primera instalación con clic derecho > **Abrir**.
    npx tauri signer sign src-tauri/target/release/bundle/macos/StaySound.app.tar.gz
    ```
 
-3. Crea un GitHub Release con el tag `v1.0.1` y súbele estos archivos desde
+3. Crea la release con el tag correspondiente en `Jakeblacklds/StaySound` apuntando al commit del build y sube estos archivos desde
    `src-tauri/target/release/bundle/macos/`:
 
    - El `.dmg` para quien aún no tiene la app.
@@ -42,10 +42,13 @@ cada persona abrir la primera instalación con clic derecho > **Abrir**.
    }
    ```
 
-4. Publica el Release (no lo dejes como borrador). Al abrir una versión
+4. Publica la release. Al abrir una versión
    anterior, StaySound detectará `latest.json`, verificará la firma y mostrará
    el botón de actualización.
 
 Actualmente el build se genera para Apple Silicon (`darwin-aarch64`). Si una
 persona usa un Mac Intel, se debe publicar además el artefacto `darwin-x86_64`
 en el mismo `latest.json`.
+
+El manifiesto de `staysound-releases` sirve de puente para que las
+instalaciones de macOS 1.1.0 migren al canal del repositorio principal.

@@ -6,6 +6,7 @@ import { getWebArtistInfo, type WebArtistInfo } from '../library/webArtistInfo';
 import { useIsDesktopViewport } from '../hooks/useIsDesktopViewport';
 import { hueFromId } from './circulo/CircleArt';
 import { PlayIcon, ShuffleIcon } from './icons';
+import { TrackRows } from './circulo/library/TrackRows';
 
 interface ArtistDetailProps {
   artist: Artist;
@@ -101,7 +102,6 @@ export function ArtistDetail({
           )}
         </div>
         <div className="artist-mural-copy">
-          <p className="eyebrow">Artista</p>
           <h2
             data-motion-id={`artist-detail-title-${transitionKey}`}
             style={{ viewTransitionName: `artist-title-${transitionKey}` } as CSSProperties}
@@ -213,36 +213,45 @@ export function ArtistDetail({
       {/* All tracks */}
       <div className="artist-albums-section">
         <h3>Canciones</h3>
-        <div className={`track-list ${isDesktopViewport ? 'circ' : ''}`}>
-          {artistTracks.map((track, index) => {
-            const active = activeTrackId === track.id;
-            return (
-              <button
-                key={track.id}
-                className={`track-row ${active ? 'active' : ''}`}
-                onClick={event => onPlay(track, playableTracks, event.currentTarget)}
-              >
-                <span className="track-index">
-                  {active && isPlaying ? '▮▮' : index + 1}
-                </span>
-                <span className="track-thumb">
-                  {track.artwork ? (
-                    <img src={track.artwork} alt="" loading="lazy" />
-                  ) : (
-                    <span className="track-thumb-letter">
-                      {track.title.slice(0, 1).toUpperCase()}
-                    </span>
-                  )}
-                </span>
-                <span className="track-main">
-                  <strong>{track.title}</strong>
-                  <small>{track.album}</small>
-                </span>
-                <span className="track-meta">{formatDuration(track.duration)}</span>
-              </button>
-            );
-          })}
-        </div>
+        {isDesktopViewport ? (
+          <TrackRows
+            tracks={artistTracks}
+            activeTrackId={activeTrackId}
+            isPlaying={isPlaying}
+            onPlay={(track, queue) => onPlay(track, queue)}
+          />
+        ) : (
+          <div className={`track-list ${isDesktopViewport ? 'circ' : ''}`}>
+            {artistTracks.map((track, index) => {
+              const active = activeTrackId === track.id;
+              return (
+                <button
+                  key={track.id}
+                  className={`track-row ${active ? 'active' : ''}`}
+                  onClick={event => onPlay(track, playableTracks, event.currentTarget)}
+                >
+                  <span className="track-index">
+                    {active && isPlaying ? '▮▮' : index + 1}
+                  </span>
+                  <span className="track-thumb">
+                    {track.artwork ? (
+                      <img src={track.artwork} alt="" loading="lazy" />
+                    ) : (
+                      <span className="track-thumb-letter">
+                        {track.title.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                  </span>
+                  <span className="track-main">
+                    <strong>{track.title}</strong>
+                    <small>{track.album}</small>
+                  </span>
+                  <span className="track-meta">{formatDuration(track.duration)}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
     </section>
   );

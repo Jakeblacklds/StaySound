@@ -191,6 +191,34 @@ export function useTidalPlaybackActions({
         }
     }, [download, forgetDownloadedTrack, getDownloadedTrack, play, setPendingTrackPreview, showNotification]);
 
+    /**
+     * Tap on a search row: play now without downloading. A downloaded copy plays as is; otherwise the
+     * stream chain runs (Saavn → Amazon → Deezer → Qobuz → YouTube Music). Never starts a download.
+     */
+    const handleStreamPlay = useCallback(async (track: TidalTrack) => {
+        const local = getDownloadedTrack(track.id);
+        if (local) {
+            await play(local, [local]);
+            return;
+        }
+
+        setPendingTrackPreview({
+            id: `tidal_pending_${track.id}`,
+            title: track.title,
+            artist: track.artist,
+            artwork: track.artworkUrl,
+            tidalId: track.id,
+        });
+        try {
+            const streamTrack = await createTidalStreamTrack(track, { qobuzOnly: true });
+            await play(streamTrack, [streamTrack]);
+        } catch (streamError) {
+            setPendingTrackPreview(null);
+            console.warn('[StreamPlay] no stream source', { id: track.id, streamError });
+            showNotification(`No encontramos "${track.title}" para escuchar en streaming.`, 'error');
+        }
+    }, [getDownloadedTrack, play, setPendingTrackPreview, showNotification]);
+
     const handleTidalDownload = useCallback(async (track: TidalTrack, source: DownloadSource = 'tidal') => {
         try {
             console.log(`${SOULSEEK_FLOW_LOG} download pressed`, {
@@ -376,6 +404,7 @@ export function useTidalPlaybackActions({
         handleSoulseekMatchDownload,
         handleSoulseekMatchPlay,
         handleTidalPlay,
+        handleStreamPlay,
         handleTidalDownload,
         handleSoulseekOnlyDownload,
     };

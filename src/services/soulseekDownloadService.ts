@@ -72,11 +72,29 @@ export type SoulseekSearchResult = {
   match: SoulseekTrackMatch;
 };
 
+/** Where a Soulseek download is, in the order a listener lives through it. */
+export type SoulseekStage =
+  | { stage: 'searching'; sources?: number }
+  | { stage: 'choosing'; sources: number; format: string }
+  | { stage: 'requesting'; queue?: number }
+  | { stage: 'retrying'; attempt: number; of: number }
+  | { stage: 'downloading'; received: number; total: number }
+  | { stage: 'verifying' };
+
 type SoulseekDownloadOptions = {
   allowCompressedFallback?: boolean;
   onProgress?: (progress: number) => void;
+  onStage?: (stage: SoulseekStage) => void;
   signal?: AbortSignal;
 };
+
+/** "FLAC · 24-BIT", "MP3 · 320" — the copy we picked, in the badge vocabulary. */
+export function describeSoulseekMatch(match: SoulseekTrackMatch): string {
+  const extension = getMatchExtension(match).toUpperCase();
+  if (match.bitDepth && match.bitDepth >= 24) return `${extension} · ${match.bitDepth}-BIT`;
+  if (extension === 'FLAC' || extension === 'ALAC' || extension === 'WAV') return `${extension} · 16-BIT`;
+  return match.bitRate ? `${extension} · ${match.bitRate}` : extension;
+}
 
 // Every peer tried leaves a queue entry at that peer until it offers the file
 // and we answer "Cancelled". Ranking puts free-slot peers first, so a few
@@ -969,8 +987,9 @@ function startSoulseekFileProgressPolling(
   expectedSize: number,
   onProgress?: (progress: number) => void,
   signal?: AbortSignal,
+  onBytes?: (received: number, total: number) => void,
 ): () => void {
-  if (!onProgress) return () => {};
+  if (!onProgress && !onBytes) return () => {};
 
   let stopped = false;
   let inFlight = false;
@@ -984,6 +1003,7 @@ function startSoulseekFileProgressPolling(
     try {
       const info = await FileSystem.getInfoAsync(fileUri);
       if (!info.exists || !info.size || info.size <= 0) return;
+      onBytes?.(info.size, expectedSize);
 
       const bytesProgress = expectedSize > 0
         ? Math.min(info.size / expectedSize, 1)
@@ -996,7 +1016,7 @@ function startSoulseekFileProgressPolling(
 
       if (nextProgress > lastProgress + 0.005) {
         lastProgress = nextProgress;
-        onProgress(nextProgress);
+        onProgress?.(nextProgress);
       }
     } catch {
       // The file may not exist until the peer starts sending bytes.
@@ -1391,11 +1411,13 @@ async function downloadSoulseekTrackWithMatch(
     if (backend === 'native') {
       const nativeConfig = await getSoulseekNativeConfigAsync();
       const expectedSize = nativeMatch.size || match.size || 0;
+      options.onStage?.({ stage: 'requesting', queue: match.queueLength });
       const stopProgressPolling = startSoulseekFileProgressPolling(
         outputUri,
         expectedSize,
         options.onProgress,
         options.signal,
+        (received, total) => options.onStage?.({ stage: 'downloading', received, total }),
       );
       let nativeResult: Awaited<ReturnType<typeof downloadSoulseekNativeFile>>;
 
@@ -1410,6 +1432,7 @@ async function downloadSoulseekTrackWithMatch(
     }
 
     options.onProgress?.(0.95);
+    options.onStage?.({ stage: 'verifying' });
     ensureNotAborted(options.signal);
 
     const info = await FileSystem.getInfoAsync(savedUri);
@@ -1500,6 +1523,7 @@ export async function downloadSoulseekTrackFromMatch(
     try {
       const progressBase = 0.02 + (index / Math.max(candidates.length, 1)) * 0.18;
       options.onProgress?.(progressBase);
+      options.onStage?.({ stage: 'retrying', attempt: index + 2, of: candidates.length + 1 });
       return await downloadSoulseekTrackWithMatch(tidalTrack, qualityPreference, candidate, options);
     } catch (error) {
       lastError = error;
@@ -1523,6 +1547,7 @@ export async function downloadSoulseekTrack(
   options: SoulseekDownloadOptions = {},
 ): Promise<Track> {
   options.onProgress?.(0.02);
+  options.onStage?.({ stage: 'searching' });
   console.log(`${SOULSEEK_SERVICE_LOG} download track start`, {
     id: tidalTrack.id,
     title: tidalTrack.title,
@@ -1531,6 +1556,10 @@ export async function downloadSoulseekTrack(
     allowCompressedFallback: Boolean(options.allowCompressedFallback),
   });
   const match = await searchSoulseekTrack(tidalTrack, qualityPreference, options.signal);
+  const sources = soulseekRawResultCounts.get(
+    getSoulseekTrackCacheKey(tidalTrack, qualityPreference, wantsLossless(qualityPreference)),
+  ) ?? 1;
+  options.onStage?.({ stage: 'choosing', sources, format: describeSoulseekMatch(match) });
   console.log(`${SOULSEEK_SERVICE_LOG} selected match`, {
     username: match.username,
     filename: match.filename,

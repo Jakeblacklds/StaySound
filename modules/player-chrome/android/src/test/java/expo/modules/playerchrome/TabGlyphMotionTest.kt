@@ -21,4 +21,14 @@ class TabGlyphMotionTest {
         val swing = (1..99).map { TabBeats.wobble(it / 100f, 0f, 1f) }
         assertTrue(swing.any { it > .3f } && swing.any { it < -.05f })
     }
+
+    @Test fun dockPillRestsRoundAndOnlyGlowsWhileLanding() {
+        assertEquals(1f, DockPill.thinning(40f, 40f, 2.6f), 1e-6f)
+        assertEquals(1f - DockPill.THIN, DockPill.thinning(0f, 400f, 2.6f), 1e-6f)
+        assertEquals(0f, DockPill.glow(0f), 1e-6f)
+        assertEquals(0f, DockPill.glow(1f), 1e-6f)
+        assertTrue(DockPill.glow(.5f) > .9f)
+        // The end that leads must be the stiffer, or the pill would compress instead of stretch.
+        assertTrue(DockPill.LEAD_STIFFNESS > DockPill.TRAIL_STIFFNESS)
+    }
 }

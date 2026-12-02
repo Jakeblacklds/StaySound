@@ -1,0 +1,63 @@
+[
+ {
+  "id": "shivers",
+  "title": "Shivers",
+  "artist": "Ed Sheeran",
+  "lang": "en",
+  "file": "StaySound Soulseek/Ed Sheeran - Shivers.mp3",
+  "note": "MP3: 29 ms longer than Apple's master (encoder padding)"
+ },
+ {
+  "id": "erestu",
+  "title": "Eres Tú",
+  "artist": "Matisse",
+  "lang": "es",
+  "file": "Liked Tracks - 2026-07-03/Música/Matisse - Eres Tú.flac"
+ },
+ {
+  "id": "aswas",
+  "title": "As It Was",
+  "artist": "Harry Styles",
+  "lang": "en",
+  "file": "StaySound Soulseek/Harry Styles - As It Was.flac"
+ },
+ {
+  "id": "flowers",
+  "title": "Flowers",
+  "artist": "Miley Cyrus",
+  "lang": "en",
+  "file": "StaySound Soulseek/Miley Cyrus - Flowers.flac"
+ },
+ {
+  "id": "someonly",
+  "title": "Somewhere Only We Know",
+  "artist": "Keane",
+  "lang": "en",
+  "file": "Liked Tracks - 2026-07-03/Keane - Somewhere Only We Know.flac"
+ },
+ {
+  "id": "mevoy",
+  "title": "Me Voy",
+  "artist": "Julieta Venegas",
+  "lang": "es",
+  "file": "Liked Tracks - 2026-07-03/Julieta Venegas - Me Voy.flac",
+  "referenceOffset": true,
+  "note": "Apple reference has a constant offset (every stage, even Whisper, shows the same bias); score offset-corrected only"
+ },
+ {
+  "id": "ojos",
+  "title": "Ojos Marrones",
+  "artist": "Lasso",
+  "lang": "es",
+  "file": "Liked Tracks - 2026-07-03/Lasso - Ojos Marrones.flac",
+  "note": "Apple reference has a constant offset (every stage, even Whisper, shows the same bias); score offset-corrected only",
+  "referenceOffset": true
+ },
+ {
+  "id": "entregate",
+  "title": "Entrégate",
+  "artist": "Luis Miguel",
+  "lang": "es",
+  "file": "StaySound Soulseek/Luis Miguel - Entrégate.flac"
+ }
+]

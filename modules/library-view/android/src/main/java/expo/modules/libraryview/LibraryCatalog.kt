@@ -25,6 +25,8 @@ internal data class LibraryEntry(
      */
     val displayArtwork: String get() = fallbackArtwork.ifEmpty { artwork }
     val fallbackThumbnail: String get() = artwork.takeUnless { it == displayArtwork }.orEmpty()
+    /** Title + artist, so a song gets the same StaySound cover here as on Home and in Buscar. */
+    val coverSeed: String get() = title + subtitle.substringBefore(" · ")
 }
 
 internal data class LibraryPlaylist(val id: String, val name: String)

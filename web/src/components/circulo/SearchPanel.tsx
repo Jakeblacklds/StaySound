@@ -39,7 +39,6 @@ export function SearchPanel({ albums, artists, tracks, activeTrackId, onPlayTrac
 
   return (
     <div className="circ-search">
-      <p className="ss-eyebrow">Encuentra algo</p>
       <h1>Buscar</h1>
       <div className="circ-search-field">
         <SearchIcon size={18} />

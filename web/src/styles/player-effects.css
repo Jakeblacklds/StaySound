@@ -1,0 +1,75 @@
+/* The player's ambiences: Escenario, Waveform, Refracción and the bar's Psicodelia.
+   Every canvas here is decoration: it never takes a click and never moves layout. */
+
+/* Fills whatever positioned box it is put in (the full player's background, or
+   the left of the bar). */
+.player-fx-stage {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Centred on the disc and reaching past it by --fx-margin on every side. A canvas
+   is a replaced element, so it needs a real width: `inset` alone would leave it
+   at 300x150. */
+.player-fx-disc {
+  position: absolute;
+  left: calc(-1 * var(--fx-margin, 0px));
+  top: calc(-1 * var(--fx-margin, 0px));
+  width: calc(100% + 2 * var(--fx-margin, 0px));
+  height: calc(100% + 2 * var(--fx-margin, 0px));
+  z-index: 5;
+  pointer-events: none;
+}
+
+/* The glass redraws the cover it sits on. It stays out of the way while the
+   artwork's own swap animation runs, then fades in over the settled disc. */
+.player-fx-disc.is-glass {
+  opacity: 0;
+  transition: opacity 420ms ease;
+}
+
+.player-fx-disc.is-glass.is-settled {
+  opacity: 1;
+}
+
+/* ---------- the bar ---------- */
+
+.circ-pb-art-wrap {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+/* Ring and halftone are drawn around the disc, so they go under it and under
+   the title beside it. The glass has to sit on the cover. */
+.circ-pb-art-wrap .player-fx-disc {
+  z-index: -1;
+}
+
+.circ-pb-art-wrap .player-fx-disc.is-glass {
+  z-index: 1;
+}
+
+/* The rig lights the left of the bar and is gone before the transport. */
+.circ-player-bar > .player-fx-stage.compact {
+  inset: 0 auto 0 0;
+  width: min(46%, 560px);
+  z-index: -1;
+  -webkit-mask-image: linear-gradient(90deg, #000 50%, transparent);
+  mask-image: linear-gradient(90deg, #000 50%, transparent);
+}
+
+/* ---------- the full player ---------- */
+
+/* The bars reach a little under the disc; give the title the room. */
+.full-player-overlay.circ.fx-waveform .fp-performance {
+  margin-top: 40px;
+}
+
+/* Two columns keep four ambiences from doubling the height of the sheet. */
+.fp-lyrics-settings-options.two-up {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}

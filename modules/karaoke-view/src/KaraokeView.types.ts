@@ -81,6 +81,9 @@ export interface KaraokeViewProps extends ViewProps {
     /** Selects the visual ambience profile used around the lyric sweep */
     motionProfile?: KaraokeMotionProfile;
 
+    /** Language code translations are shown in (the source's own, else machine translated); null hides them */
+    translationTarget?: string | null;
+
     /** Optional intro song title shown before first sung line */
     introTitle?: string;
 

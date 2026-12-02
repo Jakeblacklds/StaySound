@@ -31,6 +31,7 @@ function mockNetwork(handler: (url: string) => unknown) {
     globalThis.fetch = async input => {
         const url = String(input); urls.push(url);
         const value = handler(url);
+        if (value instanceof Response) return value;
         return new Response(typeof value === 'string' ? value : JSON.stringify(value), { status: value === null ? 404 : 200 });
     };
     return urls;
@@ -104,13 +105,51 @@ test('Android selects LRCLIB words before Apple, caches them, and honors disable
     assert.equal(urls.filter(url => url.includes('lrclib.net')).length, 1);
 });
 
-test('Android retrieves original word-timed TTML from lrc.red before LRCLIB', async () => {
+test('Android retains uploaded LRCLIB words in the picker alongside original lrc.red TTML', async () => {
     const ttml = `<tt xmlns="http://www.w3.org/ns/ttml"><body><div><p begin="1s" end="3s"><span begin="1s" end="2s">Hola</span> <span begin="2s" end="3s">mundo</span></p></div></body></tt>`;
-    const urls = mockNetwork(url => url.includes('/search.json') ? { hits: [{ isrc: 'USABC2600001', title: 'Song', artist: 'Artist', duration: 120 }] } : ttml);
+    const urls = mockNetwork(url => url.includes('lrclib.net') ? [record]
+        : url.includes('/search.json') ? { hits: [{ isrc: 'USABC2600001', title: 'Song', artist: 'Artist', duration: 120 }] } : ttml);
     const options = await LyricsRepository.getAppleWordLyricsOptions('Song', 'Artist', undefined, 120, 'track', undefined, ['lrc-red', 'lrclib']);
     assert.equal(options[0]?.sourceId, 'lrc-red');
     assert.deepEqual(options[0]?.payload.lyrics.map(word => word.s), [1, 2]);
-    assert.ok(urls.every(url => url.includes('lrc.red')));
+    assert.equal(options[1]?.sourceId, 'lrclib');
+    assert.ok(options[1]?.payload.lyrics.some(word => !word.n));
+    assert.ok(urls.some(url => url.includes('lrclib.net')));
+});
+
+const busy = () => new Response('{"statusCode":503}', { status: 503, headers: { 'Retry-After': '1' } });
+const lineOnly = { ...record, id: 2, hasWordSync: false, lyricsfile: null };
+
+test('a busy LRCLIB search is retried so an uploaded word lyric is still found', async () => {
+    let attempts = 0;
+    const urls = mockNetwork(url => url.includes('/get?') ? busy() : ++attempts < 3 ? busy() : [lineOnly, record]);
+    const result = await fetchLyricsFromLrclib({ title: 'Song', artist: 'Artist', album: 'Album', durationMs: 120_000 });
+    assert.ok(result?.lines.some(line => line.isWordSynced));
+    assert.equal(urls.filter(url => url.includes('/get?')).length, 1);
+    assert.equal(attempts, 3);
+});
+
+test('an LRCLIB outage is neither cached as empty nor settled on the line fallback', async () => {
+    let down = true;
+    mockNetwork(url => !url.includes('lrclib.net') ? { hits: [] } : down ? (url.includes('/get?') ? lineOnly : busy()) : [lineOnly, record]);
+    const lookup = () => LyricsRepository.getAppleWordLyricsOptions('Song', 'Artist', 'Album', 120, 'track', undefined, ['lrclib']);
+    assert.deepEqual(await lookup(), []);
+    assert.equal((await LyricsRepository.getLrcLibLyrics('Song', 'Artist', 120, 'track', 'Album'))?.lyrics[0].n, true);
+    assert.equal(await LyricsRepository.getCachedLrcLibLyrics('Song', 'Artist', 'track'), null);
+    down = false;
+    const options = await lookup();
+    assert.equal(options[0]?.sourceId, 'lrclib');
+    assert.equal(options[0]?.wordLevel, true);
+});
+
+test('a line lyric cached before an upload gives way to its word timing', async () => {
+    mockNetwork(() => [lineOnly]);
+    await LyricsRepository.getLrcLibLyrics('Song', 'Artist', 120, 'track');
+    assert.ok((await LyricsRepository.getCachedLrcLibLyrics('Song', 'Artist', 'track'))?.lyrics[0].n);
+    mockNetwork(() => [lineOnly, record]);
+    const options = await LyricsRepository.getAppleWordLyricsOptions('Song', 'Artist', undefined, 120, 'track', undefined, ['lrclib']);
+    assert.equal(options[0]?.wordLevel, true);
+    assert.ok((await LyricsRepository.getCachedLrcLibLyrics('Song', 'Artist', 'track'))?.lyrics.some(word => !word.n));
 });
 
 test('Android line fallback remains available and plain text is not falsely timed', async () => {
@@ -122,4 +161,60 @@ test('Android line fallback remains available and plain text is not falsely time
     records.clear();
     mockNetwork(() => [{ ...record, hasWordSync: false, lyricsfile: null, syncedLyrics: null }]);
     assert.equal(await LyricsRepository.getLrcLibLyrics('Song', 'Artist', 120, 'track'), null);
+});
+
+const herTitle = 'her (feat. Leon Leiden & Macario Martínez)';
+const herArtist = 'JVKE, Leon Leiden, Macario Martínez';
+const herUpload = { ...record, id: 37198524, trackName: 'her (feat. Leon Leiden & Macario Martinez)',
+    artistName: 'JVKE', albumName: 'her (feat. Leon Leiden & Macario Martinez)', duration: 186 };
+const herLineEntry = { ...record, id: 37883078, trackName: herTitle, artistName: 'JVKE; Leon Leiden; Macario Martínez',
+    albumName: herTitle, duration: 187, hasWordSync: false, lyricsfile: null };
+
+test('her: Android full artist credits discover the contribution filed under JVKE', async () => {
+    const urls = mockNetwork(url => {
+        if (url.includes('/get?')) return herLineEntry;
+        return new URL(url).searchParams.get('artist_name') === 'JVKE' ? [herUpload] : [herLineEntry];
+    });
+    const result = await fetchLyricsFromLrclib({ title: herTitle, artist: herArtist, album: herTitle, durationMs: 186669 });
+    assert.ok(result?.lines[0].isWordSynced);
+    assert.equal(urls.length, 3);
+    assert.equal(new URL(urls[2]).searchParams.get('artist_name'), 'JVKE');
+    assert.equal(new URL(urls[2]).searchParams.get('track_name'), herTitle);
+});
+
+test('her: short file title uses featured credits from the album without accepting another remix', async () => {
+    const urls = mockNetwork(url => url.includes('/get?') ? null : new URL(url).searchParams.get('track_name') === herTitle
+        ? [{ ...herUpload, id: 2, trackName: 'her (feat. OXYGEN)' }, herUpload] : []);
+    const result = await fetchLyricsFromLrclib({ title: 'her', artist: herArtist, album: herTitle, durationMs: 186669 });
+    assert.ok(result?.lines[0].isWordSynced);
+    assert.equal(new URL(urls[urls.length - 1]).searchParams.get('track_name'), herTitle);
+});
+
+test('her: primary artist fallback still rejects a different lead artist or recording duration', async () => {
+    mockNetwork(url => new URL(url).searchParams.get('artist_name') === 'JVKE'
+        ? [{ ...herUpload, artistName: 'Macario Martínez' }, { ...herUpload, id: 2, duration: 128 }] : []);
+    assert.equal(await fetchLyricsFromLrclib({ title: herTitle, artist: herArtist, durationMs: 186669 }), null);
+});
+
+test('multi-artist search does not make a fallback request when word lyrics already match', async () => {
+    const urls = mockNetwork(() => [{ ...herUpload, artistName: herArtist }]);
+    const result = await fetchLyricsFromLrclib({ title: herTitle, artist: herArtist, durationMs: 186669 });
+    assert.ok(result?.lines[0].isWordSynced);
+    assert.equal(urls.length, 1);
+});
+
+test('Android upgrade ignores old cached her line lyrics and promotes the uploaded word version', async () => {
+    const oldLine = { meta: { song: herTitle, artist: herArtist, total_duration: 187 },
+        lyrics: [{ w: 'Hola mundo', s: 1.2, e: 3, n: true }] };
+    records.set('lrc-lib-track-cache-v2-her-track', JSON.stringify(oldLine));
+    records.set('apple-word-track-cache-v4-her-track', JSON.stringify({ options: [], attemptedSources: ['lrclib'], savedAt: Date.now() }));
+    const urls = mockNetwork(url => {
+        if (url.includes('/get?')) return herLineEntry;
+        return new URL(url).searchParams.get('artist_name') === 'JVKE' ? [herUpload] : [herLineEntry];
+    });
+    const options = await LyricsRepository.getAppleWordLyricsOptions(herTitle, herArtist, herTitle, 186.669, 'her-track', undefined, ['lrclib']);
+    assert.equal(options[0]?.sourceId, 'lrclib');
+    assert.ok(options[0]?.wordLevel);
+    assert.ok(options[0]?.payload.lyrics.some(word => !word.n));
+    assert.equal(urls.length, 3);
 });

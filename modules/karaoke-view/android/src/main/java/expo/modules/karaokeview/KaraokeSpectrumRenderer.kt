@@ -62,7 +62,10 @@ internal class KaraokeSpectrumRenderer(
 
     private var anchorMode = AnchorMode.LYRICS
     private var theme = Theme.AURORA
+    private var focusXNorm = 0.5f
     private var focusYNorm = 0.62f
+    /** Lyrics screen: the cover is a small disc in the header and the words own the room. */
+    private var compact = false
     private var particleIntensity = 1f
     private var artworkDiameterPx = 0f
 
@@ -72,9 +75,9 @@ internal class KaraokeSpectrumRenderer(
     private var bassVel = 0f
     private var midDisplay = 0f
     private var trebleDisplay = 0f
-    // Dot matrix musical envelope — a port of web/src/audio/dotMatrixReactor.ts so
-    // Android and Tauri breathe the same way. Audio bends the noise *velocity* and the
-    // surface tension, never the field's position, so nothing can jump between frames.
+    // Shared musical envelope (after web/src/audio/dotMatrixReactor.ts): gain-normalized
+    // bands, a percussive pulse and the time since the last onset. The stage and the
+    // lens ride it; the dot matrix has its own calmer one below.
     private var mxBass = 0f
     private var mxMid = 0f
     private var mxTreble = 0f
@@ -84,15 +87,35 @@ internal class KaraokeSpectrumRenderer(
     private var mxBaseline = 0f
     private var mxPreviousOnset = 0f
     private var mxPulse = 0f
-    private var mxSwell = 0f
     private var mxPulseAge = 4f
-    private var mxPhase = 0f
-    private var mxDriftX = 0f
-    private var mxDriftY = 0f
+    private var mxPulseStrength = 0f
+
+    // The dot matrix listens through its own, calmer ear. The PCM bands swing from
+    // nothing to full on every kick; it hears them in decibels, the way the desktop
+    // analyser reports them, so a kick is a lift above the bed rather than a spike.
+    private var dmHeardBass = 0f
+    private var dmBass = 0f
+    private var dmMid = 0f
+    private var dmTreble = 0f
+    private var dmLevel = 0f
+    private var dmBaseline = 0f
+    private var dmPreviousOnset = 0f
+    private var dmOnsetHeld = 0f
+    private var dmPulse = 0f
+    private var dmSwell = 0f
+    private var dmPulseAge = 4f
+    private var dmPhase = 0f
+    private var dmDriftX = 0f
+    private var dmDriftY = 0f
 
     // Per-ray smoothed levels for the mid god-rays (one envelope per ray).
     private val midBeamDisplay = FloatArray(MID_BEAMS)
-    private val waveformBarDisplay = FloatArray(WAVEFORM_BARS)
+    private val stageRays = FloatArray(STAGE_RAYS)
+    // Waveform ring: one smoothed level per bar of the mirrored half.
+    private val ringLevels = FloatArray(RING_HALF)
+    private val ringRaw = FloatArray(RING_HALF)
+    private var ringGain = 0.3f
+    private val ringLines = FloatArray(RING_HALF * 2 * 4)
 
     private var lastTimeMs = -1f
 
@@ -118,7 +141,9 @@ internal class KaraokeSpectrumRenderer(
     private var bloomShader: RadialGradient? = null
     private var horizonShader: LinearGradient? = null
     private var mistShader: LinearGradient? = null
-    private var waveformShader: SweepGradient? = null
+    private var waveformShader: RadialGradient? = null
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var haloShader: RadialGradient? = null
     // Stage-light column: a cone narrow at the top-edge fixture, widening toward the far
     // tip. Three nested trapezoids (halo → body → hot core) drawn ADDITIVELY sum into a
     // soft bell across the width — feathered lateral edges with zero blur cost.
@@ -166,6 +191,20 @@ internal class KaraokeSpectrumRenderer(
         val v = norm.coerceIn(0.12f, 0.9f)
         if (kotlin.math.abs(v - focusYNorm) < 0.002f) return
         focusYNorm = v
+        cachedW = -1
+    }
+
+    /** Horizontal centre of the cover, normalized [0,1]. */
+    fun setFocusX(norm: Float) {
+        val v = norm.coerceIn(0.05f, 0.95f)
+        if (abs(v - focusXNorm) < 0.002f) return
+        focusXNorm = v
+        cachedW = -1
+    }
+
+    fun setCompact(value: Boolean) {
+        if (value == compact) return
+        compact = value
         cachedW = -1
     }
 
@@ -225,24 +264,28 @@ internal class KaraokeSpectrumRenderer(
         // GRAVES stay the hero (horizon + bloom). In ARTWORK mode the medios+agudos are
         // one cohesive AGSL AURORA field framing that core; in LYRICS mode they remain the
         // discreet mist + airy veil.
-        if (anchorMode == AnchorMode.ARTWORK) {
+        if (anchorMode == AnchorMode.ARTWORK && compact) {
+            drawCompact(canvas, bands, w, h, t, dt, isPlaying, alpha)
+        } else if (anchorMode == AnchorMode.ARTWORK) {
             when (theme) {
                 Theme.WAVEFORM_ARC -> {
-                    drawHorizon(canvas, w, h, alpha)
-                    drawBloom(canvas, alpha)
-                    drawWaveformArc(canvas, bands, w, h, t, dt, isPlaying, alpha)
+                    drawHorizon(canvas, w, h, alpha * 0.55f)
+                    drawBloom(canvas, alpha * 0.6f)
+                    drawWaveformRing(canvas, bands, t, dt, isPlaying, alpha)
                 }
                 Theme.REFRACTION_VEIL -> {
-                    // The veil itself is a separate overlay (KaraokeRefractionView) painted ON
-                    // the cover. Here we only contribute the calm graves ambience behind it.
-                    drawHorizon(canvas, w, h, alpha)
-                    drawBloom(canvas, alpha)
+                    // The lens itself is a RenderEffect on the cover (KaraokeLensController).
+                    // Here the light it throws: a caustic halo and the wake of each ripple.
+                    drawHorizon(canvas, w, h, alpha * 0.5f)
+                    drawLensWake(canvas, alpha)
                 }
                 Theme.COLUMNS -> {
-                    drawHorizon(canvas, w, h, alpha)
-                    drawBloom(canvas, alpha)
-                    drawStageLights(canvas, bands, w, h, t, dt, alpha)
-                    drawShimmerVeil(canvas, w, h, t, alpha)
+                    drawHorizon(canvas, w, h, alpha * 0.8f)
+                    if (!drawStage(canvas, bands, w, h, t, dt, alpha)) {
+                        drawBloom(canvas, alpha)
+                        drawStageLights(canvas, bands, w, h, t, dt, alpha)
+                        drawShimmerVeil(canvas, w, h, t, alpha)
+                    }
                 }
                 Theme.AURORA, Theme.CAUSTICS -> {
                     // Aurora is composited over the album-color Skia field in
@@ -272,14 +315,10 @@ internal class KaraokeSpectrumRenderer(
         }
     }
 
-    // --- Waveform Arc (artwork/player mode): precise mid/full-band bars around the cover ----
-    // Same bar look as before (short ticks grazing the cover edge), but FREQUENCY-PRECISE:
-    // the old code stretched the ~10 mid bands over 34 bars, so a single note smeared across
-    // ~3 neighbouring bars at the same height. Now the 34 bars sample the full log-spaced
-    // spectrum and INTERPOLATE between the real Goertzel bands — so each bar tracks its own
-    // frequency, no two neighbours read identical, and a note lights its own bar. This is how
-    // pro visualizers spread more display bars over fewer analysis bins.
-    private fun drawWaveformArc(
+    // --- Lyrics screen: every theme shrunk onto the header disc -----------------------
+    // The same four characters as the player, but the light stays on the small cover and
+    // along the floor, so the reading band is left alone.
+    private fun drawCompact(
         canvas: Canvas,
         bands: FloatArray,
         w: Float,
@@ -289,73 +328,232 @@ internal class KaraokeSpectrumRenderer(
         isPlaying: Boolean,
         alpha: Float,
     ) {
-        // Full audible span (drop only sub-bass rumble + the very top air).
-        val specLo = bandCount * 8 / 100
-        val specHi = (bandCount * 95 / 100).coerceAtLeast(specLo + 1)
-        val specSpan = (specHi - specLo - 1).coerceAtLeast(1)
-        val coverRadius = if (artworkDiameterPx > 0f) {
-            artworkDiameterPx * 0.5f
-        } else {
-            min(w - 56f * density, h * 0.36f) * 0.5f
-        }
-        if (coverRadius <= 0f) return
-
-        val orbit = coverRadius + 10f * density
-        val minLen = 4f * density
-        val maxLen = 24f * density
-        val baseStart = 18f
-        val arcSweep = 128f
-        val drift = if (isPlaying) sin(t * 0.00018f) * 5.5f else 0f
-        val masterBreath = 0.82f + 0.18f * sin(t * 0.001f)
-
-        waveformPaint.strokeWidth = 2.4f * density
-        waveformPaint.shader = waveformShader
-        waveformPaint.color = luminousTint(glowColor, lift = 0.5f, satBoost = 0.1f)
-        waveformPaint.xfermode = null
-
-        for (i in 0 until WAVEFORM_BARS) {
-            val position = i / (WAVEFORM_BARS - 1f)
-            // Fractional band index into the real spectrum, then lerp the two nearest bands.
-            // Distinct value per bar (no smeared triplets) while staying frequency-true.
-            val bandF = specLo + position * specSpan
-            val b0 = bandF.toInt().coerceIn(0, bands.size - 1)
-            val b1 = (b0 + 1).coerceIn(0, bands.size - 1)
-            val frac = bandF - b0
-            val target = (bands.getOrElse(b0) { 0f } * (1f - frac) +
-                bands.getOrElse(b1) { 0f } * frac).coerceIn(0f, 1f)
-            waveformBarDisplay[i] = ease(waveformBarDisplay[i], target, dt, attack = 0.035f, release = 0.0045f)
-
-            val raw = waveformBarDisplay[i].coerceIn(0f, 1f)
-            val shaped = Math.pow(raw.toDouble(), 0.72).toFloat()
-            val tapered = 0.35f + 0.65f * sin(PI.toFloat() * position)
-            val micro = 0.82f + 0.18f * sin(t * 0.0014f + i * 0.73f)
-            val len = minLen + (maxLen - minLen) * shaped * tapered * micro
-            val degree = baseStart + arcSweep * position + drift
-            val rad = degree * PI.toFloat() / 180f
-            val nx = cos(rad)
-            val ny = sin(rad)
-            val px = cx + nx * orbit
-            val py = cy + ny * orbit
-            val inner = orbit - len * 0.42f
-            val outer = orbit + len * 0.58f
-            val quietAlpha = if (isPlaying) 74f else 40f
-            val liveAlpha = if (isPlaying) 176f * shaped * tapered * masterBreath else 0f
-
-            waveformPaint.alpha = (alpha * (quietAlpha + liveAlpha)).toInt().coerceIn(0, 236)
-            canvas.drawLine(
-                cx + nx * inner,
-                cy + ny * inner,
-                cx + nx * outer,
-                cy + ny * outer,
-                waveformPaint,
-            )
-
-            if (i % 4 == 1 && shaped > 0.08f) {
-                waveformPaint.alpha = (alpha * 52f * shaped * tapered).toInt().coerceIn(0, 72)
-                canvas.drawPoint(px, py, waveformPaint)
+        when (theme) {
+            Theme.AURORA, Theme.CAUSTICS -> {
+                val style = if (theme == Theme.CAUSTICS) KaraokeAuroraShader.STYLE_CAUSTICS else KaraokeAuroraShader.STYLE_AURORA
+                // Fused blob cores are bright; behind the words they are held well back.
+                if (!drawAurora(canvas, w, h, t, alpha * COMPACT_MATRIX, style)) drawCompactFallback(canvas, w, h, t, alpha)
+            }
+            Theme.COLUMNS -> {
+                drawHorizon(canvas, w, h, alpha * COMPACT_HORIZON)
+                // No floor up-lights here: they would cross the words.
+                if (!drawStage(canvas, bands, w, h, t, dt, alpha * COMPACT_STAGE, floorGain = 0f)) {
+                    drawCompactFallback(canvas, w, h, t, alpha)
+                }
+            }
+            Theme.WAVEFORM_ARC -> {
+                drawHorizon(canvas, w, h, alpha * COMPACT_HORIZON)
+                drawWaveformRing(canvas, bands, t, dt, isPlaying, alpha)
+            }
+            Theme.REFRACTION_VEIL -> {
+                drawHorizon(canvas, w, h, alpha * COMPACT_HORIZON)
+                drawLensWake(canvas, alpha)
             }
         }
+    }
+
+    private fun drawCompactFallback(canvas: Canvas, w: Float, h: Float, t: Float, alpha: Float) {
+        drawMist(canvas, w, h, t, alpha)
+        drawShimmerVeil(canvas, w, h, t, alpha)
+    }
+
+    // --- Waveform: a full spectrum ring worn by the disc ------------------------------
+    // The spectrum wraps the cover mirrored left/right, lows at the bottom and air at the
+    // top, as fine round-capped bars. At rest every bar is a dot, so silence is a dotted ring.
+    private fun drawWaveformRing(
+        canvas: Canvas,
+        bands: FloatArray,
+        t: Float,
+        dt: Float,
+        isPlaying: Boolean,
+        alpha: Float,
+    ) {
+        val coverRadius = coverRadiusPx()
+        if (coverRadius <= 0f || bands.isEmpty()) return
+        val dtSec = dt / 1000f
+        val half = ringHalf()
+        val specLo = bandCount * 0.04f
+        val specSpan = bandCount * 0.94f - specLo
+
+        // The ring keeps its own gain: the tallest bar of the last few seconds reaches the
+        // top, whatever the master level, and everything else keeps its distance from it.
+        var loudest = 0f
+        for (i in 0 until half) {
+            val position = (i + 0.5f) / half
+            // Recorded music tilts steeply toward the lows; lift the top so the whole ring speaks.
+            val raw = if (isPlaying) {
+                sampleBands(bands, specLo + position * specSpan) * (0.7f + 1.5f * position)
+            } else {
+                0f
+            }
+            ringRaw[i] = raw
+            if (raw > loudest) loudest = raw
+        }
+        ringGain = if (loudest > ringGain) approach(ringGain, loudest, dtSec, 0.12f) else approach(ringGain, loudest, dtSec, 5f)
+        ringGain = ringGain.coerceAtLeast(0.3f)
+        for (i in 0 until half) {
+            val normalized = (ringRaw[i] / ringGain).coerceIn(0f, 1f)
+            // Expand: quiet bins stay near the dotted ring so the peaks have somewhere to go.
+            val target = Math.pow(normalized.toDouble(), 1.7).toFloat()
+            val level = approach(ringLevels[i], target, dtSec, if (target > ringLevels[i]) 0.03f else 0.2f)
+            ringLevels[i] = level
+        }
+
+        val base = coverRadius + ringGap()
+        val dot = 0.6f * density
+        val reach = ringReach()
+        val breath = if (isPlaying) 1f else 0.62f + 0.18f * sin(t * 0.0011f)
+        val bars = half * 2
+        for (k in 0 until bars) {
+            // Blur across neighbours so the bars trace one contour instead of jittering alone.
+            var level = 0f
+            for (tap in -2..2) {
+                level += ringLevels[mirrored((k + tap + bars) % bars, half)] * CONTOUR_KERNEL[tap + 2]
+            }
+            val angle = ringAngle(k + 0.5f, half)
+            val nx = cos(angle)
+            val ny = sin(angle)
+            val outer = base + dot + reach * level
+            ringLines[k * 4] = cx + nx * base
+            ringLines[k * 4 + 1] = cy + ny * base
+            ringLines[k * 4 + 2] = cx + nx * outer
+            ringLines[k * 4 + 3] = cy + ny * outer
+        }
+
+        // A wide, faint pass under a crisp one: each bar reads as a lit filament, no blur needed.
+        waveformPaint.xfermode = null
+        waveformPaint.style = Paint.Style.STROKE
+        waveformPaint.strokeCap = Paint.Cap.ROUND
+        waveformPaint.shader = waveformShader
+        waveformPaint.strokeWidth = (if (compact) 3.6f else 5.4f) * density
+        waveformPaint.alpha = (alpha * breath * 44f).toInt().coerceIn(0, 255)
+        canvas.drawLines(ringLines, 0, bars * 4, waveformPaint)
+        waveformPaint.strokeWidth = (if (compact) 1.5f else 2f) * density
+        waveformPaint.alpha = (alpha * breath * 255f).toInt().coerceIn(0, 255)
+        canvas.drawLines(ringLines, 0, bars * 4, waveformPaint)
         waveformPaint.shader = null
+    }
+
+    private fun mirrored(bar: Int, half: Int): Int = if (bar < half) bar else half * 2 - 1 - bar
+
+    /** Bar 0 sits just right of six o'clock; the ring runs counter-clockwise from there. */
+    private fun ringAngle(bar: Float, half: Int): Float = (PI * 0.5 - bar * PI / half).toFloat()
+
+    // A small disc carries fewer, shorter bars so the ring stays a ring of filaments.
+    private fun ringHalf(): Int = if (compact) RING_HALF_COMPACT else RING_HALF
+    private fun ringGap(): Float = (if (compact) 5f else 8f) * density
+    private fun ringReach(): Float = (if (compact) 13f else 23f) * density
+
+    // --- Refraction: the light the glass throws onto the room ------------------------
+    private fun drawLensWake(canvas: Canvas, alpha: Float) {
+        val coverRadius = coverRadiusPx()
+        val shader = haloShader
+        if (coverRadius <= 0f || shader == null) return
+
+        // Caustic halo hugging the rim; it swells with the low end.
+        haloPaint.style = Paint.Style.FILL
+        haloPaint.shader = shader
+        haloPaint.alpha = (alpha * (110f + 110f * mxBass + 35f * mxPulse)).toInt().coerceIn(0, 255)
+        canvas.drawCircle(cx, cy, coverRadius * HALO_EXTENT, haloPaint)
+
+        // Each ripple leaves the glass at the rim and keeps travelling as a thinning ring.
+        val exit = mxPulseAge - LENS_RIPPLE_SECONDS
+        if (exit <= 0f || exit >= LENS_WAKE_SECONDS || mxPulseStrength <= 0.02f) return
+        val k = exit / LENS_WAKE_SECONDS
+        val fade = (1f - k) * (1f - k) * mxPulseStrength
+        // Around the small disc the ring travels further, as a finer line.
+        val travel = if (compact) 0.85f else 0.42f
+        val weight = if (compact) 0.5f else 1f
+        val radius = coverRadius * (1.02f + travel * (1f - (1f - k) * (1f - k)))
+        haloPaint.shader = null
+        haloPaint.style = Paint.Style.STROKE
+        haloPaint.color = glowColor
+        haloPaint.strokeWidth = (5f + 16f * k) * weight * density
+        haloPaint.alpha = (alpha * 70f * fade).toInt().coerceIn(0, 255)
+        canvas.drawCircle(cx, cy, radius, haloPaint)
+        haloPaint.color = whiteGlow
+        haloPaint.strokeWidth = 1.2f * density
+        haloPaint.alpha = (alpha * 190f * fade).toInt().coerceIn(0, 255)
+        canvas.drawCircle(cx, cy, radius, haloPaint)
+    }
+
+    // --- Stage (API 33+): three volumetric fixtures aimed at the disc ------------------
+    private fun drawStage(
+        canvas: Canvas,
+        bands: FloatArray,
+        w: Float,
+        h: Float,
+        t: Float,
+        dt: Float,
+        alpha: Float,
+        floorGain: Float = 1f,
+    ): Boolean {
+        if (!KaraokeStageShader.isAvailable) return false
+        val coverRadius = coverRadiusPx()
+        if (coverRadius <= 0f) return false
+        val dtSec = dt / 1000f
+        val norm = 1f / mxGain
+        val midLo = bandCount * 0.2f
+        val midSpan = bandCount * 0.52f
+        for (i in 0 until STAGE_RAYS) {
+            val from = (midLo + midSpan * i / STAGE_RAYS).toInt()
+            val to = (midLo + midSpan * (i + 1) / STAGE_RAYS).toInt().coerceAtLeast(from + 1)
+            val target = (bandAverage(bands, from, to) * norm * 1.25f).coerceIn(0f, 1f)
+            stageRays[i] = approach(stageRays[i], target, dtSec, if (target > stageRays[i]) 0.06f else 0.34f)
+        }
+        val shader = KaraokeStageShader.get(
+            width = w,
+            height = h,
+            timeSec = t / 1000f,
+            discX = cx,
+            discY = cy,
+            discRadius = coverRadius,
+            density = density,
+            bass = mxBass,
+            level = mxLevel,
+            treble = (mxTreble * particleIntensity * 1.6f).coerceIn(0f, 1f),
+            pulse = mxPulse,
+            rays = stageRays,
+            floorGain = floorGain,
+            master = alpha,
+            tint = glowColor,
+            hot = whiteGlow,
+        ) ?: return false
+        auroraPaint.shader = shader
+        auroraPaint.alpha = 255
+        auroraPaint.xfermode = addXfer
+        canvas.drawRect(0f, 0f, w, h, auroraPaint)
+        auroraPaint.xfermode = null
+        auroraPaint.shader = null
+        return true
+    }
+
+    private fun coverRadiusPx(): Float = artworkDiameterPx * 0.5f
+
+    /** Catmull-Rom sample of the analysis bands at a fractional index. */
+    private fun sampleBands(bands: FloatArray, index: Float): Float {
+        val last = bands.size - 1
+        val i1 = index.toInt().coerceIn(0, last)
+        val f = (index - i1).coerceIn(0f, 1f)
+        val p0 = bands[(i1 - 1).coerceAtLeast(0)]
+        val p1 = bands[i1]
+        val p2 = bands[(i1 + 1).coerceAtMost(last)]
+        val p3 = bands[(i1 + 2).coerceAtMost(last)]
+        val value = 0.5f * (2f * p1 + (p2 - p0) * f +
+            (2f * p0 - 5f * p1 + 4f * p2 - p3) * f * f +
+            (3f * p1 - p0 - 3f * p2 + p3) * f * f * f)
+        return value.coerceAtLeast(0f)
+    }
+
+    /**
+     * The beat the lens rides: seconds since the last onset, that onset's strength,
+     * and the smoothed bass and loudness (all 0..1 after automatic gain).
+     */
+    fun readBeat(out: FloatArray) {
+        out[0] = mxPulseAge
+        out[1] = mxPulseStrength
+        out[2] = mxBass
+        out[3] = mxLevel
     }
 
     // --- Horizon: a soft grounding glow rising from the bottom edge -------------------
@@ -422,15 +620,20 @@ internal class KaraokeSpectrumRenderer(
             bass = bassDisplay.coerceIn(0f, 1f),
             mid = mid,
             treble = tre,
-            flowX = mxDriftX,
-            flowY = mxDriftY,
-            phase = mxPhase,
-            level = mxLevel,
-            pulse = mxPulse,
-            swell = mxSwell,
-            pulseAge = mxPulseAge,
+            flowX = dmDriftX,
+            flowY = dmDriftY,
+            phase = dmPhase,
+            level = dmLevel,
+            pulse = dmPulse,
+            swell = dmSwell,
+            pulseAge = dmPulseAge,
             master = alpha,
             topFrac = AURORA_TOP_FRAC,
+            density = density,
+            // The field is measured in short sides, so a blob is as wide on a portrait
+            // phone as it is tall in the desktop window it was designed in.
+            fieldScale = (h / w * MATRIX_VIEW).coerceIn(1f, 3.6f),
+            focusX = focusXNorm,
             focusY = focusYNorm,
             style = style,
             tintR = Color.red(glowColor) / 255f,
@@ -448,17 +651,14 @@ internal class KaraokeSpectrumRenderer(
         return true
     }
 
-    // --- Stage lights (artwork/player mode): diagonal light columns for the mids ---------
+    // --- Stage lights fallback: diagonal light columns for the mids -----------------------
     // The mid slice is split into MID_BEAMS sub-bands, each driving its own column anchored
     // at the top edge and rotated to a diagonal. A column ignites, grows long and brightens
     // with ITS sub-band, so a chord lights several at once. Each sways slowly like a
     // moving-head fixture.
     //
-    // LIQUID LIGHT: on API 33+ each STRAIGHT column is painted by ONE AGSL fragment shader
-    // ([KaraokeBeamShader]) — the same GPU family as the karaoke liquid wipe — giving
-    // smoothstep edges and a melting tint↔hot tone blend (no bending). On older devices it
-    // falls back to four additive trapezoids (halo → body → hot core → filament).
-    // Either way a multi-stop lens bloom sells the source; a shallow exposure drift keeps it alive.
+    // This is the API < 33 fallback for [drawStage]: four additive trapezoids per column
+    // (halo → body → hot core → filament) and a multi-stop lens bloom at each fixture.
     private fun drawStageLights(
         canvas: Canvas,
         bands: FloatArray,
@@ -473,17 +673,6 @@ internal class KaraokeSpectrumRenderer(
         val midLo = bandCount * 25 / 100
         val midHi = (bandCount * 62 / 100).coerceAtLeast(midLo + 1)
         val span = midHi - midLo
-        // Prefer the AGSL liquid shader (GPU) — same family as the karaoke wipe; the flat
-        // trapezoid stack is the API<33 fallback.
-        val liquid = KaraokeBeamShader.isAvailable
-        val timeSec = t / 1000f
-        val tintR = Color.red(glowColor) / 255f
-        val tintG = Color.green(glowColor) / 255f
-        val tintB = Color.blue(glowColor) / 255f
-        val hotR = Color.red(whiteGlow) / 255f
-        val hotG = Color.green(whiteGlow) / 255f
-        val hotB = Color.blue(whiteGlow) / 255f
-        val rectHalf = beamGlowHalf * 1.4f
         beamPaint.xfermode = addXfer
         for (i in 0 until MID_BEAMS) {
             // Each column owns a contiguous chunk of the mid slice.
@@ -513,41 +702,18 @@ internal class KaraokeSpectrumRenderer(
             canvas.translate(ox, 0f)
             canvas.rotate(angleDeg)
             canvas.scale(widthScale, lengthScale)
-            if (liquid) {
-                // One AGSL pass paints the whole STRAIGHT column as liquid light: smoothstep
-                // edges and a melting tint↔hot tone blend (no bending). Premultiplied output,
-                // so paint.alpha stays 255 (intensity is baked into the uniforms).
-                val master = (flicker * 0.68f).coerceIn(0f, 1f)
-                val shader = KaraokeBeamShader.get(
-                    beamLen = beamBaseLen,
-                    apexHalf = beamApexHalf,
-                    baseHalf = beamGlowHalf,
-                    level = level,
-                    master = master,
-                    timeSec = timeSec,
-                    seed = i * 0.37f,
-                    tintR = tintR, tintG = tintG, tintB = tintB,
-                    hotR = hotR, hotG = hotG, hotB = hotB,
-                )
-                if (shader != null) {
-                    beamPaint.shader = shader
-                    beamPaint.alpha = 255
-                    canvas.drawRect(-rectHalf, 0f, rectHalf, beamBaseLen, beamPaint)
-                }
-            } else {
-                // Four additive passes sum to a soft, feathered cross-section (no blur):
-                // wide faint halo → tinted body → near-white core → crisp hot filament.
-                beamPaint.shader = tintShader
-                beamPaint.alpha = (a * 0.30f).toInt().coerceIn(0, 70)
-                canvas.drawPath(beamHalo, beamPaint)
-                beamPaint.alpha = (a * 0.58f).toInt().coerceIn(0, 120)
-                canvas.drawPath(beamBody, beamPaint)
-                beamPaint.shader = hotShader
-                beamPaint.alpha = a.toInt().coerceIn(0, 165)
-                canvas.drawPath(beamCore, beamPaint)
-                beamPaint.alpha = (a * 0.7f).toInt().coerceIn(0, 150)
-                canvas.drawPath(beamFilament, beamPaint)
-            }
+            // Four additive passes sum to a soft, feathered cross-section (no blur):
+            // wide faint halo → tinted body → near-white core → crisp hot filament.
+            beamPaint.shader = tintShader
+            beamPaint.alpha = (a * 0.30f).toInt().coerceIn(0, 70)
+            canvas.drawPath(beamHalo, beamPaint)
+            beamPaint.alpha = (a * 0.58f).toInt().coerceIn(0, 120)
+            canvas.drawPath(beamBody, beamPaint)
+            beamPaint.shader = hotShader
+            beamPaint.alpha = a.toInt().coerceIn(0, 165)
+            canvas.drawPath(beamCore, beamPaint)
+            beamPaint.alpha = (a * 0.7f).toInt().coerceIn(0, 150)
+            canvas.drawPath(beamFilament, beamPaint)
             canvas.restore()
 
             // Fixture pool: the soft round hotspot where the column is born sells the source.
@@ -620,22 +786,66 @@ internal class KaraokeSpectrumRenderer(
         val flux = max(0f, bass - mxBaseline)
         val onset = ((flux - 0.012f) * 4.2f).coerceIn(0f, 1f)
         mxPulseAge = if (onset > 0.28f && onset > mxPreviousOnset + 0.015f && mxPulseAge > 0.2f) {
+            mxPulseStrength = onset
             0f
         } else {
             min(8f, mxPulseAge + dt)
         }
         mxPreviousOnset = onset
         mxPulse = approach(mxPulse, onset, dt, if (onset > mxPulse) 0.045f else 0.38f)
-        mxSwell = approach(mxSwell, level, dt, if (level > mxSwell) 0.55f else 1.4f)
 
-        // speed=2.4 -> 0.12 noise units/s; the music only warps that velocity.
-        val warp = 1f + mxLevel * 0.22f + mxPulse * 0.42f
-        mxPhase += dt * 0.12f * warp
+        advanceDotMatrix(bass, mid, treble, dt)
+    }
+
+    private fun advanceDotMatrix(rawBass: Float, rawMid: Float, rawTreble: Float, dt: Float) {
+        val bass = loudness(rawBass)
+        val mid = loudness(rawMid)
+        val treble = loudness(rawTreble)
+        val level = min(1f, bass * 0.5f + mid * 0.35f + treble * 0.15f)
+
+        dmBass = approach(dmBass, bass, dt, if (bass > dmBass) 0.09f else 0.30f)
+        dmMid = approach(dmMid, mid, dt, if (mid > dmMid) 0.09f else 0.34f)
+        dmTreble = approach(dmTreble, treble, dt, if (treble > dmTreble) 0.09f else 0.38f)
+        dmLevel = approach(dmLevel, level, dt, if (level > dmLevel) 0.14f else 0.42f)
+
+        // A beat is what rises above the running bass floor; a held low end is calm.
+        dmHeardBass = approach(dmHeardBass, bass, dt, if (bass > dmHeardBass) 0.035f else 0.16f)
+        dmBaseline = approach(dmBaseline, dmHeardBass, dt, 1.1f)
+        val flux = max(0f, dmHeardBass - dmBaseline)
+        val onset = ((flux - 0.02f) * 6f).coerceIn(0f, 1f)
+        dmPulseAge = if (onset > 0.25f && onset > dmPreviousOnset + 0.01f && dmPulseAge > MATRIX_RING_SECONDS) 0f else min(8f, dmPulseAge + dt)
+        dmPreviousOnset = onset
+        // A transient is over in a few frames, too brief to follow directly. Remember its
+        // height for a moment and ease toward that: the pulse rises over about a tenth
+        // of a second and lets go over half a second. A swell, never a flash.
+        dmOnsetHeld = max(onset, dmOnsetHeld * exp(-dt / 0.14f))
+        dmPulse = approach(dmPulse, dmOnsetHeld, dt, if (dmOnsetHeld > dmPulse) 0.07f else 0.36f)
+        dmSwell = approach(dmSwell, level, dt, if (level > dmSwell) 0.7f else 1.6f)
+
+        // Slower than the desktop's 0.12 noise units/s: a phone shows so little of the
+        // field that at that pace the whole screen turns over in a second. The music
+        // only leans on the velocity.
+        dmPhase += dt * MATRIX_SPEED * (1f + dmLevel * 0.22f + dmPulse * 0.26f)
 
         // Leaky integration: bands push the current, it always eases back to rest.
         val decay = exp(-dt / 6f)
-        mxDriftX = (mxDriftX + (mxTreble - mxBass * 0.55f) * 0.09f * dt) * decay
-        mxDriftY = (mxDriftY + (mxMid - mxBass * 0.42f) * 0.075f * dt) * decay
+        dmDriftX = (dmDriftX + (dmTreble - dmBass * 0.55f) * 0.09f * dt) * decay
+        dmDriftY = (dmDriftY + (dmMid - dmBass * 0.42f) * 0.075f * dt) * decay
+    }
+
+    /** The dot matrix's own beat (pulse, swell, loudness, seconds since the onset), for previews. */
+    internal fun readMatrixBeat(out: FloatArray) {
+        out[0] = dmPulse
+        out[1] = dmSwell
+        out[2] = dmLevel
+        out[3] = dmPulseAge
+    }
+
+    /** A gain-normalized band (0..1, linear-ish) on the desktop analyser's decibel scale. */
+    private fun loudness(normalized: Float): Float {
+        if (normalized <= 0.001f) return 0f
+        val decibel = (1f + 0.49f * kotlin.math.log10(normalized)).coerceIn(0f, 1f)
+        return Math.pow(decibel.toDouble(), 1.25).toFloat()
     }
 
     /** Time-constant follower (seconds): frame-rate independent. */
@@ -657,7 +867,7 @@ internal class KaraokeSpectrumRenderer(
 
         val w = width.toFloat()
         val h = height.toFloat()
-        cx = w * 0.5f
+        cx = w * focusXNorm
         cy = h * focusYNorm
         bloomBaseR = if (anchorMode == AnchorMode.ARTWORK) {
             hypot(w, h) * 0.42f
@@ -700,21 +910,38 @@ internal class KaraokeSpectrumRenderer(
             Shader.TileMode.CLAMP,
         )
 
-        val arcTint = luminousTint(glowColor, lift = 0.46f, satBoost = 0.1f)
-        val arcHot = luminousTint(glowColor, lift = 0.72f, satBoost = 0.14f)
-        waveformShader = SweepGradient(
-            cx,
-            cy,
-            intArrayOf(
-                Color.argb(0, r, g, b),
-                Color.argb(215, Color.red(arcTint), Color.green(arcTint), Color.blue(arcTint)),
-                Color.argb(255, Color.red(arcHot), Color.green(arcHot), Color.blue(arcHot)),
-                Color.argb(210, r, g, b),
-                Color.argb(0, r, g, b),
-                Color.argb(0, r, g, b),
-            ),
-            floatArrayOf(0f, 0.05f, 0.22f, 0.41f, 0.50f, 1f),
-        )
+        // Ring bars run from the album colour at the rim to a luminous tip.
+        val coverRadius = coverRadiusPx()
+        if (coverRadius > 0f) {
+            val ringInner = coverRadius + ringGap()
+            val ringOuter = ringInner + ringReach() + density
+            val root = luminousTint(glowColor, lift = 0.12f, satBoost = 0.16f)
+            val tip = luminousTint(glowColor, lift = 0.55f, satBoost = 0.12f)
+            waveformShader = RadialGradient(
+                cx, cy, ringOuter,
+                // Dim at the root, lit at the tip: a short bar stays quiet, a tall one glows.
+                intArrayOf(root, Color.argb(150, Color.red(root), Color.green(root), Color.blue(root)), tip),
+                floatArrayOf(0f, ringInner / ringOuter, 1f),
+                Shader.TileMode.CLAMP,
+            )
+            // Caustic halo: nothing under the disc, brightest right at its edge.
+            val edge = 1f / HALO_EXTENT
+            haloShader = RadialGradient(
+                cx, cy, coverRadius * HALO_EXTENT,
+                intArrayOf(
+                    Color.argb(0, r, g, b),
+                    Color.argb(0, r, g, b),
+                    Color.argb(190, Color.red(whiteGlow), Color.green(whiteGlow), Color.blue(whiteGlow)),
+                    Color.argb(64, r, g, b),
+                    Color.argb(0, r, g, b),
+                ),
+                floatArrayOf(0f, edge * 0.97f, edge * 1.005f, edge * 1.10f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        } else {
+            waveformShader = null
+            haloShader = null
+        }
 
         // Stage-light column geometry, built in local space with the fixture at the origin
         // (0,0) and the column running straight down +Y. Per frame it gets translated to the
@@ -799,8 +1026,24 @@ internal class KaraokeSpectrumRenderer(
         private const val AURORA_TOP_FRAC = 0.68f
 
         // Number of diagonal light columns across the mid slice (artwork mode).
+        private const val MATRIX_SPEED = 0.03f
+        /** Life of one wavefront; the next onset cannot start another before it has faded. */
+        private const val MATRIX_RING_SECONDS = 0.42f
+        private const val MATRIX_VIEW = 1.5f
         private const val MID_BEAMS = 5
-        private const val WAVEFORM_BARS = 34
+        private const val STAGE_RAYS = 6
+        /** Bars in half of the waveform ring; the other half mirrors it. */
+        private const val RING_HALF = 64
+        private const val RING_HALF_COMPACT = 32
+        /** Lyrics screen: how much of the floor glow and of the stage rig is let through. */
+        private const val COMPACT_HORIZON = 1f
+        private const val COMPACT_STAGE = 0.7f
+        private const val COMPACT_MATRIX = 0.5f
+        private const val HALO_EXTENT = 1.5f
+        private val CONTOUR_KERNEL = floatArrayOf(0.1f, 0.24f, 0.32f, 0.24f, 0.1f)
+        /** Time a ripple takes to cross the glass, and how long its wake lasts outside. */
+        const val LENS_RIPPLE_SECONDS = 0.55f
+        private const val LENS_WAKE_SECONDS = 0.9f
 
         // Bass spring tuning (per-ms). Stiffer + a touch more damping so the breath
         // punches ON the beat while still keeping some inertia.

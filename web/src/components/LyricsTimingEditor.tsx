@@ -47,6 +47,7 @@ import {
   type WordEdge,
   type WordRef,
 } from '../karaoke/lyricsTimingEdit';
+import { nearestBoundary } from '../karaoke/vocalBoundaries';
 import { loadVocalEnvelope, type VocalEnvelope } from '../karaoke/vocalEnvelope';
 import {
   NextIcon,
@@ -54,7 +55,6 @@ import {
   PlayIcon,
   PlusIcon,
   PreviousIcon,
-  RedoIcon,
   RepeatIcon,
   TrashIcon,
   UndoIcon,
@@ -95,7 +95,6 @@ const WORD_PREVIEW_PREROLL_MS = 350;
 const WORD_PREVIEW_TAIL_MS = 250;
 const NUDGE_MS = 20;
 const NUDGE_LARGE_MS = 100;
-const LINE_SHIFT_MS = 100;
 
 function formatClock(ms: number): string {
   const safe = Math.max(0, ms);
@@ -192,6 +191,7 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [lineMenu, setLineMenu] = useState(false);
   /** A syllable of the primary word, when one was picked inside a fused word. */
   const [selectedSyllable, setSelectedSyllable] = useState<number | null>(null);
   const selectedSyllableRef = useRef(selectedSyllable);
@@ -421,10 +421,6 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
       : moveWordEdge(current, selectedRef.current, edge, deltaMs)));
   }, [commit]);
 
-  const shiftSelectedLine = useCallback((deltaMs: number) => {
-    commit(current => shiftLine(current, selectedRef.current.line, deltaMs));
-  }, [commit]);
-
   const dragGroupRef = useRef<number[]>([]);
 
   const beginDrag = useCallback((group: number[]) => {
@@ -446,6 +442,11 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
     preview(kind === 'move'
       ? moveWords(origin, ref.line, dragGroupRef.current, deltaMs)
       : moveWordEdge(origin, ref, kind, deltaMs));
+  }, [preview]);
+
+  const dragLine = useCallback((deltaMs: number) => {
+    const origin = dragOriginRef.current;
+    if (origin) preview(shiftLine(origin, selectedRef.current.line, deltaMs));
   }, [preview]);
 
   /** Ends a drag; dropping on the other lane moves the words to that voice. */
@@ -641,11 +642,6 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
     if (word) playRange(word.startMs - WORD_PREVIEW_PREROLL_MS, word.endMs + WORD_PREVIEW_TAIL_MS);
   }, [playRange]);
 
-  const playSelectedLine = useCallback(() => {
-    const line = linesRef.current[selectedRef.current.line];
-    if (line) playRange(line.startMs - PREROLL_MS, loopRef.current ? null : line.endMs + WORD_PREVIEW_TAIL_MS);
-  }, [playRange]);
-
   /* ------------------------------------------------------ tap to rhythm */
 
   const tapCursorRef = useRef(tapCursor);
@@ -739,14 +735,14 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
     stepWord, stepLine, nudgeSelected, playSelectedWord, setLoopLine,
     addWordHere, deleteSelected, toggleSelectedBacking, openComposer,
     copySelection, cutSelection, pasteClipboard, selectAllInLine, setShowShortcuts,
-    editSyllables, joinSelected,
+    editSyllables, joinSelected, setLineMenu,
   });
   keysRef.current = {
     undo, redo, onSave, togglePlayback, tapDown, tapUp, stopTapMode, startTapMode,
     stepWord, stepLine, nudgeSelected, playSelectedWord, setLoopLine,
     addWordHere, deleteSelected, toggleSelectedBacking, openComposer,
     copySelection, cutSelection, pasteClipboard, selectAllInLine, setShowShortcuts,
-    editSyllables, joinSelected,
+    editSyllables, joinSelected, setLineMenu,
   };
 
   useEffect(() => {
@@ -786,7 +782,10 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
       } else if (event.code === 'Escape') {
         // Never let it reach the full player: closing it would drop the edits.
         if (tapModeRef.current) keys.stopTapMode();
-        else keys.setShowShortcuts(false);
+        else {
+          keys.setShowShortcuts(false);
+          keys.setLineMenu(false);
+        }
       } else if (event.key === '?') {
         keys.setShowShortcuts(open => !open);
       } else if (tapModeRef.current) {
@@ -870,7 +869,6 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
   const line = lines[selected.line];
   const word = line?.words[selected.word];
   const canUndo = history.past.length > 0;
-  const canRedo = history.future.length > 0;
   const tapWord = tapMode && tapCursor?.line === selected.line ? tapCursor.word : null;
   const unmarkedParenthesised = useMemo(() => countUnmarkedParenthesised(lines), [lines]);
 
@@ -893,45 +891,31 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
                 <span aria-hidden="true">·</span>
                 {formatClock(line.startMs)} – {formatClock(line.endMs)}
               </span>
-              <div className="lte-stage-tools">
-                <div className="lte-voice" role="radiogroup" aria-label="Voz de esta línea">
-                  <button type="button" role="radio" aria-checked="true" className="active">Voz principal</button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked="false"
-                    disabled={tapMode || firstWordRef(lines).line === selected.line}
-                    onClick={makeLineBacking}
-                    title="Esta línea es el coro de la anterior: se mostrará pequeña debajo de ella"
-                  >
-                    Coro de la anterior
-                  </button>
-                </div>
-                {line.words.some(isBackingWord) && !line.words.every(isBackingWord) ? (
-                  <button type="button" className="lte-chip" onClick={splitSelectedBacking} disabled={tapMode} title="Pasar el coro a su propia línea">
-                    Separar coro
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="lte-chip"
-                  onClick={() => openComposer(selected.line, 'lead')}
-                  disabled={tapMode}
-                  title="Añadir una línea o un coro · N"
-                >
-                  <PlusIcon size={13} /> Línea
-                </button>
-                <button
-                  type="button"
-                  className="lte-chip"
-                  onClick={deleteSelectedLine}
-                  disabled={tapMode || lines.filter(entry => entry.words.length).length < 2}
-                  aria-label="Borrar línea"
-                  title="Borrar esta línea"
-                >
-                  <TrashIcon size={13} />
-                </button>
-              </div>
+              <LineMenu
+                open={lineMenu}
+                onOpenChange={setLineMenu}
+                disabled={tapMode}
+                items={[
+                  {
+                    label: 'Es coro de la anterior',
+                    hint: 'Se mostrará pequeña debajo de ella',
+                    onSelect: makeLineBacking,
+                    hidden: firstWordRef(lines).line === selected.line || line.words.every(isBackingWord),
+                  },
+                  {
+                    label: 'Pasar el coro a su propia línea',
+                    onSelect: splitSelectedBacking,
+                    hidden: !(line.words.some(isBackingWord) && !line.words.every(isBackingWord)),
+                  },
+                  { label: 'Añadir línea', shortcut: 'N', onSelect: () => openComposer(selected.line, 'lead') },
+                  {
+                    label: 'Borrar línea',
+                    danger: true,
+                    onSelect: deleteSelectedLine,
+                    hidden: lines.filter(entry => entry.words.length).length < 2,
+                  },
+                ]}
+              />
             </header>
 
             {composer && !tapMode ? (
@@ -974,14 +958,13 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
               playing={playing}
               interactive={!tapMode}
               selectedSyllable={selectedSyllable}
-              canFuse={selection.length > 1 && canJoinAsSyllables(lines, selected.line, selection)}
-              onFuse={joinSelected}
               onSelectWord={(wordIndex, mode, syllable) => selectWord({ line: selected.line, word: wordIndex }, mode, syllable)}
               onSelectMany={selectMany}
               onSeek={seek}
               onBeginDrag={beginDrag}
               onDrag={drag}
               onEndDrag={endDrag}
+              onDragLine={dragLine}
               onRename={rename}
               onInsert={addWord}
               renameRequest={renameRequest}
@@ -1015,37 +998,20 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
             ) : word ? (
               <div className="lte-inspector">
                 {selection.length > 1 ? (
-                  <>
-                    <div className="lte-word-name">
-                      <span>Selección</span>
-                      <strong>{selection.length} palabras</strong>
-                      <small>⌘C copiar · ⌘X cortar · ⌘V pegar</small>
-                    </div>
+                  <div className="lte-readout">
+                    <strong>{selection.length} palabras</strong>
                     <TimeStepper
-                      label="Mover juntas"
+                      label="Empiezan"
                       valueMs={Math.min(...selection.map(index => line.words[index].startMs))}
                       onStep={nudgeSelected}
                     />
-                    <button
-                      type="button"
-                      className="lte-chip lte-join"
-                      onClick={joinSelected}
-                      disabled={!canJoinAsSyllables(lines, selected.line, selection)}
-                      title="Las palabras seleccionadas pasan a ser las sílabas de una sola palabra, cada una con su tiempo · J"
-                    >
-                      Fusionar en palabra
-                    </button>
-                  </>
+                  </div>
                 ) : selectedSyllable != null && isSyllabicWord(word) && word.syllables![selectedSyllable] ? (
-                  <>
-                    <div className="lte-word-name">
-                      <span>Sílaba de «{word.text}»</span>
-                      <strong>{word.syllables![selectedSyllable].text}</strong>
-                      <small>
-                        {selectedSyllable + 1} de {word.syllables!.length} ·{' '}
-                        {Math.round(word.syllables![selectedSyllable].endMs - word.syllables![selectedSyllable].startMs)} ms
-                      </small>
-                    </div>
+                  <div className="lte-readout">
+                    <strong>
+                      {word.syllables![selectedSyllable].text}
+                      <small>de «{word.text}»</small>
+                    </strong>
                     <TimeStepper
                       label="Empieza"
                       valueMs={word.syllables![selectedSyllable].startMs}
@@ -1056,77 +1022,62 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
                       valueMs={word.syllables![selectedSyllable].endMs}
                       onStep={delta => nudgeSelectedEdge('end', delta)}
                     />
-                  </>
+                    <span className="lte-duration">
+                      {Math.round(word.syllables![selectedSyllable].endMs - word.syllables![selectedSyllable].startMs)} ms
+                    </span>
+                  </div>
                 ) : (
-                  <>
-                    <div className="lte-word-name">
-                      <span>Palabra</span>
-                      <strong>{isSyllabicWord(word) ? word.syllables!.map(syllable => syllable.text).join('·') : word.text}</strong>
-                      <small>
-                        {isSyllabicWord(word) ? `${word.syllables!.length} sílabas · ` : ''}
-                        {Math.round(word.endMs - word.startMs)} ms
-                      </small>
-                    </div>
-                    <TimeStepper
-                      label="Empieza"
-                      valueMs={word.startMs}
-                      onStep={delta => nudgeSelectedEdge('start', delta)}
-                    />
-                    <TimeStepper
-                      label="Termina"
-                      valueMs={word.endMs}
-                      onStep={delta => nudgeSelectedEdge('end', delta)}
-                    />
-                  </>
+                  <div className="lte-readout">
+                    <strong>{isSyllabicWord(word) ? word.syllables!.map(syllable => syllable.text).join('·') : word.text}</strong>
+                    <TimeStepper label="Empieza" valueMs={word.startMs} onStep={delta => nudgeSelectedEdge('start', delta)} />
+                    <TimeStepper label="Termina" valueMs={word.endMs} onStep={delta => nudgeSelectedEdge('end', delta)} />
+                    <span className="lte-duration">{Math.round(word.endMs - word.startMs)} ms</span>
+                  </div>
                 )}
-                <div className="lte-inspector-actions">
+                <div className="lte-word-actions" role="toolbar" aria-label="Acciones de la selección">
+                  {selection.length === 1 ? (
+                    <button type="button" onClick={playSelectedWord} aria-label="Escuchar la palabra" title="Escuchar la palabra · Intro">
+                      <PlayIcon size={13} />
+                    </button>
+                  ) : null}
+                  {selection.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={joinSelected}
+                      disabled={!canJoinAsSyllables(lines, selected.line, selection)}
+                      title="Las palabras pasan a ser las sílabas de una sola, cada una con su tiempo · J"
+                    >
+                      Fusionar
+                    </button>
+                  ) : isSyllabicWord(word) ? (
+                    <>
+                      <button type="button" onClick={editSyllables} title="Cambiar dónde se corta · S">Sílabas</button>
+                      <button type="button" onClick={splitSelectedSyllables} title="Cada sílaba vuelve a ser una palabra suelta">
+                        Separar
+                      </button>
+                    </>
+                  ) : (
+                    <button type="button" onClick={editSyllables} title="Dividir la palabra en sílabas, cada una con su tiempo · S">
+                      Sílabas
+                    </button>
+                  )}
                   <button
                     type="button"
-                    className={`lte-chip lte-backing-toggle ${selection.every(index => isBackingWord(line.words[index])) ? 'active' : ''}`}
+                    className={`lte-backing-toggle ${selection.every(index => isBackingWord(line.words[index])) ? 'active' : ''}`}
                     aria-pressed={selection.every(index => isBackingWord(line.words[index]))}
                     onClick={toggleSelectedBacking}
                     title="Voz de fondo: se muestra debajo de la línea y puede cruzarse con ella · C"
                   >
                     Coro
                   </button>
-                  {selection.length === 1 ? (
-                    <button
-                      type="button"
-                      className={`lte-chip ${isSyllabicWord(word) ? 'active' : ''}`}
-                      onClick={editSyllables}
-                      title="Dividir la palabra en sílabas, cada una con su tiempo · S"
-                    >
-                      Sílabas
-                    </button>
-                  ) : null}
-                  {selection.length === 1 && isSyllabicWord(word) ? (
-                    <button type="button" className="lte-chip" onClick={splitSelectedSyllables} title="Cada sílaba vuelve a ser una palabra suelta">
-                      Separar sílabas
-                    </button>
-                  ) : null}
-                  <button type="button" className="lte-chip" onClick={addWordHere} title="Añadir una palabra en el cursor · A">
-                    <PlusIcon size={13} /> Palabra
-                  </button>
                   <button
                     type="button"
-                    className="lte-chip"
                     onClick={deleteSelected}
                     aria-label={selection.length > 1 ? 'Borrar palabras' : 'Borrar palabra'}
                     title="Borrar · ⌫"
                   >
                     <TrashIcon size={13} />
                   </button>
-                  <button type="button" className="lte-chip" onClick={playSelectedWord}>
-                    <PlayIcon size={13} /> Palabra
-                  </button>
-                  <button type="button" className="lte-chip" onClick={playSelectedLine}>
-                    <PlayIcon size={13} /> Línea
-                  </button>
-                  <div className="lte-line-shift" role="group" aria-label="Mover toda la línea">
-                    <button type="button" onClick={() => shiftSelectedLine(-LINE_SHIFT_MS)} title="Adelantar la línea 0.1 s">−0.1 s</button>
-                    <span>Línea</span>
-                    <button type="button" onClick={() => shiftSelectedLine(LINE_SHIFT_MS)} title="Atrasar la línea 0.1 s">+0.1 s</button>
-                  </div>
                 </div>
               </div>
             ) : null}
@@ -1149,12 +1100,13 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
           <div className="lte-transport-group">
             <button
               type="button"
-              className={`lte-chip ${loopLine ? 'active' : ''}`}
+              className={`lte-icon-button ${loopLine ? 'active' : ''}`}
               aria-pressed={loopLine}
               onClick={() => setLoopLine(loop => !loop)}
-              title="Repetir la línea seleccionada · L"
+              aria-label="Repetir la línea"
+              title="Repetir la línea · L"
             >
-              <RepeatIcon size={13} /> Repetir línea
+              <RepeatIcon size={15} />
             </button>
             <button
               type="button"
@@ -1165,30 +1117,22 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
             >
               <span className="lte-rec-dot" aria-hidden="true" /> Marcar al ritmo
             </button>
-            <button type="button" className="lte-icon-button" onClick={undo} disabled={!canUndo} aria-label="Deshacer" title="Deshacer · ⌘Z">
+            <button type="button" className="lte-icon-button" onClick={undo} disabled={!canUndo} aria-label="Deshacer" title="Deshacer · ⌘Z · rehacer con ⇧⌘Z">
               <UndoIcon size={16} />
-            </button>
-            <button type="button" className="lte-icon-button" onClick={redo} disabled={!canRedo} aria-label="Rehacer" title="Rehacer · ⇧⌘Z">
-              <RedoIcon size={16} />
             </button>
             <button
               type="button"
               className={`lte-icon-button lte-help-button ${showShortcuts ? 'active' : ''}`}
               onClick={() => setShowShortcuts(open => !open)}
-              aria-label="Atajos de teclado"
+              aria-label="Atajos y gestos"
               aria-expanded={showShortcuts}
-              title="Atajos de teclado · ?"
+              title="Atajos y gestos · ?"
             >
               ?
             </button>
           </div>
         </footer>
-        {showShortcuts ? <ShortcutsPanel onClose={() => setShowShortcuts(false)} /> : (
-          <p className="lte-hints">
-            Arrastra para mover · arrastra al otro carril para cambiar de voz · ⇧ o ⌘ clic, o un recuadro, para
-            elegir varias · ⌘C ⌘V copiar y pegar · ⌘Z deshacer · ? todos los atajos
-          </p>
-        )}
+        {showShortcuts ? <ShortcutsPanel onClose={() => setShowShortcuts(false)} /> : null}
       </section>
     </div>
   );
@@ -1254,12 +1198,80 @@ const LineList = memo(function LineList({
           );
         })}
       </ol>
-      <button type="button" className="lte-add-line" onClick={() => onAddAfter(lines.length - 1)}>
-        <PlusIcon size={13} /> Añadir línea al final
-      </button>
     </div>
   );
 });
+
+interface LineMenuItem {
+  label: string;
+  hint?: string;
+  shortcut?: string;
+  danger?: boolean;
+  hidden?: boolean;
+  onSelect: () => void;
+}
+
+/** Everything about the line as a whole, behind one button: none of it is needed often. */
+function LineMenu({
+  open,
+  onOpenChange,
+  disabled,
+  items,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  disabled: boolean;
+  items: LineMenuItem[];
+}) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) onOpenChange(false);
+    };
+    window.addEventListener('pointerdown', close, true);
+    return () => window.removeEventListener('pointerdown', close, true);
+  }, [open, onOpenChange]);
+  const visible = items.filter(item => !item.hidden);
+  return (
+    <div className="lte-line-menu" ref={rootRef}>
+      <button
+        type="button"
+        className={`lte-icon-button ${open ? 'active' : ''}`}
+        onClick={() => onOpenChange(!open)}
+        disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Opciones de la línea"
+        title="Opciones de la línea"
+      >
+        <span className="lte-dots" aria-hidden="true"><i /><i /><i /></span>
+      </button>
+      {open ? (
+        <div className="lte-menu" role="menu">
+          {visible.map(item => (
+            <button
+              key={item.label}
+              type="button"
+              role="menuitem"
+              className={item.danger ? 'danger' : ''}
+              onClick={() => {
+                onOpenChange(false);
+                item.onSelect();
+              }}
+            >
+              <span>
+                {item.label}
+                {item.hint ? <small>{item.hint}</small> : null}
+              </span>
+              {item.shortcut ? <kbd>{item.shortcut}</kbd> : null}
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function LineComposer({
   anchorText,
@@ -1416,9 +1428,6 @@ interface TimelineProps {
   selection: number[];
   /** The syllable picked inside the primary word, if it is a fused word. */
   selectedSyllable: number | null;
-  /** Whether the selection can be fused into one word; shows the button over it. */
-  canFuse: boolean;
-  onFuse: () => void;
   onSelectWord: (word: number, mode: SelectMode, syllable?: number | null) => void;
   onSelectMany: (words: number[], additive: boolean) => void;
   onSeek: (ms: number) => void;
@@ -1426,6 +1435,8 @@ interface TimelineProps {
   onDrag: (kind: DragKind, word: number, deltaMs: number, syllable?: number | null) => void;
   /** `drop` is the voice the words were dropped on, when it differs from theirs. */
   onEndDrag: (drop: boolean | null) => void;
+  /** Moves the whole line, from where it was when the drag began. */
+  onDragLine: (deltaMs: number) => void;
   onRename: (word: number, text: string, syllables: boolean) => void;
   /** Adds a word; returns its index so it opens for typing. */
   onInsert: (timeMs: number, background: boolean) => number | null;
@@ -1458,7 +1469,15 @@ interface DragState {
   fromBacking: boolean;
   /** A plain click inside a multi-selection narrows it on release, not on press. */
   collapseOnClick: boolean;
+  /** ⇧ on the word's body: a drag carries the rest of the line, a click extends the selection. */
+  ripple: boolean;
+  /** The dragged word's edges when the drag began, for snapping. */
+  originStartMs: number;
+  originEndMs: number;
 }
+
+/** How close, on screen, an edge must come to a detected boundary to stick to it. */
+const SNAP_PX = 8;
 
 interface Marquee {
   x0: number;
@@ -1503,8 +1522,6 @@ const Timeline = memo(function Timeline({
   selectedWord,
   selection,
   selectedSyllable,
-  canFuse,
-  onFuse,
   tapWord,
   envelope,
   envelopeState,
@@ -1516,6 +1533,7 @@ const Timeline = memo(function Timeline({
   onBeginDrag,
   onDrag,
   onEndDrag,
+  onDragLine,
   onRename,
   onInsert,
   renameRequest,
@@ -1534,6 +1552,11 @@ const Timeline = memo(function Timeline({
   /** How far the dragged words hang below or above their lane, and where they would land. */
   const [dragLift, setDragLift] = useState<{ group: number[]; dy: number; drop: boolean | null } | null>(null);
   const [marquee, setMarquee] = useState<Marquee | null>(null);
+  /** The boundary the dragged edge is stuck to, drawn as a guide. */
+  const [snapGuide, setSnapGuide] = useState<number | null>(null);
+  /** The words a ⇧ drag is carrying, lit like a selection while it lasts. */
+  const [rippleGroup, setRippleGroup] = useState<number[] | null>(null);
+  const lineDragRef = useRef<{ startX: number; originStartMs: number; moved: boolean } | null>(null);
   const selectedSet = useMemo(() => new Set(selection), [selection]);
 
   const liveWindow = useMemo(() => lineWindow(line), [line]);
@@ -1593,6 +1616,13 @@ const Timeline = memo(function Timeline({
     [envelope, view, trackWidth],
   );
 
+  const marks = useMemo(() => {
+    const boundaries = envelope?.boundaries;
+    if (!boundaries) return null;
+    const inView = (times: Float64Array) => Array.from(times).filter(ms => ms >= view.startMs && ms <= view.endMs);
+    return { onsets: inView(boundaries.onsets), offsets: inView(boundaries.offsets) };
+  }, [envelope, view.startMs, view.endMs]);
+
   const ticks = useMemo(() => {
     const minor = pxPerMs * 100 >= 14 ? 100 : 250;
     const result: Array<{ ms: number; major: boolean }> = [];
@@ -1625,19 +1655,26 @@ const Timeline = memo(function Timeline({
   const handleWordPointerDown = (event: ReactPointerEvent<HTMLDivElement>, wordIndex: number) => {
     if (event.button !== 0 || !interactive || renaming != null) return;
     event.stopPropagation();
-    if (event.shiftKey || event.metaKey || event.ctrlKey) {
+    const target = event.target as HTMLElement;
+    const kind = (target.dataset.handle as DragKind | undefined) ?? 'move';
+    // ⇧ on a body waits to see whether it is a drag (the rest of the line
+    // comes along) or a click (the selection grows to here).
+    const ripple = event.shiftKey && !event.metaKey && !event.ctrlKey && kind === 'move';
+    if ((event.shiftKey && !ripple) || event.metaKey || event.ctrlKey) {
       onSelectWord(wordIndex, event.shiftKey ? 'extend' : 'toggle');
       return;
     }
-    const target = event.target as HTMLElement;
-    const kind = (target.dataset.handle as DragKind | undefined) ?? 'move';
     const syllableElement = target.closest<HTMLElement>('[data-syllable]');
     const inSelection = selectedSet.has(wordIndex) && selection.length > 1;
     // Inside a fused word a syllable is its own block, unless it is being
     // dragged along with other selected words.
-    const syllable = syllableElement && !inSelection ? Number(syllableElement.dataset.syllable) : null;
-    // Edges trim one word; a body drag carries the whole selection with it.
-    const group = kind === 'move' && inSelection ? selection : [wordIndex];
+    const syllable = syllableElement && !inSelection && !ripple ? Number(syllableElement.dataset.syllable) : null;
+    // Edges trim one word; a body drag carries the whole selection with it,
+    // and a ⇧ drag every word sung from this one on.
+    const from = line.words[wordIndex].startMs;
+    const group = ripple
+      ? [...new Set([...(inSelection ? selection : []), ...line.words.flatMap((word, index) => (word.startMs >= from ? [index] : []))])]
+      : kind === 'move' && inSelection ? selection : [wordIndex];
     event.currentTarget.setPointerCapture(event.pointerId);
     dragRef.current = {
       kind,
@@ -1649,9 +1686,12 @@ const Timeline = memo(function Timeline({
       moved: false,
       fromBacking: isBackingWord(line.words[wordIndex]),
       collapseOnClick: inSelection,
+      ripple,
+      originStartMs: line.words[wordIndex].startMs,
+      originEndMs: line.words[wordIndex].endMs,
     };
     setFrozenWindow(view);
-    if (!inSelection) onSelectWord(wordIndex, 'replace', syllable);
+    if (!inSelection && !ripple) onSelectWord(wordIndex, 'replace', syllable);
     onBeginDrag(group);
   };
 
@@ -1661,10 +1701,14 @@ const Timeline = memo(function Timeline({
     const dx = event.clientX - current.startX;
     const dy = event.clientY - current.startY;
     if (!current.moved && Math.abs(dx) < 3 && Math.abs(dy) < 6) return;
+    if (!current.moved && current.ripple) setRippleGroup(current.group);
     current.moved = true;
-    onDrag(current.kind, current.word, dx / pxPerMs, current.syllable);
-    // A syllable stays in its word; only whole words change voice.
-    if (current.kind !== 'move' || current.syllable != null) return;
+    const deltaMs = dx / pxPerMs;
+    const snap = event.altKey || current.syllable != null ? null : snapTarget(current, deltaMs);
+    setSnapGuide(snap);
+    onDrag(current.kind, current.word, snap == null ? deltaMs : snap - (current.kind === 'end' ? current.originEndMs : current.originStartMs), current.syllable);
+    // A syllable stays in its word, and a ripple in its voices; only whole words change voice.
+    if (current.kind !== 'move' || current.syllable != null || current.ripple) return;
     const { y } = trackPoint(event.clientX, event.clientY);
     const overBacking = y >= BACKING_LANE_TOP - 2;
     setDragLift({
@@ -1674,21 +1718,80 @@ const Timeline = memo(function Timeline({
     });
   };
 
+  /**
+   * The boundary a dragged edge sticks to: a start (or a moved word's start)
+   * to a detected onset, an end to where the voice dies away — or, mid-phrase
+   * where legato words touch, to the next onset. Option/Alt drags freely.
+   */
+  const snapTarget = (current: DragState, deltaMs: number): number | null => {
+    const boundaries = envelope?.boundaries;
+    if (!boundaries) return null;
+    const radiusMs = SNAP_PX / pxPerMs;
+    if (current.kind === 'end') {
+      const timeMs = current.originEndMs + deltaMs;
+      return nearestBoundary(boundaries.offsets, timeMs, radiusMs) ?? nearestBoundary(boundaries.onsets, timeMs, radiusMs);
+    }
+    return nearestBoundary(boundaries.onsets, current.originStartMs + deltaMs, radiusMs);
+  };
+
   const handleWordPointerUp = () => {
     const current = dragRef.current;
     if (!current) return;
     dragRef.current = null;
+    setSnapGuide(null);
+    setRippleGroup(null);
     const drop = current.moved ? dragLift?.drop ?? null : null;
     setDragLift(null);
     setFrozenWindow(null);
     onEndDrag(drop);
-    if (!current.moved) {
+    if (current.moved && current.ripple) {
+      onSelectWord(current.word, 'replace');
+    } else if (!current.moved && current.ripple) {
+      onSelectWord(current.word, 'extend');
+    } else if (!current.moved) {
       if (current.collapseOnClick) onSelectWord(current.word, 'replace');
       // A plain click puts the playhead on the word (or syllable), ready for Space.
       const word = line.words[current.word];
       const part = current.syllable != null ? word?.syllables?.[current.syllable] : word;
       if (part && !playing) onSeek(part.startMs);
     }
+  };
+
+  /* The bar over the line's words moves the whole line, its first word sticking to onsets. */
+  const handleLineBarPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || !interactive || !line.words.length) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    lineDragRef.current = {
+      startX: event.clientX,
+      originStartMs: Math.min(...line.words.map(word => word.startMs)),
+      moved: false,
+    };
+    setFrozenWindow(view);
+    onBeginDrag(line.words.map((_, index) => index));
+  };
+
+  const handleLineBarPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const current = lineDragRef.current;
+    if (!current) return;
+    const dx = event.clientX - current.startX;
+    if (!current.moved && Math.abs(dx) < 3) return;
+    current.moved = true;
+    const deltaMs = dx / pxPerMs;
+    const onsets = envelope?.boundaries?.onsets;
+    const snap = event.altKey || !onsets ? null : nearestBoundary(onsets, current.originStartMs + deltaMs, SNAP_PX / pxPerMs);
+    setSnapGuide(snap);
+    onDragLine(snap == null ? deltaMs : snap - current.originStartMs);
+  };
+
+  const handleLineBarPointerUp = () => {
+    const current = lineDragRef.current;
+    if (!current) return;
+    lineDragRef.current = null;
+    setSnapGuide(null);
+    setFrozenWindow(null);
+    onEndDrag(null);
+    if (!current.moved && !playing) onSeek(current.originStartMs);
   };
 
   const handleTrackPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1754,7 +1857,7 @@ const Timeline = memo(function Timeline({
         key={index}
         className={[
           'lte-word',
-          index === selectedWord ? 'selected' : selectedSet.has(index) ? 'in-selection' : '',
+          index === selectedWord ? 'selected' : selectedSet.has(index) || rippleGroup?.includes(index) ? 'in-selection' : '',
           index === tapWord ? 'tap' : '',
           width < 34 ? 'narrow' : '',
           lifted ? 'lifted' : '',
@@ -1846,6 +1949,25 @@ const Timeline = memo(function Timeline({
             ))}
           </div>
 
+          {line.words.length ? (() => {
+            const startMs = Math.min(...line.words.map(word => word.startMs));
+            const endMs = Math.max(...line.words.map(word => word.endMs));
+            const width = Math.max(18, (endMs - startMs) * pxPerMs);
+            return (
+              <div
+                className={`lte-line-bar ${interactive ? '' : 'idle'}`}
+                style={{ left: toX(startMs), width }}
+                title="Arrastra para mover toda la línea · ⌥ sin imán"
+                onPointerDown={handleLineBarPointerDown}
+                onPointerMove={handleLineBarPointerMove}
+                onPointerUp={handleLineBarPointerUp}
+                onPointerCancel={handleLineBarPointerUp}
+              >
+                {width > 120 ? <span>Mover línea</span> : null}
+              </div>
+            );
+          })() : null}
+
           <div
             className={`lte-lane ${dragLift?.drop === false ? 'drop-target' : ''}`}
             onDoubleClick={event => handleLaneDoubleClick(event, false)}
@@ -1853,6 +1975,12 @@ const Timeline = memo(function Timeline({
             <svg className="lte-wave" width={trackWidth} height={64} viewBox={`0 0 ${trackWidth} 64`} preserveAspectRatio="none" aria-hidden="true">
               {wave ? <path d={wave} /> : null}
             </svg>
+            {marks ? (
+              <svg className="lte-marks" width={trackWidth} height={10} aria-hidden="true">
+                {marks.onsets.map(ms => <line key={`on-${ms}`} className="onset" x1={toX(ms)} x2={toX(ms)} y1={2} y2={10} />)}
+                {marks.offsets.map(ms => <path key={`off-${ms}`} className="offset" d={`M${toX(ms) - 4},2 L${toX(ms)},2 L${toX(ms)},10`} />)}
+              </svg>
+            ) : null}
             {line.words.map((word, index) => (isBackingWord(word) ? null : renderWord(word, index)))}
           </div>
 
@@ -1867,25 +1995,6 @@ const Timeline = memo(function Timeline({
             {line.words.map((word, index) => (isBackingWord(word) ? renderWord(word, index) : null))}
           </div>
 
-          {canFuse && !dragLift && !marquee ? (() => {
-            const chosen = selection.map(index => line.words[index]).filter(Boolean);
-            const left = toX(Math.min(...chosen.map(word => word.startMs)));
-            const right = toX(Math.max(...chosen.map(word => word.endMs)));
-            const backing = chosen.every(isBackingWord);
-            return (
-              <button
-                type="button"
-                className={`lte-fuse ${backing ? 'backing' : ''}`}
-                style={{ left: (left + right) / 2 }}
-                onPointerDown={event => event.stopPropagation()}
-                onClick={onFuse}
-                title="Las palabras seleccionadas pasan a ser las sílabas de una sola · J"
-              >
-                Fusionar en palabra
-              </button>
-            );
-          })() : null}
-
           {marquee?.active ? (
             <div
               className="lte-marquee"
@@ -1899,6 +2008,7 @@ const Timeline = memo(function Timeline({
             />
           ) : null}
 
+          {snapGuide != null ? <div className="lte-snap-guide" aria-hidden="true" style={{ left: toX(snapGuide) }} /> : null}
           <div className="lte-playhead" ref={playheadRef} aria-hidden="true" />
         </div>
       </div>
@@ -1989,6 +2099,17 @@ const SHORTCUT_GROUPS: Array<{ title: string; items: Array<[string, string]> }> 
       ['J', 'Fusionar en palabra'],
       ['N', 'Añadir línea'],
       ['⌫', 'Borrar'],
+    ],
+  },
+  {
+    title: 'Con el ratón',
+    items: [
+      ['Arrastrar', 'Mover la palabra o un borde'],
+      ['⇧ arrastrar', 'Mover también el resto de la línea'],
+      ['Barra de arriba', 'Mover toda la línea'],
+      ['⌥ arrastrar', 'Sin imán a inicios y finales de voz'],
+      ['Doble clic', 'Corregir la palabra · en vacío, añadir una'],
+      ['Al otro carril', 'Cambiar entre voz principal y coro'],
     ],
   },
   {

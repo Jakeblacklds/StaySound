@@ -19,24 +19,29 @@ import com.facebook.react.common.assets.ReactFontManager
 internal class TidalStyle(val context: Context) {
     var colors = emptyMap<String, String>()
     fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
-    fun color(key: String, fallback: Int) = runCatching { Color.parseColor(colors[key]) }.getOrDefault(fallback)
-    val background get() = color("background", Color.BLACK)
-    val ink get() = color("text", Color.WHITE)
-    val subtle get() = color("subtle", Color.LTGRAY)
-    val primary get() = color("primary", Color.CYAN)
-    val secondary get() = color("secondary", primary)
-    val surface get() = color("surface", Color.DKGRAY)
-    val variant get() = color("surfaceVariant", surface)
+    fun color(key: String, fallback: Int) = runCatching {
+        val raw = colors[key]
+        if (raw.isNullOrBlank()) fallback else Color.parseColor(raw)
+    }.getOrDefault(fallback)
+    val background get() = color("background", if (expo.modules.playerchrome.staySystemIsDark(context)) Color.BLACK else Color.WHITE)
+    val dark get() = expo.modules.playerchrome.stayIsDark(colors, background)
+    val ink get() = color("text", if (dark) Color.WHITE else Color.rgb(11, 11, 12))
+    val subtle get() = color("subtle", if (dark) Color.LTGRAY else Color.rgb(94, 94, 100))
+    val primary get() = expo.modules.playerchrome.stayReadableAccent(color("primary", if (dark) Color.CYAN else Color.rgb(17, 17, 19)), background, dark)
+    val secondary get() = expo.modules.playerchrome.stayReadableAccent(color("secondary", primary), background, dark)
+    val surface get() = color("surface", if (dark) Color.DKGRAY else Color.WHITE)
+    val variant get() = color("surfaceVariant", if (dark) surface else Color.rgb(242, 242, 243))
     val outline get() = color("outline", subtle)
-    val onPrimary get() = color("onPrimary", Color.BLACK)
-    val dark get() = colors["dark"] != "false"
+    val outlineVariant get() = color("outlineVariant", expo.modules.playerchrome.stayHairline(ink, dark))
+    val onPrimary get() = expo.modules.playerchrome.stayContrastInk(primary)
     val lightweight get() = colors["lightweight"] == "true"
     fun alpha(color: Int, alpha: Int) = ColorUtils.setAlphaComponent(color, alpha)
     fun shape(fill: Int, radius: Int = 16, border: Int? = null) = GradientDrawable().apply {
         setColor(fill); cornerRadius = dp(radius).toFloat()
         if (border != null) setStroke(dp(1).coerceAtLeast(1), border)
     }
-    fun ripple(radius: Int = 16) = RippleDrawable(ColorStateList.valueOf(alpha(primary, 40)), null, shape(Color.WHITE, radius))
+    fun ripple(radius: Int = 16, onDark: Boolean = dark) =
+        expo.modules.playerchrome.stayRipple(primary, dp(radius).toFloat(), onDark)
     fun text(value: String, size: Float, weight: Int = 500, color: Int = ink) = TextView(context).apply {
         text = value; textSize = size; includeFontPadding = false; setTextColor(color)
         typeface = ReactFontManager.getInstance().getTypeface("StaySound", weight, false, context.assets)
@@ -44,17 +49,23 @@ internal class TidalStyle(val context: Context) {
     }
 }
 
-internal class TidalArtwork(private val style: TidalStyle, radius: Int, private val backdrop: Boolean = false) : FrameLayout(style.context) {
+internal class TidalArtwork(private val style: TidalStyle, private val radius: Int, private val backdrop: Boolean = false) : FrameLayout(style.context) {
     private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+    private val placeholder = if (!backdrop) TidalGlyph(style, "album") else null
     private var uri = ""
     init {
         background = style.shape(style.variant, radius); clipToOutline = radius > 0
-        if (!backdrop) addView(TidalGlyph(style, "album"), LayoutParams(style.dp(40), style.dp(40), Gravity.CENTER))
+        placeholder?.let { addView(it, LayoutParams(style.dp(40), style.dp(40), Gravity.CENTER)) }
         addView(image, LayoutParams(-1, -1))
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         if (backdrop && android.os.Build.VERSION.SDK_INT >= 31) image.setRenderEffect(RenderEffect.createBlurEffect(60f, 60f, Shader.TileMode.CLAMP))
     }
+    fun paint() {
+        background = style.shape(style.variant, radius, if (!backdrop && !style.dark && radius > 0) style.outlineVariant else null)
+        placeholder?.ink = style.subtle
+    }
     fun bind(value: String) {
+        paint()
         if (uri == value) return
         uri = value
         if (isAttachedToWindow && width > 0) load()
@@ -91,16 +102,24 @@ internal class TidalDownloadIndicator(private val style: TidalStyle) : FrameLayo
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
     fun bind(status: String, progress: Double) {
-        val nextKey = "$status:${style.primary}:${style.subtle}:${style.onPrimary}"
+        fraction = when (status) { "done" -> 1.0; "error" -> .35; "downloading" -> progress.coerceIn(.08, .94); else -> 0.0 }
+        val filledCenter = status == "done" || fraction >= 0.55
+        val errColor = style.color("error", if (style.dark) 0xFFFFB4AB.toInt() else 0xFFC62828.toInt())
+        val iconColor = when {
+            status == "idle" -> style.subtle
+            filledCenter -> if (status == "error") expo.modules.playerchrome.stayContrastInk(errColor) else style.onPrimary
+            status == "error" -> errColor
+            else -> style.primary
+        }
+        val nextKey = "$status:$filledCenter:${style.primary}:${style.subtle}:${style.onPrimary}:${style.outline}:$errColor"
         if (appearanceKey != nextKey) {
             appearanceKey = nextKey
-            background = style.shape(0x1A7F7F7F, 9, style.alpha(style.outline, 80))
-            fill.setBackgroundColor(if (status == "error") style.color("error", Color.RED) else style.primary)
+            background = style.shape(if (style.dark) 0x1A7F7F7F else style.alpha(style.variant, 255), 9, style.alpha(style.outline, if (style.dark) 80 else 110))
+            fill.setBackgroundColor(if (status == "error") errColor else style.primary)
             fill.visibility = if (status == "idle") GONE else VISIBLE
             mark.removeAllViews()
-            mark.addView(TidalGlyph(style, when (status) { "done" -> "done"; "error" -> "error"; else -> "download" }, if (status == "idle") style.subtle else style.onPrimary), LayoutParams(style.dp(21), style.dp(21), Gravity.CENTER))
+            mark.addView(TidalGlyph(style, when (status) { "done" -> "done"; "error" -> "error"; else -> "download" }, iconColor), LayoutParams(style.dp(21), style.dp(21), Gravity.CENTER))
         }
-        fraction = when (status) { "done" -> 1.0; "error" -> .35; "downloading" -> progress.coerceIn(.08, .94); else -> 0.0 }
         fill.translationY = ((1 - fraction) * height).toFloat()
     }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); fill.translationY = ((1 - fraction) * h).toFloat() }

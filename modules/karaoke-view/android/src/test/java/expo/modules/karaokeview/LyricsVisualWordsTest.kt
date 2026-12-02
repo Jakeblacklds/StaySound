@@ -29,33 +29,25 @@ class LyricsVisualWordsTest {
     }
 
     @Test
-    fun `matches binimum growable heuristic for short latin visual words`() {
+    fun `matches the desktop growable gate for held visual words`() {
         assertTrue(LyricsVisualWords.isGrowableVisualWord("alive", 0, 1800))
         assertTrue(LyricsVisualWords.isGrowableVisualWord("愛", 0, 1800))
         assertFalse(LyricsVisualWords.isGrowableVisualWord("beautiful", 0, 1800))
-        assertFalse(LyricsVisualWords.isGrowableVisualWord("alive", 0, 999))
+        // Five letters need at least 5 * 190 ms.
+        assertFalse(LyricsVisualWords.isGrowableVisualWord("alive", 0, 900))
+        // Two and three letter words only glow on a properly held note.
+        assertFalse(LyricsVisualWords.isGrowableVisualWord("oh", 0, 1200))
+        assertTrue(LyricsVisualWords.isGrowableVisualWord("oh", 0, 1400))
         assertFalse(LyricsVisualWords.isGrowableVisualWord("سلام", 0, 1800))
+        assertFalse(LyricsVisualWords.isGrowableVisualWord("uh-oh", 0, 1800))
     }
 
     @Test
-    fun `pre highlight covers point three seven five em at source velocity`() {
-        // 100px over 1000ms => 0.1px/ms. A 20px font yields a 7.5px lead,
-        // therefore the pre-wipe lasts 75ms and begins at t=925ms.
-        assertEquals(
-            0f,
-            LyricsSweepPhysics.preHighlightProgress(100f, 20f, 0, 1000, 925),
-            0.0001f,
-        )
-        assertEquals(
-            0.5f,
-            LyricsSweepPhysics.preHighlightProgress(100f, 20f, 0, 1000, 962),
-            0.01f,
-        )
-        assertEquals(
-            1f,
-            LyricsSweepPhysics.preHighlightProgress(100f, 20f, 0, 1000, 1000),
-            0.0001f,
-        )
+    fun `gives long and tiny held words a staggered rise instead of a glow`() {
+        assertEquals(WordMotionKind.CHAR_RISE, LyricsWordMotion.classify("beautiful", 1800))
+        assertEquals(WordMotionKind.PLAIN, LyricsWordMotion.classify("beautiful", 600))
+        assertEquals(WordMotionKind.CHAR_DRAG, LyricsWordMotion.classify("oh", 900))
+        assertEquals(WordMotionKind.PLAIN, LyricsWordMotion.classify("oh", 400))
     }
 
     @Test

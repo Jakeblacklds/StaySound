@@ -3,8 +3,10 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { getArtworkThumbUri } from '../services/artworkThumbnails';
 import { extractMetadata, withTimeout } from '../services/fileScanner';
 import { enrichTrackFromUri, organizeIntoAlbums, organizeIntoArtists } from '../services/metadataService';
-import { downloadSoulseekTrack, downloadSoulseekTrackFromMatch, SoulseekTrackMatch } from '../services/soulseekDownloadService';
-import { downloadTidalTrack, isValidAudioFile } from '../services/tidalService';
+import { describeSoulseekMatch, downloadSoulseekTrack, downloadSoulseekTrackFromMatch, SoulseekCompressedFallbackError, SoulseekStage, SoulseekTrackMatch } from '../services/soulseekDownloadService';
+import { describeSoulseekStage, SOULSEEK_STEPS, soulseekDoneText } from '../services/soulseekStageText';
+import { downloadTidalTrack, downloadYouTubeTrack, isValidAudioFile, YouTubeNotFoundError } from '../services/tidalService';
+import { isYouTubeFallbackAvailable } from '../services/youtube/youtubeAudioService';
 import { useLibraryStore, useSettingsStore } from '../stores';
 import { DownloadState, TidalTrack, Track } from '../types/audio';
 
@@ -15,6 +17,12 @@ const createIdleState = (): DownloadState => ({
 });
 
 const SOULSEEK_FLOW_LOG = '[SoulseekFlow]';
+
+function isCancellation(error: unknown, signal?: AbortSignal): boolean {
+    if (signal?.aborted) return true;
+    const message = error instanceof Error ? error.message : '';
+    return message.toLowerCase().includes('cancel');
+}
 const CANONICAL_ARTWORK_DIR = `${FileSystem.documentDirectory ?? ''}StaySound/Artwork/`;
 
 async function persistCanonicalArtwork(track: Track): Promise<Track> {
@@ -68,6 +76,26 @@ export function useTidalDownload(
             return next;
         });
     }, []);
+
+    // Soulseek steps → { step, stageText } on the download state. Byte updates are throttled
+    // to whole percents so the bridge isn't flooded while a file streams in.
+    const language = useSettingsStore(s => s.language);
+    const stageReporter = useCallback((tidalId: number) => {
+        let format: string | undefined;
+        let lastText = '';
+        return {
+            onStage: (stage: SoulseekStage | { stage: 'tagging' }) => {
+                if (stage.stage === 'choosing') format = stage.format;
+                const { step, text } = describeSoulseekStage(stage, language);
+                if (text === lastText) return;
+                lastText = text;
+                updateDownload(tidalId, { status: 'downloading', step, stageText: text });
+            },
+            done: () => updateDownload(tidalId, {
+                status: 'done', progress: 1, error: undefined, step: SOULSEEK_STEPS, stageText: soulseekDoneText(format, language),
+            }),
+        };
+    }, [language, updateDownload]);
 
     const isDownloaded = useCallback((tidalId: number): boolean => {
         const existing = tracks.get(`tidal_${tidalId}`);
@@ -125,6 +153,109 @@ export function useTidalDownload(
         }
     }, []);
 
+    const youTubeAvailable = useMemo(() => isYouTubeFallbackAvailable(), []);
+
+    /** YouTube Music copy: the direct source for LOW downloads and the last resort otherwise. */
+    const runYouTubeDownload = useCallback(async (tidalTrack: TidalTrack, signal: AbortSignal) => {
+        const es = language === 'es';
+        updateDownload(tidalTrack.id, {
+            status: 'downloading', progress: 0.01, error: undefined, step: 1,
+            stageText: es ? 'Buscándola en YouTube Music…' : 'Looking on YouTube Music…',
+        });
+        const downloadedTrack = await downloadYouTubeTrack(tidalTrack, tidalDownloadQuality, {
+            signal,
+            onProgress: progress => {
+                const pct = Math.min(99, Math.round(progress * 100));
+                updateDownload(tidalTrack.id, {
+                    status: 'downloading', progress, error: undefined, step: 4,
+                    stageText: `${es ? 'Bajando de YouTube' : 'Downloading from YouTube'} · ${pct} %`,
+                });
+            },
+        });
+        persistDownloadedTrack(downloadedTrack);
+        updateDownload(tidalTrack.id, {
+            status: 'done', progress: 1, error: undefined, step: SOULSEEK_STEPS,
+            stageText: soulseekDoneText(downloadedTrack.codec, language),
+        });
+    }, [language, persistDownloadedTrack, tidalDownloadQuality, updateDownload]);
+
+    /** For the catalog download button: YouTube with its own cancel handle. */
+    const attemptYouTube = useCallback(async (tidalTrack: TidalTrack): Promise<'done' | 'cancelled' | 'missed'> => {
+        if (!youTubeAvailable) return 'missed';
+        const controller = new AbortController();
+        activeSoulseekTasksRef.current.set(tidalTrack.id, controller);
+        try {
+            await runYouTubeDownload(tidalTrack, controller.signal);
+            return 'done';
+        } catch (error) {
+            if (isCancellation(error, controller.signal)) return 'cancelled';
+            console.warn(`${SOULSEEK_FLOW_LOG} YouTube download missed`, { id: tidalTrack.id, error });
+            return 'missed';
+        } finally {
+            activeSoulseekTasksRef.current.delete(tidalTrack.id);
+        }
+    }, [runYouTubeDownload, youTubeAvailable]);
+
+    /** Soulseek had nothing: the catalog mirrors, then YouTube Music. */
+    const downloadAfterSoulseekMiss = useCallback(async (
+        tidalTrack: TidalTrack,
+        signal: AbortSignal,
+        soulseekError: unknown,
+        options: { skipYouTube: boolean },
+    ) => {
+        const es = language === 'es';
+        const cancelCatalogTask = () => {
+            void activeTasksRef.current.get(tidalTrack.id)?.cancelAsync().catch(() => {});
+        };
+        signal.addEventListener('abort', cancelCatalogTask);
+        updateDownload(tidalTrack.id, {
+            status: 'downloading', progress: 0.01, error: undefined, step: 1,
+            stageText: es ? 'No apareció en Soulseek · probando el catálogo…' : 'Not on Soulseek · trying the catalog…',
+        });
+        try {
+            const catalogTrack = await downloadTidalTrack(tidalTrack, tidalDownloadQuality, {
+                onProgress: progress => updateDownload(tidalTrack.id, { status: 'downloading', progress, error: undefined }),
+                onTask: task => {
+                    if (!task) {
+                        activeTasksRef.current.delete(tidalTrack.id);
+                        return;
+                    }
+                    activeTasksRef.current.set(tidalTrack.id, task);
+                    if (signal.aborted) cancelCatalogTask();
+                },
+                qobuzFallback: true,
+            });
+            persistDownloadedTrack(catalogTrack);
+            updateDownload(tidalTrack.id, {
+                status: 'done', progress: 1, error: undefined, step: SOULSEEK_STEPS,
+                stageText: soulseekDoneText(catalogTrack.format, language),
+            });
+            return;
+        } catch (catalogError) {
+            if (isCancellation(catalogError, signal)) throw catalogError;
+            console.warn(`${SOULSEEK_FLOW_LOG} catalog fallback missed`, { id: tidalTrack.id, catalogError });
+        } finally {
+            signal.removeEventListener('abort', cancelCatalogTask);
+            activeTasksRef.current.delete(tidalTrack.id);
+        }
+
+        if (!options.skipYouTube && youTubeAvailable) {
+            try {
+                await runYouTubeDownload(tidalTrack, signal);
+                return;
+            } catch (youTubeError) {
+                if (isCancellation(youTubeError, signal)) throw youTubeError;
+                if (youTubeError instanceof YouTubeNotFoundError) {
+                    throw new Error(es
+                        ? 'No la encontramos en Soulseek, en el catálogo ni en YouTube Music.'
+                        : 'Not found on Soulseek, the catalog or YouTube Music.');
+                }
+                console.warn(`${SOULSEEK_FLOW_LOG} YouTube fallback failed`, { id: tidalTrack.id, youTubeError });
+            }
+        }
+        throw soulseekError;
+    }, [language, persistDownloadedTrack, runYouTubeDownload, tidalDownloadQuality, updateDownload, youTubeAvailable]);
+
     const download = useCallback(async (
         tidalTrack: TidalTrack,
         force = false,
@@ -142,6 +273,18 @@ export function useTidalDownload(
         }
 
         updateDownload(tidalTrack.id, { status: 'downloading', progress: 0, error: undefined });
+
+        const lowQuality = tidalDownloadQuality === 'LOW';
+        if (lowQuality) {
+            const outcome = await attemptYouTube(tidalTrack);
+            if (outcome === 'done') return;
+            if (outcome === 'cancelled') {
+                updateDownload(tidalTrack.id, { status: 'idle', progress: 0, error: undefined, stageText: undefined });
+                if (options.throwOnError) throw new Error('Descarga cancelada');
+                return;
+            }
+            updateDownload(tidalTrack.id, { status: 'downloading', progress: 0, error: undefined, stageText: undefined });
+        }
 
         try {
             const downloadedTrack = await downloadTidalTrack(tidalTrack, tidalDownloadQuality, {
@@ -169,11 +312,23 @@ export function useTidalDownload(
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Download failed';
             const cancelled = message.toLowerCase().includes('cancel');
+            activeTasksRef.current.delete(tidalTrack.id);
+
+            if (!cancelled && !lowQuality) {
+                const outcome = await attemptYouTube(tidalTrack);
+                if (outcome === 'done') return;
+                if (outcome === 'cancelled') {
+                    updateDownload(tidalTrack.id, { status: 'idle', progress: 0, error: undefined, stageText: undefined });
+                    if (options.throwOnError) throw new Error('Descarga cancelada');
+                    return;
+                }
+            }
 
             updateDownload(tidalTrack.id, {
                 status: cancelled ? 'idle' : 'error',
                 progress: 0,
                 error: cancelled ? undefined : message,
+                stageText: undefined,
             });
             if (options.throwOnError) {
                 throw error;
@@ -181,7 +336,7 @@ export function useTidalDownload(
         } finally {
             activeTasksRef.current.delete(tidalTrack.id);
         }
-    }, [persistDownloadedTrack, tracks, tidalDownloadQuality, updateDownload]);
+    }, [attemptYouTube, persistDownloadedTrack, tracks, tidalDownloadQuality, updateDownload]);
 
     const downloadFromSoulseek = useCallback(async (
         tidalTrack: TidalTrack,
@@ -213,24 +368,50 @@ export function useTidalDownload(
 
         const controller = new AbortController();
         activeSoulseekTasksRef.current.set(tidalTrack.id, controller);
-        updateDownload(tidalTrack.id, { status: 'downloading', progress: 0.01, error: undefined });
+        updateDownload(tidalTrack.id, { status: 'downloading', progress: 0.01, error: undefined, step: 1, stageText: undefined });
+        const report = stageReporter(tidalTrack.id);
 
         try {
-            const downloadedTrack = await downloadSoulseekTrack(tidalTrack, tidalDownloadQuality, {
-                allowCompressedFallback: options.allowCompressedFallback,
-                signal: controller.signal,
-                onProgress: progress => {
-                    updateDownload(tidalTrack.id, {
-                        status: 'downloading',
-                        progress,
-                        error: undefined,
-                    });
-                },
-            });
+            const lowQuality = tidalDownloadQuality === 'LOW' && youTubeAvailable;
+            if (lowQuality) {
+                try {
+                    await runYouTubeDownload(tidalTrack, controller.signal);
+                    return;
+                } catch (youTubeError) {
+                    if (isCancellation(youTubeError, controller.signal)) throw youTubeError;
+                    console.log(`${SOULSEEK_FLOW_LOG} LOW via YouTube missed, trying Soulseek`, { id: tidalTrack.id });
+                    updateDownload(tidalTrack.id, { status: 'downloading', progress: 0.01, error: undefined, step: 1, stageText: undefined });
+                }
+            }
 
+            let downloadedTrack: Track;
+            try {
+                downloadedTrack = await downloadSoulseekTrack(tidalTrack, tidalDownloadQuality, {
+                    allowCompressedFallback: options.allowCompressedFallback,
+                    signal: controller.signal,
+                    onStage: report.onStage,
+                    onProgress: progress => {
+                        updateDownload(tidalTrack.id, {
+                            status: 'downloading',
+                            progress,
+                            error: undefined,
+                        });
+                    },
+                });
+            } catch (soulseekError) {
+                // A cancel stays a cancel; "only MP3 on Soulseek" is the user's call and beats YouTube.
+                if (isCancellation(soulseekError, controller.signal) || soulseekError instanceof SoulseekCompressedFallbackError) {
+                    throw soulseekError;
+                }
+                console.log(`${SOULSEEK_FLOW_LOG} Soulseek missed, trying catalog then YouTube`, { id: tidalTrack.id });
+                await downloadAfterSoulseekMiss(tidalTrack, controller.signal, soulseekError, { skipYouTube: lowQuality });
+                return;
+            }
+
+            report.onStage({ stage: 'tagging' });
             const enrichedTrack = await enrichSoulseekDownloadedTrack(downloadedTrack);
             persistDownloadedTrack(enrichedTrack);
-            updateDownload(tidalTrack.id, { status: 'done', progress: 1, error: undefined });
+            report.done();
             console.log(`${SOULSEEK_FLOW_LOG} hook downloadFromSoulseek done`, {
                 id: tidalTrack.id,
                 uri: enrichedTrack.uri,
@@ -253,7 +434,7 @@ export function useTidalDownload(
         } finally {
             activeSoulseekTasksRef.current.delete(tidalTrack.id);
         }
-    }, [enrichSoulseekDownloadedTrack, persistDownloadedTrack, tracks, tidalDownloadQuality, updateDownload]);
+    }, [downloadAfterSoulseekMiss, enrichSoulseekDownloadedTrack, persistDownloadedTrack, runYouTubeDownload, stageReporter, tracks, tidalDownloadQuality, updateDownload, youTubeAvailable]);
 
     const downloadFromSoulseekMatch = useCallback(async (
         tidalTrack: TidalTrack,
@@ -272,12 +453,15 @@ export function useTidalDownload(
 
         const controller = new AbortController();
         activeSoulseekTasksRef.current.set(tidalTrack.id, controller);
-        updateDownload(tidalTrack.id, { status: 'downloading', progress: 0.01, error: undefined });
+        updateDownload(tidalTrack.id, { status: 'downloading', progress: 0.01, error: undefined, step: 2, stageText: undefined });
+        const report = stageReporter(tidalTrack.id);
+        report.onStage({ stage: 'choosing', sources: 1, format: describeSoulseekMatch(match) });
 
         try {
             const downloadedTrack = await downloadSoulseekTrackFromMatch(tidalTrack, tidalDownloadQuality, match, {
                 allowCompressedFallback: options.allowCompressedFallback,
                 signal: controller.signal,
+                onStage: report.onStage,
                 onProgress: progress => {
                     updateDownload(tidalTrack.id, {
                         status: 'downloading',
@@ -287,9 +471,10 @@ export function useTidalDownload(
                 },
             });
 
+            report.onStage({ stage: 'tagging' });
             const enrichedTrack = await enrichSoulseekDownloadedTrack(downloadedTrack);
             persistDownloadedTrack(enrichedTrack);
-            updateDownload(tidalTrack.id, { status: 'done', progress: 1, error: undefined });
+            report.done();
         } catch (error) {
             const message = error instanceof Error ? error.message : 'Download failed';
             const cancelled = message.toLowerCase().includes('cancel');
@@ -303,7 +488,7 @@ export function useTidalDownload(
         } finally {
             activeSoulseekTasksRef.current.delete(tidalTrack.id);
         }
-    }, [enrichSoulseekDownloadedTrack, persistDownloadedTrack, tracks, tidalDownloadQuality, updateDownload]);
+    }, [enrichSoulseekDownloadedTrack, persistDownloadedTrack, stageReporter, tracks, tidalDownloadQuality, updateDownload]);
 
     const cancelDownload = useCallback(async (tidalId: number) => {
         const soulseekTask = activeSoulseekTasksRef.current.get(tidalId);

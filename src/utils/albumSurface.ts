@@ -11,7 +11,7 @@
  * player already deepened) is a no-op instead of a slow fade to black.
  */
 import type { AlbumColors } from '../services/colorExtractor';
-import { pickReadableColor } from './colorContrast';
+import { ensureColorContrast, pickReadableColor } from './colorContrast';
 
 export type DeepenOptions = {
     /** Upper bound for HSL saturation — keeps the hue, drops the neon. */
@@ -107,13 +107,35 @@ export function deepenAlbumBackground(hex: string, options?: DeepenOptions): str
  */
 export function deepenAlbumPalette(colors: AlbumColors, options?: DeepenOptions): AlbumColors {
     const background = deepenAlbumBackground(colors.background, options);
-    if (background === colors.background && colors.isDark) return colors;
+    const onSurface = pickReadableColor(background, ['#FFFFFF', colors.onSurface, '#0B0D12']);
+    const primary = ensureColorContrast(colors.primary, background, {
+        minRatio: 4.5,
+        targetColor: '#FFFFFF',
+        fallbackColor: '#E8EEF9',
+    });
+    const accent = ensureColorContrast(colors.accent || primary, background, {
+        minRatio: 4.5,
+        targetColor: '#FFFFFF',
+        fallbackColor: primary,
+    });
+    const onPrimary = pickReadableColor(primary, ['#0B0D12', '#FFFFFF', colors.onPrimary]);
 
-    const onSurface = pickReadableColor(background, [colors.onSurface, '#FFFFFF', '#0B0D12']);
+    if (
+        background === colors.background &&
+        colors.isDark &&
+        primary === colors.primary &&
+        accent === colors.accent &&
+        onSurface === colors.onSurface
+    ) {
+        return colors;
+    }
 
     return {
         ...colors,
         background,
+        primary,
+        accent,
+        onPrimary,
         text: onSurface,
         onSurface,
         isDark: true,

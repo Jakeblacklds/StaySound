@@ -1,4 +1,5 @@
 import { useLibraryStore } from '../stores/libraryStore';
+import { cloudTrackFromTidal } from './remotePlaybackService';
 import { OnboardingTasteArtist, useOnboardingStore } from '../stores/onboardingStore';
 import { Playlist, TidalTrack, Track } from '../types/audio';
 import { getTidalArtistDetail } from './tidalService';
@@ -55,29 +56,6 @@ async function mapWithConcurrency<T, R>(
 
     await Promise.all(runners);
     return results;
-}
-
-function toCloudTidalTrack(track: TidalTrack): Track {
-    return {
-        id: `tidal_${track.id}`,
-        uri: `cloud://tidal/${track.id}`,
-        title: track.title,
-        artist: track.artist,
-        album: track.album,
-        duration: track.durationMs,
-        artwork: track.artworkUrl,
-        trackNumber: track.trackNumber,
-        year: track.year,
-        quality: track.quality,
-        sampleRate: track.sampleRate,
-        bitDepth: track.bitDepth,
-        codec: track.codec,
-        source: 'tidal',
-        tidalId: track.id,
-        tidalAlbumId: track.albumId,
-        dateAdded: Date.now(),
-        cloudOnly: true,
-    };
 }
 
 function interleaveTracksByArtist(tracksByArtist: Map<number, TidalTrack[]>): TidalTrack[] {
@@ -189,7 +167,7 @@ export async function buildOnboardingMirrorPlaylist(
     const playlistTrackIds: string[] = [];
 
     finalTracks.forEach(track => {
-        const cloudTrack = toCloudTidalTrack(track);
+        const cloudTrack = cloudTrackFromTidal(track);
         cloudTracks.set(cloudTrack.id, cloudTrack);
         playlistTrackIds.push(cloudTrack.id);
     });

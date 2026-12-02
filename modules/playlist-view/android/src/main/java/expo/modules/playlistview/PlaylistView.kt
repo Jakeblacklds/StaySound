@@ -57,14 +57,19 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
     private var selection = Selection("list")
     private var labels = emptyMap<String, String>()
     private var playback = JSONObject()
-    private var downloads = JSONObject()
+    private var transfers = Transfers()
+    private var discover = Discover()
+    private var sheet: AddSongsSheet? = null
+    // Songs that joined while the sheet covered the list; they make their entrance when it closes.
+    private val arrivals = LinkedHashSet<String>()
+    private var members: Set<String>? = null
+    private var entranceUntil = 0L
     private var topInset = 0
     private var bottomInset = style.dp(120)
     private var scrollState: Parcelable? = null
     private var dialog: AlertDialog? = null
     private var editor: Editor? = null
     private var creator: Creator? = null
-    private var addOpen = false
     private var query = ""
     private val frame = FrameLayout(ui)
     private val backdrop = PlaylistArtwork(style, 0, true)
@@ -74,6 +79,11 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
     private val body = FrameLayout(ui)
     private val list = RecyclerView(ui)
     private val rows = Rows()
+    // Unfolded: a playlist's cover, copy and actions stay in a left pane while its songs scroll beside them.
+    private val pane = ScrollView(ui).apply { isVerticalScrollBarEnabled = false; clipToPadding = false; visibility = GONE }
+    private val paneHero by lazy { Hero(stacked = true).also { pane.addView(it, FrameLayout.LayoutParams(-1, -2)) } }
+    private var wide = false
+    private var paneWidth = 0
     private val refresh = Runnable { project() }
 
     init {
@@ -83,7 +93,7 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         frame.addView(wash, FrameLayout.LayoutParams(-1, -1))
         root.addView(toolbar, LinearLayout.LayoutParams(-1, -2))
         root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f))
-        body.addView(list, FrameLayout.LayoutParams(-1, -1))
+        body.addView(list, FrameLayout.LayoutParams(-1, -1)); body.addView(pane, FrameLayout.LayoutParams(0, -1))
         frame.addView(root, FrameLayout.LayoutParams(-1, -1))
         addView(frame, LayoutParams(-1, -1))
         applyInsets(); paint()
@@ -92,19 +102,34 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
     fun setSelection(value: String) {
         val next = runCatching { Selection.parse(value) }.getOrDefault(Selection("list"))
         if (selection == next) return
-        dialog?.dismiss(); editor = null; dialog = null
-        selection = next; addOpen = false; query = ""; scrollState = null; creator = null
-        body.removeAllViews(); body.addView(list, FrameLayout.LayoutParams(-1, -1))
+        dialog?.dismiss(); editor = null; dialog = null; closeSheet()
+        selection = next; query = ""; scrollState = null; creator = null; members = null; arrivals.clear()
+        body.removeAllViews(); body.addView(list, FrameLayout.LayoutParams(-1, -1)); body.addView(pane, FrameLayout.LayoutParams(0, -1))
         rows.submitList(emptyList()); list.scrollToPosition(0); paint(); schedule()
     }
     // paint() rebuilds the toolbar, so the palette eases at ~20 fps rather than every frame.
     private val appearance = expo.modules.playerchrome.AppearanceTween(this, frameMs = 48) { value ->
-        if (style.colors != value) { style.colors = value; paint(); rows.notifyItemRangeChanged(0, rows.itemCount); creator?.paint() }
+        if (style.colors != value) {
+            style.colors = value; paint(); rows.notifyItemRangeChanged(0, rows.itemCount); creator?.paint()
+            if (wide && pane.visibility == VISIBLE) catalog.find(selection.id)?.let(paneHero::bind)
+            sheet?.let { it.paint(); it.panel.paint() }
+        }
     }
     fun setAppearance(value: Map<String, String>) = appearance.set(value)
     fun setLabels(value: Map<String, String>) { labels = value; paint(); rebuild() }
     fun setPlayback(value: String) { playback = runCatching { JSONObject(value) }.getOrDefault(JSONObject()); refreshVisibleTracks() }
-    fun setDownloads(value: String) { downloads = runCatching { JSONObject(value) }.getOrDefault(JSONObject()); refreshVisibleTracks() }
+    fun setDownloads(value: String) {
+        val next = Transfers(value)
+        val changed = (transfers.items.keys + next.items.keys).filterTo(HashSet()) { transfers[it] != next[it] }
+        val batchChanged = transfers.batch != next.batch
+        transfers = next
+        if (changed.isNotEmpty()) rows.currentList.forEachIndexed { i, item -> if (item.entry?.memberId in changed) rows.notifyItemChanged(i, STATE) }
+        if (batchChanged || changed.isNotEmpty()) refreshHero()
+    }
+    fun setDiscover(value: String) {
+        discover = runCatching { Discover.parse(value) }.getOrDefault(Discover())
+        sheet?.panel?.setDiscover(discover)
+    }
     fun setTopInset(value: Double) { topInset = style.dp(value.toInt()); applyInsets() }
     fun setBottomInset(value: Double) { bottomInset = style.dp(value.toInt()); applyInsets() }
     fun setResponse(value: String) {
@@ -115,17 +140,73 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         }
         response.optString("message").takeIf { it.isNotBlank() && isAttachedToWindow }?.let { message ->
             Snackbar.make(frame, message, Snackbar.LENGTH_LONG).apply {
+                setBackgroundTint(style.ink)
+                setTextColor(style.background)
                 (view.layoutParams as? FrameLayout.LayoutParams)?.let { it.bottomMargin = bottomInset; view.layoutParams = it }
             }.show()
         }
     }
     private fun refreshVisibleTracks() {
-        rows.currentList.forEachIndexed { i, item -> if (item.entry != null) rows.notifyItemChanged(i) }
-        for (i in 0 until list.childCount) (list.getChildAt(i) as? Hero)?.refreshLibrary()
+        rows.currentList.forEachIndexed { i, item -> if (item.entry != null) rows.notifyItemChanged(i, STATE) }
+    }
+    private fun refreshHero() {
+        for (i in 0 until list.childCount) (list.getChildAt(i) as? Hero)?.refresh()
+        if (pane.visibility == VISIBLE) paneHero.refresh()
+    }
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        val widthDp = w / resources.displayMetrics.density
+        val next = widthDp >= 600f
+        val nextPane = if (next) (widthDp * .4f).coerceIn(300f, 420f).toInt() else 0
+        if (next == wide && nextPane == paneWidth) return
+        wide = next; paneWidth = nextPane
+        post { if (selection.screen != "create") rebuild() }
+    }
+    /** Your playlists sit two to a row when unfolded; the featured mix keeps the full width. */
+    private fun layoutFor(screen: String): RecyclerView.LayoutManager =
+        if (wide && screen == "list") androidx.recyclerview.widget.GridLayoutManager(ui, 2).apply {
+            spanSizeLookup = object : androidx.recyclerview.widget.GridLayoutManager.SpanSizeLookup() {
+                override fun getSpanSize(position: Int) = if (rows.currentList.getOrNull(position)?.kind == "playlist") 1 else 2
+            }
+        } else LinearLayoutManager(ui)
+    private fun bindPane(p: LocalPlaylist?) {
+        val shown = wide && selection.screen == "detail" && p != null
+        pane.visibility = if (shown) VISIBLE else GONE
+        (pane.layoutParams as? FrameLayout.LayoutParams)?.width = style.dp(paneWidth)
+        (list.layoutParams as? FrameLayout.LayoutParams)?.leftMargin = if (shown) style.dp(paneWidth) else 0
+        pane.requestLayout(); list.requestLayout()
+        if (shown) paneHero.bind(p!!)
+    }
+    private fun motion() = Motion.enabled() && !style.lightweight
+    private fun openSheet() {
+        val p = catalog.find(selection.id)?.takeUnless { it.readonly } ?: return
+        if (sheet != null) return
+        dialog?.dismiss()
+        val panel = AddSongsPanel(style, p.id, { catalog }, { action, id, name, requestId ->
+            emit(action, id = id, name = name, requestId = requestId)
+        }) { sheet?.dismiss() }
+        sheet = AddSongsSheet(expo.modules.playerchrome.stayThemeContext(context, style.dark), style, panel).apply {
+            setOnDismissListener { if (sheet === this) { sheet = null; revealArrivals() } }
+            show()
+        }
+        panel.refresh(); panel.setDiscover(discover)
+        emit("discover")
+    }
+    private fun closeSheet() { sheet?.let { sheet = null; it.setOnDismissListener(null); it.dismiss() } }
+    /** Back on the playlist: bring the first new song into view and let each one arrive. */
+    private fun revealArrivals() {
+        if (arrivals.isEmpty()) return
+        val first = rows.currentList.indexOfFirst { it.entry?.memberId in arrivals }
+        if (first < 0) { arrivals.clear(); return }
+        (list.layoutManager as LinearLayoutManager).let { manager ->
+            if (first > manager.findLastCompletelyVisibleItemPosition()) list.smoothScrollToPosition(first)
+        }
+        rows.currentList.forEachIndexed { i, item -> if (item.entry?.memberId in arrivals) rows.notifyItemChanged(i) }
     }
     private fun applyInsets() {
         root.setPadding(0, topInset.coerceAtLeast(0), 0, 0)
         list.setPadding(0, 0, 0, bottomInset.coerceAtLeast(0))
+        pane.setPadding(0, 0, 0, bottomInset.coerceAtLeast(0))
         creator?.setPadding(style.dp(16), 0, style.dp(16), bottomInset.coerceAtLeast(0))
     }
     private fun paint() {
@@ -134,7 +215,7 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         backdrop.visibility = if (selection.screen == "detail" && !style.lightweight) VISIBLE else GONE
         backdrop.bind(p?.artwork.orEmpty())
         wash.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(
-            style.alpha(style.background, 210), style.alpha(style.background, 245), style.background))
+            style.alpha(style.background, if (style.dark) 210 else 232), style.alpha(style.background, 245), style.background))
         toolbar.removeAllViews(); toolbar.setPadding(style.dp(16), style.dp(8), style.dp(16), style.dp(6))
         if (selection.screen == "list") {
             toolbar.addView(style.text(labels["title"] ?: "Playlists", 30f, 900), LinearLayout.LayoutParams(0, -2, 1f))
@@ -151,8 +232,15 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
                 if (!isAttachedToWindow || revision != generation) return@post
                 result.onSuccess {
                     catalog = it
-                    if (selection.screen == "detail" && catalog.find(selection.id)?.readonly != false) dialog?.dismiss()
-                    rebuild(); paint()
+                    if (selection.screen == "detail" && catalog.find(selection.id)?.readonly != false) { dialog?.dismiss(); closeSheet() }
+                    if (selection.screen == "detail") {
+                        val now = catalog.find(selection.id)?.entries?.mapTo(HashSet()) { entry -> entry.memberId }.orEmpty()
+                        val before = members
+                        if (before == null) entranceUntil = android.os.SystemClock.uptimeMillis() + 650L
+                        else { arrivals.addAll(now - before); arrivals.retainAll(now) }
+                        members = now
+                    } else if (rows.itemCount == 0) entranceUntil = android.os.SystemClock.uptimeMillis() + 650L
+                    rebuild(); paint(); sheet?.panel?.refresh()
                 }.onFailure { rows.submitList(listOf(Item("error"))) }
             }
         }
@@ -161,7 +249,7 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
     override fun onDetachedFromWindow() {
         scrollState = list.layoutManager?.onSaveInstanceState(); generation++
         main.removeCallbacksAndMessages(null); work?.cancel(true); worker?.shutdownNow(); worker = null
-        dialog?.dismiss(); dialog = null; editor = null
+        dialog?.dismiss(); dialog = null; editor = null; closeSheet()
         super.onDetachedFromWindow()
     }
     private fun emit(action: String, id: String = "", memberId: String = "", targetId: String = "", name: String = "",
@@ -180,8 +268,10 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
     private fun icon(kind: String, label: String, fill: Boolean = false, click: () -> Unit): FrameLayout = FrameLayout(ui).apply {
         layoutParams = LinearLayout.LayoutParams(style.dp(if (fill) 72 else 48), style.dp(if (fill) 72 else 48))
         addView(PlaylistGlyph(style, kind, if (fill) style.onPrimary else style.primary), FrameLayout.LayoutParams(style.dp(if (fill) 30 else 24), style.dp(if (fill) 30 else 24), Gravity.CENTER))
-        background = style.shape(if (fill) style.primary else style.alpha(style.surface, 220), if (fill) 36 else 24)
-        foreground = style.ripple(36); contentDescription = label; isClickable = true; isFocusable = true
+        background = if (fill) style.shape(style.primary, 36)
+            else if (style.dark) style.shape(style.alpha(style.surface, 220), 24)
+            else style.shape(style.variant, 24, style.outlineVariant)
+        foreground = style.ripple(36, onDark = if (fill) !style.dark else style.dark); contentDescription = label; isClickable = true; isFocusable = true
         setOnClickListener { click() }
         accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
@@ -189,10 +279,16 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
             }
         }
     }
-    private fun field(hint: String, value: String = "", multiline: Boolean = false): Pair<TextInputLayout, TextInputEditText> {
-        val shell = TextInputLayout(ui).apply {
+    private fun field(hint: String, value: String = "", multiline: Boolean = false, ctx: Context = expo.modules.playerchrome.stayThemeContext(context, style.dark)): Pair<TextInputLayout, TextInputEditText> {
+        val strokes = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+            intArrayOf(style.primary, style.outline),
+        )
+        val shell = TextInputLayout(ctx).apply {
             this.hint = hint; boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
-            boxStrokeColor = style.primary; defaultHintTextColor = ColorStateList.valueOf(style.subtle)
+            setBoxStrokeColorStateList(strokes)
+            defaultHintTextColor = ColorStateList.valueOf(style.subtle)
+            hintTextColor = ColorStateList.valueOf(style.primary)
             setBoxCornerRadii(style.dp(14).toFloat(), style.dp(14).toFloat(), style.dp(14).toFloat(), style.dp(14).toFloat())
         }
         val input = TextInputEditText(shell.context).apply {
@@ -222,18 +318,21 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
             } else {
                 val p = catalog.find(selection.id)
                 if (p == null) add(Item("notFound")) else {
-                    add(Item("hero", p.id, playlist = p))
+                    if (!wide) add(Item("hero", p.id, playlist = p))
                     if (p.entries.isEmpty()) add(Item("emptyTracks"))
                     p.entries.forEachIndexed { index, e -> add(Item("track", e.memberId, entry = e, index = index)) }
                 }
             }
         }
+        val wanted = if (wide && selection.screen == "list") 2 else 1
+        if (((list.layoutManager as? androidx.recyclerview.widget.GridLayoutManager)?.spanCount ?: 1) != wanted) list.layoutManager = layoutFor(selection.screen)
+        bindPane(if (selection.screen == "detail") catalog.find(selection.id) else null)
         rows.submitList(content) {
             scrollState?.let { list.layoutManager?.onRestoreInstanceState(it); scrollState = null }
-            // Library metadata can change without changing the current playlist (e.g. a download).
-            for (i in 0 until list.childCount) (list.getChildAt(i) as? Hero)?.refreshLibrary()
+            refreshHero()
         }
     }
+    private companion object { const val STATE = "state" }
     private data class Item(val kind: String, val id: String = "", val playlist: LocalPlaylist? = null, val entry: Entry? = null, val index: Int = 0)
     private inner class Rows : ListAdapter<Item, Holder>(object : DiffUtil.ItemCallback<Item>() {
         override fun areItemsTheSame(a: Item, b: Item) = a.kind == b.kind && a.id == b.id
@@ -241,10 +340,22 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
     }) {
         override fun getItemViewType(position: Int) = when (getItem(position).kind) { "hero" -> 1; "track" -> 2; "featured" -> 3; else -> 0 }
         override fun onCreateViewHolder(parent: ViewGroup, type: Int) = Holder(when (type) { 1 -> Hero(); 2 -> SongRow(); 3 -> Featured(); else -> column() })
-        override fun onBindViewHolder(holder: Holder, position: Int) { holder.bind(getItem(position)) }
+        override fun onBindViewHolder(holder: Holder, position: Int) { holder.bind(getItem(position)); holder.enter(position) }
+        override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
+            val row = holder.itemView as? SongRow
+            if (payloads.isNotEmpty() && row != null) row.state() else onBindViewHolder(holder, position)
+        }
+        override fun onViewRecycled(holder: Holder) { Motion.rest(holder.itemView); super.onViewRecycled(holder) }
     }
     private inner class Holder(view: View) : RecyclerView.ViewHolder(view) {
         init { itemView.layoutParams = RecyclerView.LayoutParams(-1, -2) }
+        /** The first rows of a freshly opened screen rise in one after another. */
+        fun enter(position: Int) {
+            val row = itemView as? SongRow
+            if (row?.arriving == true) return
+            if (!motion() || android.os.SystemClock.uptimeMillis() > entranceUntil || position > 11) Motion.rest(itemView)
+            else Motion.enter(itemView, position, style.dp(18).toFloat())
+        }
         fun bind(item: Item) {
             when (val view = itemView) {
                 is Hero -> item.playlist?.let(view::bind)
@@ -265,9 +376,12 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
                             "emptyPlaylists" -> labels["emptyTitle"] ?: "Aún no hay playlists"
                             "notFound" -> "Playlist not found"
                             "error" -> "No se pudo cargar la playlist."
-                            else -> "No hay canciones en esta playlist"
+                            else -> "Esta playlist está vacía"
                         }
                         view.addView(style.text(message, 18f, 700).apply { gravity = Gravity.CENTER; setPadding(0, style.dp(36), 0, style.dp(12)) })
+                        if (item.kind == "emptyTracks" && catalog.find(selection.id)?.readonly == false) view.addView(
+                            style.text("Agrega canciones de tu biblioteca o búscalas en el catálogo; las que no tengas se descargan después.", 14f, color = style.subtle)
+                                .apply { gravity = Gravity.CENTER; maxLines = 3; setLineSpacing(0f, 1.25f) })
                         if (item.kind == "emptyPlaylists") {
                             view.addView(style.text(labels["emptyDescription"].orEmpty(), 14f, color = style.subtle).apply { gravity = Gravity.CENTER })
                             view.addView(button(labels["create"] ?: "Crear playlist") { emit("openCreate") })
@@ -307,104 +421,182 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         override fun onAttachedToWindow() { super.onAttachedToWindow(); spin() }
         override fun onDetachedFromWindow() { spinner?.cancel(); super.onDetachedFromWindow() }
     }
-    private inner class Hero : LinearLayout(ui) {
+    /** [stacked]: the unfolded pane, where the cover grows to the pane's width. */
+    private inner class Hero(private val stacked: Boolean = false) : LinearLayout(ui) {
         private val art = PlaylistArtwork(style, 30)
         private val title = style.text("", 28f, 800).apply { gravity = Gravity.CENTER; maxLines = 2 }
         private val description = style.text("", 14f, color = style.subtle).apply { gravity = Gravity.CENTER; maxLines = 2 }
         private val count = style.text("", 12f, color = style.subtle).apply { gravity = Gravity.CENTER }
         private val actions = row().apply { gravity = Gravity.CENTER }
-        private val toggle = button("Agregar canciones") { addOpen = !addOpen; updatePanel() }
-        private val panel = column()
-        private val search = field("Buscar en tu biblioteca", query)
-        private val libraryList = RecyclerView(ui)
-        private val libraryRows = LibraryRows()
-        private val empty = style.text("", 14f, color = style.subtle).apply { gravity = Gravity.CENTER; setPadding(0, style.dp(24), 0, style.dp(24)) }
+        private val tools = row().apply { gravity = Gravity.CENTER }
+        private val add = PillButton(style, "add").apply { setOnClickListener { openSheet() } }
+        private val fetch = PillButton(style, "download").apply {
+            setOnClickListener { emit(if (transfers.batch.active) "cancelAll" else "downloadAll") }
+        }
         init {
             orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             setPadding(style.dp(20), style.dp(16), style.dp(20), style.dp(16))
-            addView(art, LinearLayout.LayoutParams(style.dp(210), style.dp(210)))
+            val cover = if (stacked) (paneWidth - 48).coerceIn(210, 340) else 210
+            if (stacked) setPadding(style.dp(24), style.dp(24), style.dp(24), style.dp(24))
+            addView(art, LinearLayout.LayoutParams(style.dp(cover), style.dp(cover)))
             addView(gap(22)); addView(title, LinearLayout.LayoutParams(-1, -2)); addView(gap(7))
             addView(description, LinearLayout.LayoutParams(-1, -2)); addView(count, LinearLayout.LayoutParams(-1, -2)); addView(gap(24))
-            addView(actions, LinearLayout.LayoutParams(-1, -2)); addView(gap(22)); addView(toggle, LinearLayout.LayoutParams(-1, -2))
-            panel.addView(search.first); panel.addView(empty)
-            libraryList.layoutManager = LinearLayoutManager(ui); libraryList.adapter = libraryRows; libraryList.itemAnimator = null
-            panel.addView(libraryList, LinearLayout.LayoutParams(-1, style.dp(380))); addView(panel, LinearLayout.LayoutParams(-1, -2))
-            search.second.changed { query = it; refreshLibrary() }
+            addView(actions, LinearLayout.LayoutParams(-1, -2)); addView(gap(22))
+            tools.addView(add, LinearLayout.LayoutParams(-2, style.dp(48)))
+            tools.addView(fetch, LinearLayout.LayoutParams(-2, style.dp(48)).apply { marginStart = style.dp(10) })
+            addView(tools, LinearLayout.LayoutParams(-1, -2))
         }
         fun bind(p: LocalPlaylist) {
             art.bind(p.artwork); title.text = p.name; title.setTextColor(style.ink)
             description.setTextColor(style.subtle); count.setTextColor(style.subtle)
-            toggle.backgroundTintList = ColorStateList.valueOf(style.surface); toggle.setTextColor(style.primary)
             description.text = p.description; description.visibility = if (p.description.isEmpty()) GONE else VISIBLE
-            val seconds = p.duration / 1000
-            count.text = "${p.entries.size} songs • ${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
             actions.removeAllViews()
             actions.addView(icon("play", "Reproducir playlist", true) { catalog.find(selection.id)?.playable?.firstOrNull()?.let { emit("play", it) } }.apply { isEnabled = p.playable.isNotEmpty(); alpha = if (isEnabled) 1f else .4f })
             actions.addView(icon("shuffle", "Aleatorio") { catalog.find(selection.id)?.playable?.randomOrNull()?.let { emit("shuffle", it) } }.apply { isEnabled = p.playable.isNotEmpty() })
+            actions.addView(icon("phone", "Pasar a alguien cerca") { emit("nearbySend") }.apply {
+                isEnabled = p.entries.any { !it.song.remote }; alpha = if (isEnabled) 1f else .4f
+            })
             actions.addView(icon("edit", "Edit playlist") { editPlaylist() }.apply { isEnabled = !p.readonly; alpha = if (isEnabled) 1f else .4f })
-            toggle.visibility = if (p.readonly) GONE else VISIBLE
-            updatePanel()
+            add.paint(); fetch.paint()
+            refresh()
         }
-        private fun updatePanel() {
-            toggle.text = if (addOpen) "Cerrar" else "Agregar canciones"
-            panel.visibility = if (addOpen && catalog.find(selection.id)?.readonly == false) VISIBLE else GONE
-            refreshLibrary()
-        }
-        fun refreshLibrary() {
-            val songs = if (addOpen) catalog.library(query) else emptyList()
-            libraryRows.submitList(songs) { libraryRows.notifyItemRangeChanged(0, libraryRows.itemCount) }
-            empty.text = if (catalog.library.isEmpty()) "No hay canciones en tu biblioteca todavía" else "No hay resultados"
-            empty.visibility = if (songs.isEmpty()) VISIBLE else GONE
-            libraryList.visibility = if (songs.isEmpty()) GONE else VISIBLE
+        /** Counts and the batch pill follow downloads without rebinding the artwork or the transport. */
+        fun refresh() {
+            val p = catalog.find(selection.id) ?: return
+            val remote = p.entries.count { it.song.remote && it.song.playable }
+            val songs = "${p.entries.size} ${if (p.entries.size == 1) "canción" else "canciones"}"
+            count.text = listOfNotNull(songs, clock(p.duration).takeIf { p.duration > 0 },
+                "$remote sin descargar".takeIf { remote > 0 }).joinToString(" · ")
+            val batch = transfers.batch
+            fetch.visibility = if (batch.active || remote > 0) VISIBLE else GONE
+            if (batch.active) {
+                fetch.icon = "close"
+                fetch.text = "${minOf(batch.done + 1, batch.total)} de ${batch.total}"
+                fetch.contentDescription = "Descargando ${minOf(batch.done + 1, batch.total)} de ${batch.total}. Detener"
+                fetch.progress(batch.fraction.coerceAtLeast(.04f))
+            } else {
+                fetch.icon = "download"
+                fetch.text = if (remote == p.entries.size) "Descargar todo" else "Descargar $remote"
+                fetch.progress(0f, animate = false)
+            }
+            add.visibility = if (p.readonly) GONE else VISIBLE
+            add.text = if (fetch.visibility == VISIBLE) "Agregar" else "Agregar canciones"
+            tools.visibility = if (add.visibility == GONE && fetch.visibility == GONE) GONE else VISIBLE
         }
     }
-    private inner class LibraryRows : ListAdapter<Song, LibraryHolder>(object : DiffUtil.ItemCallback<Song>() {
-        override fun areItemsTheSame(a: Song, b: Song) = a.id == b.id
-        override fun areContentsTheSame(a: Song, b: Song) = a == b
-    }) {
-        override fun onCreateViewHolder(parent: ViewGroup, type: Int) = LibraryHolder(SongRow())
-        override fun onBindViewHolder(holder: LibraryHolder, position: Int) { holder.view.bind(Entry(getItem(position).id, getItem(position)), position, true) }
-    }
-    private inner class LibraryHolder(val view: SongRow) : RecyclerView.ViewHolder(view)
+    /** One song of the playlist. Its children persist, so a progress tick only moves the ring. */
     private inner class SongRow : LinearLayout(ui) {
-        init { orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = style.dp(68); layoutParams = RecyclerView.LayoutParams(-1, -2) }
-        fun bind(entry: Entry, index: Int, library: Boolean = false) {
-            removeAllViews(); setPadding(style.dp(if (library) 0 else 16), style.dp(6), style.dp(if (library) 0 else 12), style.dp(6))
-            val song = entry.song
-            val playing = playback.optString("id") == song.id || (song.tidalId.isNotEmpty() && playback.optString("tidalId") == song.tidalId) || (song.spotifyId.isNotEmpty() && playback.optString("spotifyId") == song.spotifyId)
-            if (!library) addView(style.text("${index + 1}", 12f, color = if (playing) style.primary else style.subtle).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(style.dp(28), -2))
-            addView(PlaylistArtwork(style, 8).apply { bind(song.artwork) }, LinearLayout.LayoutParams(style.dp(44), style.dp(44)))
-            val copy = column().apply { setPadding(style.dp(12), 0, style.dp(8), 0) }
-            copy.addView(style.text(song.title, 15f, 700, if (playing) style.primary else style.ink).apply { maxLines = 1 })
-            copy.addView(style.text(song.artist, 12f, color = style.subtle).apply { maxLines = 1 })
-            addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
-            val selected = catalog.find(selection.id)?.entries?.any { it.song.id == song.id } == true
-            val state = downloads.optJSONObject(entry.memberId)
-            val actionLabel = if (library) { if (selected) "Quitar de playlist" else "Agregar a playlist" } else if (song.remote) "Descargar" else "Opciones de ${song.title}"
-            val control = icon(if (library) { if (selected) "done" else "add" } else if (song.remote) "download" else "more", actionLabel) {
-                if (library) emit("toggle", song.id) else if (song.remote) emit("download", entry) else trackMenu(entry)
+        private val number = style.text("", 12f).apply { gravity = Gravity.CENTER }
+        private val bars = PlayingBars(style)
+        private val art = PlaylistArtwork(style, 8, glyph = 22, placeholder = "music")
+        private val title = style.text("", 15f, 700).apply { maxLines = 1 }
+        private val artist = style.text("", 12f).apply { maxLines = 1 }
+        private val ring = expo.modules.playerchrome.DownloadStateButton(ui)
+        private val more = icon("more", "") { entry?.let(::trackMenu) }
+        private var entry: Entry? = null
+        private var lastKey = ""
+        private var lastStatus = ""
+        var arriving = false; private set
+        init {
+            orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = style.dp(68)
+            layoutParams = RecyclerView.LayoutParams(-1, -2)
+            setPadding(style.dp(16), style.dp(6), style.dp(12), style.dp(6)); isFocusable = true
+            addView(FrameLayout(ui).apply {
+                addView(number, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER)); addView(bars, FrameLayout.LayoutParams(-1, -1))
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            }, LinearLayout.LayoutParams(style.dp(28), style.dp(44)))
+            addView(art, LinearLayout.LayoutParams(style.dp(44), style.dp(44)))
+            addView(column().apply {
+                setPadding(style.dp(12), 0, style.dp(8), 0); addView(title); addView(artist)
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(FrameLayout(ui).apply {
+                addView(ring, FrameLayout.LayoutParams(-1, -1)); addView(more, FrameLayout.LayoutParams(-1, -1))
+            }, LinearLayout.LayoutParams(style.dp(48), style.dp(48)))
+            setOnClickListener { entry?.let { emit("play", it) } }
+            setOnLongClickListener { entry?.let(::trackMenu) != null }
+            ring.setOnClickListener {
+                val e = entry ?: return@setOnClickListener
+                if (e.song.remote) emit("download", e) else trackMenu(e)
             }
-            if (!library && state?.optBoolean("busy") == true) {
-                control.removeAllViews(); control.isEnabled = false
-                val progress = state.optInt("progress", -1)
-                control.contentDescription = "Descargando ${song.title}${if (progress >= 0) ", $progress%" else ""}"
-                control.addView(style.text(if (progress < 0) "..." else "$progress%", 12f, color = style.primary).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(-1, -1))
+        }
+        fun bind(next: Entry, index: Int) {
+            entry = next
+            val song = next.song
+            number.text = "${index + 1}"; title.text = song.title; artist.text = song.subtitle
+            artist.setTextColor(style.subtle)
+            art.bind(song.artwork); foreground = style.ripple()
+            more.background = if (style.dark) style.shape(style.alpha(style.surface, 220), 24)
+                else style.shape(style.variant, 24, style.outlineVariant)
+            more.foreground = style.ripple(24)
+            (more.getChildAt(0) as? PlaylistGlyph)?.ink = style.primary
+            more.contentDescription = "Opciones de ${song.title}"
+            ring.accent = style.primary; ring.errorInk = style.color("error", if (style.dark) 0xFFFFB4AB.toInt() else 0xFFC62828.toInt())
+            state()
+            arriving = next.memberId in arrivals && sheet == null
+            if (arriving) { arrivals.remove(next.memberId); arrive() }
+        }
+        /** Everything that changes while the row is on screen: now-playing and the download. */
+        fun state() {
+            val e = entry ?: return
+            val song = e.song
+            val current = playback.optString("id") == song.id || (song.tidalId.isNotEmpty() && playback.optString("tidalId") == song.tidalId) || (song.spotifyId.isNotEmpty() && playback.optString("spotifyId") == song.spotifyId)
+            number.visibility = if (current) INVISIBLE else VISIBLE
+            number.setTextColor(style.subtle)
+            bars.visibility = if (current) VISIBLE else GONE
+            bars.playing = current && playback.optBoolean("playing", true)
+            title.setTextColor(if (current) style.primary else style.ink)
+            val presence = if (song.playable) 1f else .45f
+            title.alpha = presence; artist.alpha = presence; art.alpha = presence
+
+            val transfer = transfers[e.memberId]
+            // A finished download keeps its check until the row is bound to another song.
+            val status = if (song.remote) transfer.status.takeUnless { it == "done" } ?: "idle"
+                else if (transfer.status == "done" || (lastKey == e.memberId && lastStatus == "done")) "done" else ""
+            ring.visibility = if (status.isEmpty()) GONE else VISIBLE
+            more.visibility = if (status.isEmpty()) VISIBLE else GONE
+            if (status.isNotEmpty()) {
+                ring.isEnabled = song.playable
+                ring.contentDescription = when (status) {
+                    "downloading" -> "Cancelar descarga de ${song.title}, ${transfer.progress}%"
+                    "queued" -> "En cola: ${song.title}. Quitar de la cola"
+                    "done" -> "Descargada: ${song.title}. Opciones"
+                    "error" -> "Reintentar descarga de ${song.title}"
+                    else -> "Descargar ${song.title}"
+                }
+                ring.bind(e.memberId, status, transfer.progress)
+                if (lastKey == e.memberId && lastStatus == "downloading" && status == "done") wash()
             }
-            if (!library && !song.playable) control.isEnabled = false
-            addView(control)
-            isFocusable = true; foreground = style.ripple(); contentDescription = "${song.title}, ${song.artist}${if (playing) ", Reproduciéndose ahora" else ""}"
-            setOnClickListener { if (library) emit("libraryPlay", song.id) else emit("play", entry) }
-            setOnLongClickListener { if (!library) { trackMenu(entry); true } else false }
+            lastKey = e.memberId; lastStatus = status
+            contentDescription = "${song.title}, ${song.artist}" + (if (current) ", Reproduciéndose ahora" else "") +
+                if (song.remote) ", sin descargar" else ""
+        }
+        /** A soft accent wash crosses the row: a download landed or the song just joined. */
+        private fun wash() {
+            if (!motion() || width == 0) return
+            val light = style.shape(style.alpha(style.primary, 40), 16).apply { setBounds(style.dp(8), 0, width - style.dp(8), height); alpha = 0 }
+            overlay.add(light)
+            Motion.run(1100L, Motion.STANDARD, end = { overlay.remove(light) }) { light.alpha = (255 * kotlin.math.sin(Math.PI * it)).toInt() }
+        }
+        private fun arrive() {
+            if (!motion()) { arriving = false; return }
+            animate().cancel()
+            alpha = 0f; translationX = style.dp(36).toFloat(); translationY = 0f
+            animate().alpha(1f).translationX(0f).setStartDelay(140L)
+                .setDuration(640L).setInterpolator(Spring(.62f)).withEndAction { arriving = false }.start()
+            post { wash() }
         }
     }
     private fun menu(title: String, options: List<Pair<String, () -> Unit>>) {
         dialog?.dismiss()
-        dialog = MaterialAlertDialogBuilder(ui).setTitle(title).setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
+        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
+        dialog = MaterialAlertDialogBuilder(themed).setTitle(title).setItems(options.map { it.first }.toTypedArray()) { _, which -> options[which].second() }
             .setNegativeButton("Cancel", null).show()
     }
     private fun confirm(title: String, message: String, label: String, action: () -> Unit) {
         dialog?.dismiss()
-        dialog = MaterialAlertDialogBuilder(ui).setTitle(title).setMessage(message).setNegativeButton("Cancel", null)
+        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
+        dialog = MaterialAlertDialogBuilder(themed).setTitle(title).setMessage(message).setNegativeButton("Cancel", null)
             .setPositiveButton(label) { _, _ -> action() }.show()
     }
     private fun trackMenu(entry: Entry) {
@@ -449,7 +641,8 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
                 confirm("¿Eliminar playlist?", "Se eliminará \"${p.name}\". Las canciones permanecerán en tu biblioteca.", "Eliminar") { emit("deletePlaylist") }
             })
             setCover(artwork)
-            alert = MaterialAlertDialogBuilder(ui).setTitle("Edit playlist").setView(ScrollView(ui).apply { addView(content) })
+            val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
+            alert = MaterialAlertDialogBuilder(themed).setTitle("Edit playlist").setView(ScrollView(themed).apply { addView(content) })
                 .setNegativeButton("Cancel", null).setPositiveButton("Save", null).create()
             alert?.setOnDismissListener {
                 if (!committed) emit("cancelCover", requestId = requestId)
@@ -488,15 +681,20 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         }
         fun paint(active: Boolean) {
             isSelected = active
-            background = style.shape(style.alpha(if (active) style.variant else style.surface, 150), 24, style.alpha(if (active) style.primary else style.outline, 70))
+            val fill = if (active) style.variant else if (style.dark) style.alpha(style.surface, 150) else style.surface
+            val border = if (active) style.primary else if (style.dark) style.alpha(style.outline, 70) else style.outlineVariant
+            background = style.shape(fill, 24, border)
+            foreground = style.ripple(24)
             indicator.background = style.shape(if (active) style.primary else android.graphics.Color.TRANSPARENT, 2)
             title.setTextColor(if (active) style.ink else style.subtle); subtitle.setTextColor(style.subtle)
+            chevron.ink = if (active) style.primary else style.subtle
             chevron.rotation = if (active) 270f else 180f
         }
     }
     private inner class Creator : LinearLayout(ui) {
         private var path = ""
         private var loading = false
+        private val kicker = style.text("Crear playlist", 12f, 800, style.primary)
         private val hero = style.text("¿Cómo quieres\nempezar?", 34f, 800)
         private val manual = column()
         private val spotify = column()
@@ -510,7 +708,7 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
         private val manualOption = PathChoice("Crear desde cero", "Ponle nombre y agrega canciones de tu biblioteca") { select("manual") }
         init {
             orientation = VERTICAL
-            addView(gap(28)); addView(style.text("Crear playlist", 12f, 800, style.primary)); addView(gap(6)); addView(hero); addView(gap(28))
+            addView(gap(28)); addView(kicker); addView(gap(6)); addView(hero); addView(gap(28))
             addView(spotifyOption); addView(gap(16))
             spotify.addView(url.first); spotify.addView(importButton); spotify.addView(progress); spotify.addView(error); addView(spotify)
             addView(gap(12)); addView(manualOption); addView(gap(16))
@@ -523,7 +721,20 @@ class PlaylistView(context: Context, appContext: AppContext) : ExpoView(context,
             create.isEnabled = false; setLoading(false); updatePath(); paint()
         }
         fun paint() {
+            kicker.setTextColor(style.primary)
             hero.setTextColor(style.ink)
+            error.setTextColor(style.color("error", if (style.dark) 0xFFFFB4AB.toInt() else 0xFFC62828.toInt()))
+            progress.setIndicatorColor(style.primary)
+            val strokes = ColorStateList(
+                arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
+                intArrayOf(style.primary, style.outline),
+            )
+            listOf(name, url).forEach { (shell, input) ->
+                shell.setBoxStrokeColorStateList(strokes)
+                shell.defaultHintTextColor = ColorStateList.valueOf(style.subtle)
+                shell.hintTextColor = ColorStateList.valueOf(style.primary)
+                input.setTextColor(style.ink); input.setHintTextColor(style.subtle)
+            }
             listOf(create, importButton).forEach { it.backgroundTintList = ColorStateList.valueOf(style.primary); it.setTextColor(style.onPrimary) }
             spotifyOption.paint(path == "spotify"); manualOption.paint(path == "manual")
         }

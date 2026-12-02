@@ -1,5 +1,8 @@
 mod alac;
+mod genius;
 mod karaoke;
+mod lan_protocol;
+mod lan_share;
 mod lrclib;
 mod music_library;
 mod playback;
@@ -83,6 +86,7 @@ pub fn run() {
             let (_events, child) = app.shell().sidecar("staysound-soulseek-bridge")?.spawn()?;
             app.manage(SoulseekBridge(Mutex::new(Some(child))));
             app.manage(music_library::initialize(app.handle()));
+            app.manage(lan_share::initialize(app.handle()));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -99,6 +103,7 @@ pub fn run() {
             karaoke::persist_local_generated_lyrics,
             karaoke::load_local_generated_lyrics,
             lrclib::publish_lrclib_lyricsfile,
+            genius::genius_translation,
             karaoke::classify_karaoke_genre,
             music_library::remember_music_folder,
             music_library::get_music_folder,
@@ -108,6 +113,14 @@ pub fn run() {
             music_library::search_tidal_catalog,
             music_library::tidal_catalog_request,
             music_library::cache_animated_artwork,
+            lan_share::lan_share_device_name,
+            lan_share::lan_share_set_receiving,
+            lan_share::lan_share_start_browse,
+            lan_share::lan_share_stop_browse,
+            lan_share::lan_share_send,
+            lan_share::lan_share_cancel,
+            lan_share::lan_share_answer,
+            lan_share::lan_share_finish,
             ensure_soulseek_bridge,
         ])
         .build(tauri::generate_context!())

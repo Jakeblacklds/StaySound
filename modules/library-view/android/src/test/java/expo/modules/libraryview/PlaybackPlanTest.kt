@@ -10,10 +10,10 @@ class PlaybackPlanTest {
 
     @Test fun largeLibraryStartsExactlyOnRequestedTrackAndBoundsHistory() {
         val source = (0 until 10000).map { track(it.toString()) }
-        for (selected in listOf(0, 1, 499, 9500, 9999)) {
+        for (selected in listOf(0, 1, 99, 499, 9500, 9999)) {
             val plan = PlaybackPlan.create(source, selected.toString())
             assertEquals(selected.toString(), plan.queue[plan.index].id)
-            assertEquals(500, plan.queue.size)
+            assertEquals(100, plan.queue.size)
             assertEquals(700, plan.linear.size)
             assertEquals(plan.queue.size, plan.queue.map { it.id }.distinct().size)
         }
@@ -30,15 +30,15 @@ class PlaybackPlanTest {
         PlaybackPlan.create(listOf(track("1"), track("bad", format = "dsf")), "bad")
     }
     @Test fun lightweightContextAndSmallQueuesKeepTheirOriginalLimits() {
-        assertEquals(420, PlaybackPlan.create((0..999).map { track("$it") }, "990", contextLimit = 420).queue.size)
+        assertEquals(80, PlaybackPlan.create((0..999).map { track("$it") }, "990", contextLimit = 80).queue.size)
         val small = PlaybackPlan.create(listOf(track("1"), track("2")), "2")
         assertEquals(1, small.index)
         assertEquals(2, small.queue.size)
     }
     @Test fun shuffleKeepsSelectionFirstAndPreservesLinearOrderForRestoration() {
-        val source = (0 until 400).map { track("$it") }
-        val plan = PlaybackPlan.create(source, "201", shuffle = true, recent = listOf("5", "6"), random = Random(42))
-        assertEquals("201", plan.queue.first().id)
+        val source = (0 until 80).map { track("$it") }
+        val plan = PlaybackPlan.create(source, "41", shuffle = true, recent = listOf("5", "6"), random = Random(42))
+        assertEquals("41", plan.queue.first().id)
         assertEquals(0, plan.index)
         assertEquals(source.map { it.id }.toSet(), plan.queue.map { it.id }.toSet())
         assertEquals(source, plan.linear)

@@ -41,6 +41,8 @@ internal data class DetailPage(
             "play" -> tracks.firstOrNull { it.id == id }?.let {
                 DetailAction(name, selection.kind, selection.id, id, tracks.map { track -> track.id })
             }
+            // Passes every song of the album (or artist) to someone nearby, in page order.
+            "nearbySend" -> if (tracks.isEmpty()) null else DetailAction(name, selection.kind, selection.id, tracks.first().id, tracks.map { it.id })
             "queue" -> tracks.firstOrNull { it.id == id }?.let { DetailAction(name, selection.kind, selection.id, id) }
             "album" -> albums.firstOrNull { it.id == id }?.let { DetailAction(name, selection.kind, selection.id, id) }
             else -> null

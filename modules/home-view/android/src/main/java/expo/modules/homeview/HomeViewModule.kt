@@ -13,6 +13,7 @@ class HomeViewModule : Module() {
             Prop("appearance") { view: HomeView, value: Map<String, String> -> view.setAppearance(value) }
             Prop("labels") { view: HomeView, value: Map<String, String> -> view.setLabels(value) }
             Prop("userName") { view: HomeView, value: String -> view.setUserName(value) }
+            Prop("avatar") { view: HomeView, value: String? -> view.setAvatar(value.orEmpty()) }
             Prop("scanning") { view: HomeView, value: Boolean -> view.setScanning(value) }
             Prop("lightweight") { view: HomeView, value: Boolean -> view.setLightweight(value) }
             Prop("topInset") { view: HomeView, value: Double -> view.setTopInset(value) }

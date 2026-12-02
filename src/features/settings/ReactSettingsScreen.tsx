@@ -246,6 +246,7 @@ export default function SettingsScreen() {
     };
 
     const colorPresets = [
+        '#FFFFFF', // Neutral (default)
         '#6750A4', // Purple
         '#006A6A', // Teal
         '#0061A4', // Blue
@@ -523,7 +524,11 @@ export default function SettingsScreen() {
                                     onPress={() => setAccentColor(color)}
                                     style={[
                                         styles.colorDot,
-                                        { backgroundColor: color },
+                                        {
+                                            backgroundColor: color,
+                                            borderColor: theme.colors.outline,
+                                            borderWidth: StyleSheet.hairlineWidth * 2,
+                                        },
                                         config.accentColor === color && {
                                             borderColor: theme.colors.onSurface,
                                             borderWidth: 2,
@@ -541,7 +546,7 @@ export default function SettingsScreen() {
                             onPress={() => setShowPicker(true)}
                         >
                             <View style={styles.customColorInfo}>
-                                <View style={[styles.colorPreview, { backgroundColor: config.accentColor }]} />
+                                <View style={[styles.colorPreview, { backgroundColor: config.accentColor, borderColor: theme.colors.outline }]} />
                                 <View>
                                     <Text variant="labelLarge" style={{ fontWeight: '700' }}>Color personalizado</Text>
                                     <Text variant="bodySmall">{config.accentColor.toUpperCase()}</Text>

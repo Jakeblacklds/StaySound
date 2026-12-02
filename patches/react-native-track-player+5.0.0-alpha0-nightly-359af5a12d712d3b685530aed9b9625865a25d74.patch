@@ -1,3 +1,127 @@
+diff --git a/node_modules/react-native-track-player/android/.classpath b/node_modules/react-native-track-player/android/.classpath
+new file mode 100644
+index 0000000..bbe97e5
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/.classpath
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<classpath>
++	<classpathentry kind="con" path="org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-17/"/>
++	<classpathentry kind="con" path="org.eclipse.buildship.core.gradleclasspathcontainer"/>
++	<classpathentry kind="output" path="bin/default"/>
++</classpath>
+diff --git a/node_modules/react-native-track-player/android/.gradle/8.9/checksums/checksums.lock b/node_modules/react-native-track-player/android/.gradle/8.9/checksums/checksums.lock
+new file mode 100644
+index 0000000..c8f10bf
+Binary files /dev/null and b/node_modules/react-native-track-player/android/.gradle/8.9/checksums/checksums.lock differ
+diff --git a/node_modules/react-native-track-player/android/.gradle/8.9/checksums/md5-checksums.bin b/node_modules/react-native-track-player/android/.gradle/8.9/checksums/md5-checksums.bin
+new file mode 100644
+index 0000000..c69e1bb
+Binary files /dev/null and b/node_modules/react-native-track-player/android/.gradle/8.9/checksums/md5-checksums.bin differ
+diff --git a/node_modules/react-native-track-player/android/.gradle/8.9/checksums/sha1-checksums.bin b/node_modules/react-native-track-player/android/.gradle/8.9/checksums/sha1-checksums.bin
+new file mode 100644
+index 0000000..a8598f7
+Binary files /dev/null and b/node_modules/react-native-track-player/android/.gradle/8.9/checksums/sha1-checksums.bin differ
+diff --git a/node_modules/react-native-track-player/android/.gradle/8.9/dependencies-accessors/gc.properties b/node_modules/react-native-track-player/android/.gradle/8.9/dependencies-accessors/gc.properties
+new file mode 100644
+index 0000000..e69de29
+diff --git a/node_modules/react-native-track-player/android/.gradle/8.9/fileChanges/last-build.bin b/node_modules/react-native-track-player/android/.gradle/8.9/fileChanges/last-build.bin
+new file mode 100644
+index 0000000..f76dd23
+Binary files /dev/null and b/node_modules/react-native-track-player/android/.gradle/8.9/fileChanges/last-build.bin differ
+diff --git a/node_modules/react-native-track-player/android/.gradle/8.9/fileHashes/fileHashes.lock b/node_modules/react-native-track-player/android/.gradle/8.9/fileHashes/fileHashes.lock
+new file mode 100644
+index 0000000..bcb882a
+Binary files /dev/null and b/node_modules/react-native-track-player/android/.gradle/8.9/fileHashes/fileHashes.lock differ
+diff --git a/node_modules/react-native-track-player/android/.gradle/8.9/gc.properties b/node_modules/react-native-track-player/android/.gradle/8.9/gc.properties
+new file mode 100644
+index 0000000..e69de29
+diff --git a/node_modules/react-native-track-player/android/.gradle/9.2.0/checksums/checksums.lock b/node_modules/react-native-track-player/android/.gradle/9.2.0/checksums/checksums.lock
+new file mode 100644
+index 0000000..56ef883
+Binary files /dev/null and b/node_modules/react-native-track-player/android/.gradle/9.2.0/checksums/checksums.lock differ
+diff --git a/node_modules/react-native-track-player/android/.gradle/9.2.0/checksums/sha1-checksums.bin b/node_modules/react-native-track-player/android/.gradle/9.2.0/checksums/sha1-checksums.bin
+new file mode 100644
+index 0000000..b08db45
+Binary files /dev/null and b/node_modules/react-native-track-player/android/.gradle/9.2.0/checksums/sha1-checksums.bin differ
+diff --git a/node_modules/react-native-track-player/android/.gradle/9.2.0/fileChanges/last-build.bin b/node_modules/react-native-track-player/android/.gradle/9.2.0/fileChanges/last-build.bin
+new file mode 100644
+index 0000000..f76dd23
+Binary files /dev/null and b/node_modules/react-native-track-player/android/.gradle/9.2.0/fileChanges/last-build.bin differ
+diff --git a/node_modules/react-native-track-player/android/.gradle/9.2.0/fileHashes/fileHashes.bin b/node_modules/react-native-track-player/android/.gradle/9.2.0/fileHashes/fileHashes.bin
+new file mode 100644
+index 0000000..f5d2618
+Binary files /dev/null and b/node_modules/react-native-track-player/android/.gradle/9.2.0/fileHashes/fileHashes.bin differ
+diff --git a/node_modules/react-native-track-player/android/.gradle/9.2.0/fileHashes/fileHashes.lock b/node_modules/react-native-track-player/android/.gradle/9.2.0/fileHashes/fileHashes.lock
+new file mode 100644
+index 0000000..026c925
+Binary files /dev/null and b/node_modules/react-native-track-player/android/.gradle/9.2.0/fileHashes/fileHashes.lock differ
+diff --git a/node_modules/react-native-track-player/android/.gradle/9.2.0/gc.properties b/node_modules/react-native-track-player/android/.gradle/9.2.0/gc.properties
+new file mode 100644
+index 0000000..e69de29
+diff --git a/node_modules/react-native-track-player/android/.gradle/buildOutputCleanup/buildOutputCleanup.lock b/node_modules/react-native-track-player/android/.gradle/buildOutputCleanup/buildOutputCleanup.lock
+new file mode 100644
+index 0000000..23bde6c
+Binary files /dev/null and b/node_modules/react-native-track-player/android/.gradle/buildOutputCleanup/buildOutputCleanup.lock differ
+diff --git a/node_modules/react-native-track-player/android/.gradle/buildOutputCleanup/cache.properties b/node_modules/react-native-track-player/android/.gradle/buildOutputCleanup/cache.properties
+new file mode 100644
+index 0000000..cf8dc57
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/.gradle/buildOutputCleanup/cache.properties
+@@ -0,0 +1,2 @@
++#Tue Sep 22 15:15:09 CST 2026
++gradle.version=8.9
+diff --git a/node_modules/react-native-track-player/android/.gradle/vcs-1/gc.properties b/node_modules/react-native-track-player/android/.gradle/vcs-1/gc.properties
+new file mode 100644
+index 0000000..e69de29
+diff --git a/node_modules/react-native-track-player/android/.project b/node_modules/react-native-track-player/android/.project
+new file mode 100644
+index 0000000..eb7df19
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/.project
+@@ -0,0 +1,34 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<projectDescription>
++	<name>react-native-track-player</name>
++	<comment>Project react-native-track-player created by Buildship.</comment>
++	<projects>
++	</projects>
++	<buildSpec>
++		<buildCommand>
++			<name>org.eclipse.jdt.core.javabuilder</name>
++			<arguments>
++			</arguments>
++		</buildCommand>
++		<buildCommand>
++			<name>org.eclipse.buildship.core.gradleprojectbuilder</name>
++			<arguments>
++			</arguments>
++		</buildCommand>
++	</buildSpec>
++	<natures>
++		<nature>org.eclipse.jdt.core.javanature</nature>
++		<nature>org.eclipse.buildship.core.gradleprojectnature</nature>
++	</natures>
++	<filteredResources>
++		<filter>
++			<id>1790111545393</id>
++			<name></name>
++			<type>30</type>
++			<matcher>
++				<id>org.eclipse.core.resources.regexFilterMatcher</id>
++				<arguments>node_modules|\.git|__CREATED_BY_JAVA_LANGUAGE_SERVER__</arguments>
++			</matcher>
++		</filter>
++	</filteredResources>
++</projectDescription>
+diff --git a/node_modules/react-native-track-player/android/.settings/org.eclipse.buildship.core.prefs b/node_modules/react-native-track-player/android/.settings/org.eclipse.buildship.core.prefs
+new file mode 100644
+index 0000000..1675490
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/.settings/org.eclipse.buildship.core.prefs
+@@ -0,0 +1,2 @@
++connection.project.dir=../../../android
++eclipse.preferences.version=1
 diff --git a/node_modules/react-native-track-player/android/src/main/AndroidManifest.xml b/node_modules/react-native-track-player/android/src/main/AndroidManifest.xml
 index 346e4dc..bc5490b 100644
 --- a/node_modules/react-native-track-player/android/src/main/AndroidManifest.xml
@@ -16,7 +140,7 @@ index 346e4dc..bc5490b 100644
  
  </manifest>
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/models/AudioItem.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/models/AudioItem.kt
-index 5a1b2bf..f6146f4 100644
+index 5a1b2bf..2c88d47 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/models/AudioItem.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/models/AudioItem.kt
 @@ -4,6 +4,7 @@ import android.net.Uri
@@ -27,15 +151,31 @@ index 5a1b2bf..f6146f4 100644
  
  open class AudioItem(
      open var audioUrl: String,
-@@ -33,7 +34,7 @@ open class AudioItem(
-         val mediaMetadata = MediaMetadata.Builder()
+@@ -30,12 +31,21 @@ open class AudioItem(
+             putString("type", type.toString())
+             putString("uri", audioUrl)
+         }
+-        val mediaMetadata = MediaMetadata.Builder()
++        val resolvedArtworkUri = artwork
++            ?.trim()
++            ?.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }
++            ?.let(StaySoundArtworkProvider::toShareableUri)
++            ?.let(Uri::parse)
++        val metadataBuilder = MediaMetadata.Builder()
              .setTitle(title)
              .setArtist(artist)
 -            .setArtworkUri(Uri.parse(artwork))
-+            .setArtworkUri(StaySoundArtworkProvider.toShareableUri(artwork)?.let(Uri::parse))
++            .setAlbumTitle(albumTitle)
++            .setArtworkUri(resolvedArtworkUri)
              .setExtras(extras)
-             .build()
+-            .build()
++        duration?.takeIf { it > 0L }?.let {
++            metadataBuilder.setDurationMs(it)
++        }
++        val mediaMetadata = metadataBuilder.build()
          return MediaItem.Builder()
+             .setMediaId(mediaId ?: audioUrl)
+             .setUri(audioUrl)
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/BaseAudioPlayer.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/BaseAudioPlayer.kt
 index a0f995c..49fcc24 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/BaseAudioPlayer.kt
@@ -71,7 +211,7 @@ index a0f995c..49fcc24 100644
          exoPlayer = ExoPlayer
              .Builder(context)
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/QueuedAudioPlayer.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/QueuedAudioPlayer.kt
-index dd4bd40..6e24bb6 100644
+index dd4bd40..7d2750e 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/QueuedAudioPlayer.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/QueuedAudioPlayer.kt
 @@ -82,6 +82,24 @@ class QueuedAudioPlayer(
@@ -79,32 +219,73 @@ index dd4bd40..6e24bb6 100644
          get() = items.getOrNull(currentIndex - 1)
  
 +    /** One native transaction: select the requested item before preparing any audio. */
-+    fun replaceForPlayback(items: List<AudioItem>, startIndex: Int) {
++    fun replaceForPlayback(items: List<AudioItem>, startIndex: Int, startPositionMs: Long = 0, playWhenReady: Boolean = true) {
 +        require(items.isNotEmpty() && startIndex in items.indices)
 +        val mediaItems = items.map { it.toMediaItem() }
 +        val sameQueue = queue.size == mediaItems.size && queue.zip(mediaItems).all { (a, b) ->
 +            a.mediaId == b.mediaId && a.localConfiguration?.uri == b.localConfiguration?.uri
 +        }
++        exoPlayer.playWhenReady = playWhenReady
 +        if (sameQueue) {
-+            exoPlayer.seekTo(startIndex, 0L)
++            exoPlayer.seekTo(startIndex, startPositionMs)
 +        } else {
 +            queue.clear()
 +            queue.addAll(mediaItems)
-+            exoPlayer.setMediaItems(mediaItems, startIndex, 0L)
++            exoPlayer.setMediaItems(mediaItems, startIndex, startPositionMs)
 +        }
 +        exoPlayer.prepare()
-+        exoPlayer.play()
 +    }
 +
      override fun load(item: AudioItem, playWhenReady: Boolean) {
          load(item)
          exoPlayer.playWhenReady = playWhenReady
+@@ -200,9 +218,37 @@ class QueuedAudioPlayer(
+      */
+     fun move(fromIndex: Int, toIndex: Int) {
+         exoPlayer.moveMediaItem(fromIndex, toIndex)
+-        val item = queue[fromIndex]
+-        queue.removeAt(fromIndex)
+-        queue.add(max(0, min(items.size, if (toIndex > fromIndex) toIndex else toIndex - 1)), item)
++        val item = queue.removeAt(fromIndex)
++        queue.add(toIndex.coerceIn(0, queue.size), item)
++    }
++
++    /**
++     * Replaces items before and after the active item in-place without interrupting
++     * or re-buffering the currently playing MediaItem.
++     */
++    fun replaceAroundCurrent(beforeItems: List<AudioItem>, afterItems: List<AudioItem>) {
++        val activeIndex = currentIndex
++        if (activeIndex !in queue.indices) return
++        if (activeIndex < queue.lastIndex) {
++            val from = activeIndex + 1
++            val to = queue.size
++            exoPlayer.removeMediaItems(from, to)
++            queue.subList(from, to).clear()
++        }
++        if (activeIndex > 0) {
++            exoPlayer.removeMediaItems(0, activeIndex)
++            queue.subList(0, activeIndex).clear()
++        }
++        if (beforeItems.isNotEmpty()) {
++            val beforeMedia = beforeItems.map { it.toMediaItem() }
++            queue.addAll(0, beforeMedia)
++            exoPlayer.addMediaItems(0, beforeMedia)
++        }
++        if (afterItems.isNotEmpty()) {
++            val afterMedia = afterItems.map { it.toMediaItem() }
++            queue.addAll(afterMedia)
++            exoPlayer.addMediaItems(afterMedia)
++        }
+     }
+ 
+     /**
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/StaySoundPcmSpectrumProcessor.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/StaySoundPcmSpectrumProcessor.kt
 new file mode 100644
-index 0000000..0c96784
+index 0000000..34e17b8
 --- /dev/null
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/kotlinaudio/players/StaySoundPcmSpectrumProcessor.kt
-@@ -0,0 +1,258 @@
+@@ -0,0 +1,287 @@
 +package com.doublesymmetry.kotlinaudio.players
 +
 +import androidx.media3.common.C
@@ -142,6 +323,7 @@ index 0000000..0c96784
 +    private var queuedSinceAnalysis = 0
 +    private var publishedFrames = 0
 +    private var publishMethod: Method? = null
++    private var isActiveMethod: Method? = null
 +    private var bridgeLookupAttempted = false
 +    private var bridgeMissingLogged = false
 +
@@ -154,10 +336,12 @@ index 0000000..0c96784
 +    }
 +
 +    override fun queueInput(inputBuffer: ByteBuffer) {
-+        val byteOrder = if (isBigEndianEncoding(encoding)) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN
 +        val passThrough = inputBuffer.duplicate()
-+        val input = passThrough.duplicate().order(byteOrder)
-+        analyze(input)
++        if (isBridgeActive()) {
++            val byteOrder = if (isBigEndianEncoding(encoding)) ByteOrder.BIG_ENDIAN else ByteOrder.LITTLE_ENDIAN
++            val input = passThrough.duplicate().order(byteOrder)
++            analyze(input)
++        }
 +
 +        val output = replaceOutputBuffer(passThrough.remaining())
 +        output.put(passThrough)
@@ -177,6 +361,7 @@ index 0000000..0c96784
 +        bridgeLookupAttempted = false
 +        bridgeMissingLogged = false
 +        publishMethod = null
++        isActiveMethod = null
 +    }
 +
 +    private fun analyze(buffer: ByteBuffer) {
@@ -325,20 +510,45 @@ index 0000000..0c96784
 +        }
 +    }
 +
-+    private fun getPublishMethod(): Method? {
-+        publishMethod?.let { return it }
-+        if (bridgeLookupAttempted) return null
-+        bridgeLookupAttempted = true
++    private fun isBridgeActive(): Boolean {
++        val method = getIsActiveMethod() ?: return false
 +        return try {
-+            Class.forName("expo.modules.karaokeview.KaraokePcmSpectrumBridge")
-+                .getMethod("publishBands", FloatArray::class.java, Integer.TYPE)
-+                .also { publishMethod = it }
++            (method.invoke(null) as? Boolean) == true
 +        } catch (_: Throwable) {
++            isActiveMethod = null
++            publishMethod = null
++            bridgeLookupAttempted = false
++            false
++        }
++    }
++
++    private fun getIsActiveMethod(): Method? {
++        if (!bridgeLookupAttempted) {
++            resolveBridgeMethods()
++        }
++        return isActiveMethod
++    }
++
++    private fun getPublishMethod(): Method? {
++        if (!bridgeLookupAttempted) {
++            resolveBridgeMethods()
++        }
++        return publishMethod
++    }
++
++    private fun resolveBridgeMethods() {
++        bridgeLookupAttempted = true
++        try {
++            val bridgeClass = Class.forName("expo.modules.karaokeview.KaraokePcmSpectrumBridge")
++            publishMethod = bridgeClass.getMethod("publishBands", FloatArray::class.java, Integer.TYPE)
++            isActiveMethod = runCatching { bridgeClass.getMethod("isActive") }.getOrNull()
++        } catch (_: Throwable) {
++            publishMethod = null
++            isActiveMethod = null
 +            if (!bridgeMissingLogged) {
 +                bridgeMissingLogged = true
 +                android.util.Log.w("KaraokeSpectrum", "pcm bridge unavailable")
 +            }
-+            null
 +        }
 +    }
 +
@@ -363,11 +573,173 @@ index 0000000..0c96784
 +            value == C.ENCODING_PCM_32BIT_BIG_ENDIAN
 +    }
 +}
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/auto/AutoSearch.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/auto/AutoSearch.kt
+new file mode 100644
+index 0000000..1f9a083
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/auto/AutoSearch.kt
+@@ -0,0 +1,22 @@
++package com.doublesymmetry.trackplayer.auto
++
++import java.text.Normalizer
++import java.util.Locale
++
++/** Accent/punctuation insensitive, whole-token matching: weak fragments never autoplay. */
++object AutoSearch {
++    fun normalize(value: String): String = Normalizer.normalize(value, Normalizer.Form.NFD)
++        .replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
++        .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
++
++    fun score(query: String, vararg fields: String): Int {
++        val target = normalize(query)
++        if (target.isBlank()) return 0
++        val normalized = fields.map(::normalize)
++        if (normalized.any { it == target }) return 100
++        val words = normalized.flatMap { it.split(' ') }.toSet()
++        val requested = target.split(' ')
++        if (!requested.all { it in words }) return 0
++        return 50 + requested.size.coerceAtMost(20)
++    }
++}
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/auto/StaySoundAutoState.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/auto/StaySoundAutoState.kt
+new file mode 100644
+index 0000000..1c4ae0e
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/auto/StaySoundAutoState.kt
+@@ -0,0 +1,74 @@
++package com.doublesymmetry.trackplayer.auto
++
++import android.content.Context
++import android.content.SharedPreferences
++import org.json.JSONArray
++import org.json.JSONObject
++
++/** Durable car edits; revision acknowledgements never discard a newer command. */
++object StaySoundAutoState {
++    fun preferences(context: Context): SharedPreferences =
++        context.getSharedPreferences("staysound_android_auto", Context.MODE_PRIVATE)
++
++    @Synchronized
++    fun pending(context: Context): JSONObject {
++        val prefs = preferences(context)
++        return JSONObject().apply {
++            put("revision", prefs.getLong("revision", 0))
++            put("favorites", JSONObject(prefs.getString("favorite_edits", "{}")!!))
++            if (prefs.getBoolean("history_dirty", false)) {
++                put("recentlyPlayedIds", JSONArray(prefs.getString("recent_ids", "[]")!!))
++            }
++            prefs.getString("control_edits", null)?.let { put("controls", JSONObject(it)) }
++            if (prefs.getBoolean("car_queue", false)) {
++                prefs.getString("playback", null)?.let { put("playback", JSONObject(it)) }
++            }
++        }
++    }
++
++    @Synchronized
++    fun acknowledge(context: Context, revision: Long) {
++        val prefs = preferences(context)
++        if (prefs.getLong("revision", 0) != revision) return
++        prefs.edit().remove("favorite_edits").remove("control_edits")
++            .putBoolean("history_dirty", false).apply()
++    }
++
++    @Synchronized
++    fun favorite(context: Context, id: String, value: Boolean) {
++        val prefs = preferences(context)
++        val edits = JSONObject(prefs.getString("favorite_edits", "{}")!!).put(id, value)
++        prefs.edit().putString("favorite_edits", edits.toString())
++            .putLong("revision", prefs.getLong("revision", 0) + 1).apply()
++    }
++
++    @Synchronized
++    fun controls(context: Context, shuffle: Boolean, repeat: Int) {
++        val prefs = preferences(context)
++        prefs.edit().putString("control_edits", JSONObject().apply {
++            put("shuffleEnabled", shuffle)
++            put("repeatMode", when (repeat) { 1 -> "one"; 2 -> "all"; else -> "off" })
++        }.toString()).putLong("revision", prefs.getLong("revision", 0) + 1).apply()
++    }
++
++    @Synchronized
++    fun playback(context: Context, id: String, ids: List<String>, position: Long, orderedIds: List<String>) {
++        if (id.isBlank()) return
++        val prefs = preferences(context)
++        val previous = JSONObject(prefs.getString("playback", "{}")!!)
++        val editor = prefs.edit().putString("playback", JSONObject().apply {
++            put("currentTrackId", id)
++            put("queueIds", JSONArray(ids))
++            put("orderedQueueIds", JSONArray(orderedIds))
++            put("position", position.coerceAtLeast(0))
++        }.toString())
++        if (previous.optString("currentTrackId") != id) {
++            val recent = JSONArray(prefs.getString("recent_ids", "[]")!!)
++            val next = listOf(id) + (0 until recent.length()).map { recent.optString(it) }.filter { it != id }
++            editor.putString("recent_ids", JSONArray(next.take(50)).toString())
++                .putBoolean("history_dirty", true)
++                .putLong("revision", prefs.getLong("revision", 0) + 1)
++        }
++        editor.apply()
++    }
++}
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/Track.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/Track.kt
+index 6527258..65c5f42 100644
+--- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/Track.kt
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/Track.kt
+@@ -39,7 +39,7 @@ class Track
+             artist = artist,
+             title = title,
+             albumTitle = album,
+-            artwork = artwork.toString(),
++            artwork = artwork?.toString(),
+             duration = duration,
+             options = AudioItemOptions(headers, userAgent, resourceId),
+             mediaId = mediaId
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/TrackMetadata.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/TrackMetadata.kt
+index fb92033..6adb88d 100644
+--- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/TrackMetadata.kt
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/model/TrackMetadata.kt
+@@ -19,20 +19,23 @@ abstract class TrackMetadata {
+     var mediaId: String? = null
+ 
+     open fun setMetadata(context: Context, bundle: Bundle?, ratingType: Int) {
+-        artwork = BundleUtils.getUri(context, bundle, "artwork")
+-        title = bundle!!.getString("title")
+-        artist = bundle.getString("artist")
+-        album = bundle.getString("album")
+-        date = bundle.getString("date")
+-        genre = bundle.getString("genre")
+-        mediaId = bundle.getString("mediaId")
++        if (bundle == null) return
++        if (bundle.containsKey("artwork")) {
++            BundleUtils.getUri(context, bundle, "artwork")?.let { artwork = it }
++        }
++        if (bundle.containsKey("title")) title = bundle.getString("title")
++        if (bundle.containsKey("artist")) artist = bundle.getString("artist")
++        if (bundle.containsKey("album")) album = bundle.getString("album")
++        if (bundle.containsKey("date")) date = bundle.getString("date")
++        if (bundle.containsKey("genre")) genre = bundle.getString("genre")
++        if (bundle.containsKey("mediaId")) mediaId = bundle.getString("mediaId")
+ 
+-        duration = if (bundle.containsKey("duration")) {
+-            bundle.getDouble("duration").toMilliseconds()
+-        } else {
+-            null
++        if (bundle.containsKey("duration")) {
++            duration = bundle.getDouble("duration").toMilliseconds()
+         }
+ 
+-        rating = BundleUtils.getRating(bundle, "rating", ratingType)
++        if (bundle.containsKey("rating")) {
++            rating = BundleUtils.getRating(bundle, "rating", ratingType)
++        }
+     }
+ }
+\ No newline at end of file
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index b495b5a..d9e8f5d 100644
+index b495b5a..41da3be 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-@@ -3,6 +3,7 @@ package com.doublesymmetry.trackplayer.service
+@@ -3,11 +3,14 @@ package com.doublesymmetry.trackplayer.service
  import android.annotation.SuppressLint
  import android.app.*
  import android.content.Intent
@@ -375,7 +747,14 @@ index b495b5a..d9e8f5d 100644
  import android.graphics.Bitmap
  import android.net.Uri
  import android.os.Binder
-@@ -28,6 +29,8 @@ import androidx.media3.session.MediaSession
+ import android.os.Build
+ import android.os.Bundle
++import android.os.Handler
++import android.os.Looper
+ import android.os.IBinder
+ import android.provider.Settings
+ import android.view.KeyEvent
+@@ -28,8 +31,13 @@ import androidx.media3.session.MediaSession
  import androidx.media3.session.SessionCommand
  import androidx.media3.session.SessionCommands
  import androidx.media3.session.SessionResult
@@ -383,8 +762,13 @@ index b495b5a..d9e8f5d 100644
 +import androidx.media3.session.MediaLibraryService.MediaLibrarySession
  import com.doublesymmetry.kotlinaudio.models.*
  import com.doublesymmetry.kotlinaudio.players.QueuedAudioPlayer
++import com.doublesymmetry.trackplayer.auto.StaySoundAutoState
++import com.doublesymmetry.trackplayer.auto.AutoSearch
++import com.doublesymmetry.trackplayer.R
  import com.doublesymmetry.trackplayer.HeadlessJsMediaService
-@@ -44,6 +47,7 @@ import com.doublesymmetry.trackplayer.module.MusicEvents.Companion.METADATA_PAYL
+ import com.doublesymmetry.trackplayer.extensions.NumberExt.Companion.toMilliseconds
+ import com.doublesymmetry.trackplayer.extensions.NumberExt.Companion.toSeconds
+@@ -44,6 +52,7 @@ import com.doublesymmetry.trackplayer.module.MusicEvents.Companion.METADATA_PAYL
  import com.doublesymmetry.trackplayer.utils.BundleUtils
  import com.doublesymmetry.trackplayer.utils.BundleUtils.setRating
  import com.doublesymmetry.trackplayer.utils.CoilBitmapLoader
@@ -392,7 +776,7 @@ index b495b5a..d9e8f5d 100644
  import com.facebook.react.bridge.Arguments
  import com.facebook.react.jstasks.HeadlessJsTaskConfig
  import com.google.common.collect.ImmutableList
-@@ -51,7 +55,9 @@ import com.google.common.util.concurrent.Futures
+@@ -51,7 +60,9 @@ import com.google.common.util.concurrent.Futures
  import com.google.common.util.concurrent.ListenableFuture
  import kotlinx.coroutines.*
  import kotlinx.coroutines.flow.flow
@@ -402,7 +786,7 @@ index b495b5a..d9e8f5d 100644
  import java.util.concurrent.TimeUnit
  import kotlin.system.exitProcess
  
-@@ -70,6 +76,32 @@ class MusicService : HeadlessJsMediaService() {
+@@ -70,6 +81,49 @@ class MusicService : HeadlessJsMediaService() {
      private var lastWake: Long = 0
      var onStartCommandIntentValid: Boolean = true
  
@@ -414,7 +798,8 @@ index b495b5a..d9e8f5d 100644
 +        val artist: String,
 +        val album: String,
 +        val artwork: String?,
-+        val durationMs: Long?
++        val durationMs: Long?,
++        val favorite: Boolean = false
 +    )
 +
 +    private data class AutoCatalogSection(
@@ -429,13 +814,37 @@ index b495b5a..d9e8f5d 100644
 +        val tracksById: Map<String, AutoCatalogTrack>,
 +        val albums: List<AutoCatalogSection>,
 +        val artists: List<AutoCatalogSection>,
-+        val playlists: List<AutoCatalogSection>
++        val playlists: List<AutoCatalogSection>,
++        val quickAccess: JSONObject = JSONObject(),
++        val playback: JSONObject = JSONObject()
 +    )
++
++    private val autoSubscribedParents = mutableSetOf<String>()
++    private var autoPositionJob: Job? = null
++    private val autoMainHandler = Handler(Looper.getMainLooper())
++    private val autoPreferencesListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
++        if (key == AUTO_CATALOG_KEY || key == "favorite_edits") autoMainHandler.post {
++            if (!::mediaSession.isInitialized) return@post
++            if (key == AUTO_CATALOG_KEY) applyAutoControls()
++            refreshAutoButtons()
++            autoSubscribedParents.toList().forEach {
++                mediaSession.notifyChildrenChanged(it, getCatalogChildren(it).size, null)
++            }
++        }
++    }
 +
      fun acquireWakeLock() {
          acquireWakeLockNow(this)
      }
-@@ -139,6 +171,34 @@ class MusicService : HeadlessJsMediaService() {
+@@ -118,6 +172,7 @@ class MusicService : HeadlessJsMediaService() {
+                 )
+             )
+             .build()
++        getCatalogPreferences().registerOnSharedPreferenceChangeListener(autoPreferencesListener)
+         super.onCreate()
+     }
+ 
+@@ -139,6 +194,34 @@ class MusicService : HeadlessJsMediaService() {
              return (player.currentItem as TrackAudioItem?)?.track
          }
  
@@ -470,7 +879,7 @@ index b495b5a..d9e8f5d 100644
      val state
          get() = player.playerState
  
-@@ -209,6 +269,17 @@ class MusicService : HeadlessJsMediaService() {
+@@ -209,8 +292,47 @@ class MusicService : HeadlessJsMediaService() {
              wakeMode = playerOptions?.getInt(WAKE_MODE, 0) ?: 0
          )
          player = QueuedAudioPlayer(this@MusicService, options)
@@ -487,8 +896,65 @@ index b495b5a..d9e8f5d 100644
 +        })
          fakePlayer.release()
          mediaSession.player = player.forwardingPlayer
++        player.exoPlayer.addListener(object : Player.Listener {
++            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
++                if (getCatalogPreferences().getBoolean("car_queue", false) && currentTrack?.artwork == null) {
++                    loadAutoCatalogSnapshot().tracksById[currentAutoId()]?.artwork?.let { artwork ->
++                        updateNowPlayingMetadata(Bundle().apply { putString("artwork", artwork) })
++                    }
++                }
++                persistAutoPlayback()
++                refreshAutoButtons()
++                listOf(AUTO_HOME_ID, AUTO_RECENT_ID).forEach {
++                    if (it in autoSubscribedParents) {
++                        mediaSession.notifyChildrenChanged(it, getCatalogChildren(it).size, null)
++                    }
++                }
++            }
++            override fun onIsPlayingChanged(isPlaying: Boolean) { persistAutoPlayback() }
++            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
++                persistAutoPlayback()
++            }
++        })
++        applyAutoControls()
++        refreshAutoButtons()
++        autoPositionJob = scope.launch {
++            while (isActive) {
++                delay(5000)
++                if (player.isPlaying) persistAutoPlayback()
++            }
++        }
          observeEvents()
-@@ -343,6 +414,43 @@ class MusicService : HeadlessJsMediaService() {
+     }
+ 
+@@ -238,7 +360,9 @@ class MusicService : HeadlessJsMediaService() {
+ 
+         player.alwaysPauseOnInterruption =
+             androidOptions?.getBoolean(PAUSE_ON_INTERRUPTION_KEY) ?: false
+-        player.shuffleMode = androidOptions?.getBoolean(SHUFFLE_KEY) ?: false
++        if (androidOptions?.containsKey(SHUFFLE_KEY) == true) {
++            player.shuffleMode = androidOptions.getBoolean(SHUFFLE_KEY)
++        }
+ 
+         // setup progress update events if configured
+         progressUpdateJob?.cancel()
+@@ -302,6 +426,7 @@ class MusicService : HeadlessJsMediaService() {
+             v.sessionCommand?.let { sessionCommandsBuilder.add(it) }
+         }
+ 
++        autoCommands().forEach { sessionCommandsBuilder.add(it) }
+         sessionCommands = sessionCommandsBuilder.build()
+         playerCommands = playerCommandsBuilder.build()
+ 
+@@ -317,6 +442,7 @@ class MusicService : HeadlessJsMediaService() {
+                 playerCommands!!
+             )
+         }
++        refreshAutoButtons()
+     }
+ 
+     @MainThread
+@@ -343,6 +469,80 @@ class MusicService : HeadlessJsMediaService() {
          }
      }
  
@@ -508,6 +974,7 @@ index b495b5a..d9e8f5d 100644
 +
 +    @MainThread
 +    fun playNativeLibraryQueue(tracks: List<Track>, startIndex: Int, requestedAt: Long) {
++        getCatalogPreferences().edit().putBoolean("car_queue", false).apply()
 +        prepareNativeLibraryPlayback()
 +        libraryStartupListener?.let { player.exoPlayer.removeListener(it) }
 +        val listener = object : Player.Listener {
@@ -529,16 +996,292 @@ index b495b5a..d9e8f5d 100644
 +        player.replaceForPlayback(tracks.map { it.toAudioItem() }, startIndex)
 +    }
 +
++    @MainThread
++    fun skipNativeLibraryQueue(targetIndex: Int) {
++        if (!::player.isInitialized || targetIndex !in player.items.indices) return
++        getCatalogPreferences().edit().putBoolean("car_queue", false).apply()
++        player.exoPlayer.playWhenReady = true
++        player.exoPlayer.seekTo(targetIndex, 0L)
++        player.exoPlayer.prepare()
++    }
++
++    @MainThread
++    fun insertAndPlayNativeLibraryTrack(track: Track, insertAt: Int, dropIndex: Int): Int {
++        getCatalogPreferences().edit().putBoolean("car_queue", false).apply()
++        prepareNativeLibraryPlayback()
++        val safeInsert = insertAt.coerceIn(0, player.items.size)
++        player.add(listOf(track.toAudioItem()), safeInsert)
++        var playIndex = safeInsert
++        if (dropIndex in player.items.indices && player.items.size > 1) {
++            player.remove(dropIndex)
++            if (dropIndex < playIndex) playIndex--
++        }
++        player.exoPlayer.playWhenReady = true
++        player.exoPlayer.seekTo(playIndex, 0L)
++        player.exoPlayer.prepare()
++        return playIndex
++    }
++
++    @MainThread
++    fun replaceAroundCurrentNativeQueue(before: List<Track>, after: List<Track>, expectedCurrentId: String): Boolean {
++        if (!::player.isInitialized) return false
++        val activeId = currentTrack?.let { it.mediaId?.takeIf(String::isNotBlank) ?: it.originalItem.getString("id") }.orEmpty()
++        if (activeId.isEmpty() || activeId != expectedCurrentId) return false
++        getCatalogPreferences().edit().putBoolean("car_queue", false).apply()
++        player.replaceAroundCurrent(before.map { it.toAudioItem() }, after.map { it.toAudioItem() })
++        return true
++    }
++
      @MainThread
      fun add(track: Track) {
          add(listOf(track))
-@@ -857,6 +965,339 @@ class MusicService : HeadlessJsMediaService() {
+@@ -350,18 +550,21 @@ class MusicService : HeadlessJsMediaService() {
+ 
+     @MainThread
+     fun add(tracks: List<Track>) {
++        getCatalogPreferences().edit().putBoolean("car_queue", false).apply()
+         val items = tracks.map { it.toAudioItem() }
+         player.add(items)
+     }
+ 
+     @MainThread
+     fun add(tracks: List<Track>, atIndex: Int) {
++        getCatalogPreferences().edit().putBoolean("car_queue", false).apply()
+         val items = tracks.map { it.toAudioItem() }
+         player.add(items, atIndex)
+     }
+ 
+     @MainThread
+     fun load(track: Track) {
++        getCatalogPreferences().edit().putBoolean("car_queue", false).apply()
+         player.load(track.toAudioItem())
+     }
+ 
+@@ -488,11 +691,22 @@ class MusicService : HeadlessJsMediaService() {
+ 
+     @MainThread
+     fun updateMetadataForTrack(index: Int, bundle: Bundle) {
+-        tracks[index].let { currentTrack ->
+-            currentTrack.setMetadata(reactContext, bundle, 0)
+-
+-            player.replaceItem(index, currentTrack.toAudioItem())
++        val currentTrack = tracks.getOrNull(index) ?: return
++        val prevTitle = currentTrack.title
++        val prevArtist = currentTrack.artist
++        val prevAlbum = currentTrack.album
++        val prevShareableArtwork = StaySoundArtworkProvider.toShareableUri(currentTrack.artwork?.toString())
++        currentTrack.setMetadata(reactContext ?: this, bundle, 0)
++        val nextShareableArtwork = StaySoundArtworkProvider.toShareableUri(currentTrack.artwork?.toString())
++        if (
++            currentTrack.title == prevTitle &&
++            currentTrack.artist == prevArtist &&
++            currentTrack.album == prevAlbum &&
++            nextShareableArtwork == prevShareableArtwork
++        ) {
++            return
+         }
++        player.replaceItem(index, currentTrack.toAudioItem())
+     }
+ 
+     @MainThread
+@@ -792,6 +1006,10 @@ class MusicService : HeadlessJsMediaService() {
+ 
+     @MainThread
+     override fun onDestroy() {
++        persistAutoPlayback()
++        autoPositionJob?.cancel()
++        getCatalogPreferences().unregisterOnSharedPreferenceChangeListener(autoPreferencesListener)
++        autoMainHandler.removeCallbacksAndMessages(null)
+         if (::player.isInitialized) {
+             Timber.d("Releasing media session and destroying player")
+             mediaSession.release()
+@@ -857,6 +1075,561 @@ class MusicService : HeadlessJsMediaService() {
          return null
      }
  
++    private fun jsonIds(array: org.json.JSONArray?): List<String> =
++        if (array == null) emptyList() else (0 until array.length()).map { array.optString(it) }.filter { it.isNotBlank() }
++
++    private fun currentAutoId(): String = if (::player.isInitialized) {
++        player.exoPlayer.currentMediaItem?.mediaId?.takeIf { it.isNotBlank() }
++            ?: currentTrack?.originalItem?.getString("id").orEmpty()
++    } else ""
++
++    private fun autoPlayback(snapshot: AutoCatalogSnapshot): JSONObject {
++        val stored = getCatalogPreferences().getString("playback", null)?.let(::JSONObject)
++        return stored?.takeIf { it.optString("currentTrackId") in snapshot.tracksById } ?: snapshot.playback
++    }
++
++    private fun persistAutoPlayback() {
++        if (!::player.isInitialized) return
++        val id = currentAutoId()
++        if (id.isBlank()) return
++        val ids = tracks.mapNotNull { it.mediaId?.takeIf(String::isNotBlank) ?: it.originalItem.getString("id") }
++        val timeline = player.exoPlayer.currentTimeline
++        val ordered = mutableListOf<String>()
++        var index = timeline.getFirstWindowIndex(player.shuffleMode)
++        while (index != C.INDEX_UNSET && ordered.size < timeline.windowCount) {
++            ids.getOrNull(index)?.let { ordered.add(it) }
++            index = timeline.getNextWindowIndex(index, Player.REPEAT_MODE_OFF, player.shuffleMode)
++        }
++        StaySoundAutoState.playback(this, id, ids, player.exoPlayer.currentPosition, ordered)
++    }
++
++    private fun isAutoFavorite(track: AutoCatalogTrack): Boolean {
++        val edits = JSONObject(getCatalogPreferences().getString("favorite_edits", "{}")!!)
++        return if (edits.has(track.id)) edits.optBoolean(track.id) else track.favorite
++    }
++
++    private fun autoCommands() = listOf(AUTO_FAVORITE_ACTION, AUTO_SHUFFLE_ACTION, AUTO_REPEAT_ACTION)
++        .map { SessionCommand(it, Bundle.EMPTY) }
++
++    private fun autoSessionCommands(): SessionCommands {
++        val builder = (sessionCommands ?: MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS).buildUpon()
++        autoCommands().forEach { builder.add(it) }
++        return builder.build()
++    }
++
++    private fun autoLayout(): List<CommandButton> {
++        val current = loadAutoCatalogSnapshot().tracksById[currentAutoId()]
++        val liked = current?.let(::isAutoFavorite) ?: false
++        val shuffle = ::player.isInitialized && player.shuffleMode
++        val repeat = if (::player.isInitialized) player.exoPlayer.repeatMode else Player.REPEAT_MODE_OFF
++        fun button(action: String, label: String, icon: Int, enabled: Boolean = true) = CommandButton.Builder()
++            .setDisplayName(label).setIconResId(icon).setSessionCommand(SessionCommand(action, Bundle.EMPTY))
++            .setEnabled(enabled).build()
++        return customLayout + listOf(
++            button(AUTO_FAVORITE_ACTION, if (liked) "Quitar de favoritos" else "Añadir a favoritos",
++                if (liked) R.drawable.staysound_auto_favorite_on else R.drawable.staysound_auto_favorite, current != null),
++            button(AUTO_SHUFFLE_ACTION, if (shuffle) "Desactivar aleatorio" else "Activar aleatorio",
++                if (shuffle) R.drawable.staysound_auto_shuffle_on else R.drawable.staysound_auto_shuffle),
++            button(AUTO_REPEAT_ACTION, when (repeat) {
++                Player.REPEAT_MODE_ALL -> "Repetir una canción"
++                Player.REPEAT_MODE_ONE -> "Desactivar repetición"
++                else -> "Repetir todo"
++            }, when (repeat) {
++                Player.REPEAT_MODE_ONE -> R.drawable.staysound_auto_repeat_one
++                Player.REPEAT_MODE_ALL -> R.drawable.staysound_auto_repeat_on
++                else -> R.drawable.staysound_auto_repeat
++            })
++        )
++    }
++
++    private fun isAutoOrNotificationController(controller: MediaSession.ControllerInfo): Boolean {
++        return mediaSession.isMediaNotificationController(controller) ||
++            mediaSession.isAutomotiveController(controller) ||
++            mediaSession.isAutoCompanionController(controller)
++    }
++
++    private fun refreshAutoButtons() {
++        if (!::mediaSession.isInitialized) return
++        val targets = mediaSession.connectedControllers.filter(::isAutoOrNotificationController)
++        if (targets.isEmpty()) return
++        val commands = autoSessionCommands()
++        val layout = autoLayout()
++        targets.forEach {
++            mediaSession.setAvailableCommands(it, commands,
++                playerCommands ?: MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
++            mediaSession.setCustomLayout(it, layout)
++        }
++    }
++
++    private fun applyAutoControls() {
++        if (!::player.isInitialized) return
++        val controls = getCatalogPreferences().getString("control_edits", null)?.let(::JSONObject)
++            ?: loadAutoCatalogSnapshot().playback
++        val targetShuffle = controls.optBoolean("shuffleEnabled", false)
++        val targetRepeat = when (controls.optString("repeatMode")) {
++            "all" -> Player.REPEAT_MODE_ALL
++            "one" -> Player.REPEAT_MODE_ONE
++            else -> Player.REPEAT_MODE_OFF
++        }
++        var changed = false
++        if (player.shuffleMode != targetShuffle) {
++            player.shuffleMode = targetShuffle
++            changed = true
++        }
++        if (player.exoPlayer.repeatMode != targetRepeat) {
++            player.exoPlayer.repeatMode = targetRepeat
++            changed = true
++        }
++        if (changed) persistAutoPlayback()
++    }
++
++    private fun searchAutoCatalog(query: String): List<MediaItem> {
++        val snapshot = loadAutoCatalogSnapshot()
++        return snapshot.tracksById.values.map { it to AutoSearch.score(query, it.title, it.artist, it.album) }
++            .filter { it.second > 0 }.sortedByDescending { it.second }.take(100)
++            .map { buildPlayableCatalogItem(it.first) }
++    }
++
++    /** Media3 supplies voice queries here even when no React runtime has started. */
++    private fun resolveAutoSearchItems(items: List<MediaItem>): List<MediaItem> {
++        val request = items.firstOrNull()?.requestMetadata ?: return items
++        val query = request.searchQuery ?: return items
++        val snapshot = loadAutoCatalogSnapshot()
++        val extras = request.extras
++        val title = extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_TITLE).orEmpty()
++        val artist = extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_ARTIST).orEmpty()
++        val album = extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_ALBUM).orEmpty()
++        val playlist = extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_PLAYLIST).orEmpty()
++        var focus = extras?.getString(android.provider.MediaStore.EXTRA_MEDIA_FOCUS).orEmpty().substringAfterLast('/')
++        if (listOf(query, title, artist, album, playlist).all { it.isBlank() }) {
++            val id = autoPlayback(snapshot).optString("currentTrackId").ifBlank {
++                getCatalogTrackIds(AUTO_RECENT_ID, snapshot).firstOrNull().orEmpty()
++            }
++            return snapshot.tracksById[id]?.let { listOf(buildPlayableCatalogItem(it, AUTO_RESUME_ID)) } ?: emptyList()
++        }
++        fun selectSection(sections: List<AutoCatalogSection>, name: String): AutoCatalogSection? {
++            val matches = sections.map { it to AutoSearch.score(name, it.name) }.filter { it.second > 0 }
++                .sortedByDescending { it.second }
++            return if (matches.size == 1 || (matches.size > 1 && matches[0].second > matches[1].second)) matches[0].first else null
++        }
++        if (focus.isBlank() && listOf(title, artist, album, playlist).all { it.isBlank() }) {
++            val target = AutoSearch.normalize(query)
++            val exactTitle = snapshot.tracksById.values.any { AutoSearch.normalize(it.title) == target }
++            if (!exactTitle && snapshot.artists.any { AutoSearch.normalize(it.name) == target }) focus = "artist"
++            else if (!exactTitle && snapshot.albums.any { AutoSearch.normalize(it.name) == target }) focus = "album"
++        }
++        var parent: String? = null
++        var ids: List<String> = emptyList()
++        if (AutoSearch.normalize(query) in listOf("favoritos", "mis favoritos")) {
++            parent = AUTO_FAVORITES_ID
++            ids = getCatalogTrackIds(parent, snapshot)
++        } else if (playlist.isNotBlank() || focus == "playlist") {
++            val section = selectSection(snapshot.playlists, playlist.ifBlank { query }) ?: return emptyList()
++            parent = "$AUTO_PLAYLIST_PREFIX${section.id}"
++            ids = section.trackIds
++        } else if (album.isNotBlank() || focus == "album") {
++            val candidates = snapshot.albums.filter { artist.isBlank() || AutoSearch.score(artist, it.subtitle.orEmpty()) > 0 }
++            val section = selectSection(candidates, album.ifBlank { query }) ?: return emptyList()
++            parent = "$AUTO_ALBUM_PREFIX${section.id}"
++            ids = section.trackIds
++        } else if (artist.isNotBlank() || focus == "artist") {
++            val section = selectSection(snapshot.artists, artist.ifBlank { query }) ?: return emptyList()
++            parent = "$AUTO_ARTIST_PREFIX${section.id}"
++            ids = section.trackIds
++        }
++        val candidates = (if (parent != null) ids.mapNotNull { snapshot.tracksById[it] } else snapshot.tracksById.values.toList())
++        val ranked = candidates.mapNotNull { track ->
++            val constraints = listOf(title to track.title, artist to track.artist, album to track.album)
++            if (constraints.any { (q, field) -> q.isNotBlank() && AutoSearch.score(q, field) == 0 }) return@mapNotNull null
++            val explicit = constraints.sumOf { (q, field) -> AutoSearch.score(q, field) }
++            val score = if (parent != null && title.isBlank()) 1 else
++                explicit.takeIf { it > 0 } ?: AutoSearch.score(query, track.title, track.artist, track.album)
++            if (score > 0) track to score else null
++        }.sortedByDescending { it.second }
++        if (ranked.isEmpty()) return emptyList()
++        if (parent == null && ranked.size > 1 && ranked[0].second == ranked[1].second
++            && AutoSearch.normalize(ranked[0].first.title) != AutoSearch.normalize(ranked[1].first.title)) return emptyList()
++        return listOf(buildPlayableCatalogItem(ranked.first().first, parent))
++    }
++
 +    private fun getCatalogPreferences(): SharedPreferences {
 +        return getSharedPreferences(AUTO_CATALOG_PREFS_NAME, MODE_PRIVATE)
 +    }
++
++    private var cachedAutoJson: String? = null
++    private var cachedAutoSnapshot: AutoCatalogSnapshot? = null
 +
 +    private fun loadAutoCatalogSnapshot(): AutoCatalogSnapshot {
 +        val rawJson = getCatalogPreferences().getString(AUTO_CATALOG_KEY, null)
@@ -546,6 +1289,7 @@ index b495b5a..d9e8f5d 100644
 +            return AutoCatalogSnapshot(emptyMap(), emptyList(), emptyList(), emptyList())
 +        }
 +
++        if (rawJson == cachedAutoJson) cachedAutoSnapshot?.let { return it }
 +        return try {
 +            val root = JSONObject(rawJson)
 +            val tracks = root.optJSONArray("tracks")
@@ -570,7 +1314,8 @@ index b495b5a..d9e8f5d 100644
 +                                artist = item.optString("artist", "Unknown Artist"),
 +                                album = item.optString("album", "Unknown Album"),
 +                                artwork = item.optString("artwork").takeIf { it.isNotBlank() },
-+                                durationMs = item.optLong("duration").takeIf { it > 0 }
++                                durationMs = item.optLong("duration").takeIf { it > 0 },
++                                favorite = item.optBoolean("favorite")
 +                            )
 +                        )
 +                    }
@@ -581,8 +1326,10 @@ index b495b5a..d9e8f5d 100644
 +                tracksById = tracksById,
 +                albums = parseCatalogSections(albums),
 +                artists = parseCatalogSections(artists),
-+                playlists = parseCatalogSections(playlists)
-+            )
++                playlists = parseCatalogSections(playlists),
++                quickAccess = root.optJSONObject("quickAccess") ?: JSONObject(),
++                playback = root.optJSONObject("playback") ?: JSONObject()
++            ).also { cachedAutoJson = rawJson; cachedAutoSnapshot = it }
 +        } catch (error: Exception) {
 +            Timber.w(error, "Failed to parse Android Auto catalog")
 +            AutoCatalogSnapshot(emptyMap(), emptyList(), emptyList(), emptyList())
@@ -626,7 +1373,8 @@ index b495b5a..d9e8f5d 100644
 +        mediaId: String,
 +        title: String,
 +        subtitle: String? = null,
-+        artwork: String? = null
++        artwork: String? = null,
++        grid: Boolean = false
 +    ): MediaItem {
 +        return MediaItem.Builder()
 +            .setMediaId(mediaId)
@@ -636,6 +1384,13 @@ index b495b5a..d9e8f5d 100644
 +                    .setIsPlayable(false)
 +                    .setTitle(title)
 +                    .setArtist(subtitle)
++                    .setExtras(Bundle().apply {
++                        putInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_BROWSABLE,
++                            if (grid) MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM
++                            else MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
++                        putInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_PLAYABLE,
++                            MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
++                    })
 +                    .setArtworkUri(shareableArtworkUri(artwork))
 +                    .build()
 +            )
@@ -666,6 +1421,13 @@ index b495b5a..d9e8f5d 100644
 +
 +    private fun getCatalogTrackIds(parentId: String, snapshot: AutoCatalogSnapshot): List<String> {
 +        return when {
++            parentId == AUTO_FAVORITES_ID -> snapshot.tracksById.values.filter { isAutoFavorite(it) }.map { it.id }
++            parentId == AUTO_RECENT_ID -> {
++                val native = jsonIds(org.json.JSONArray(getCatalogPreferences().getString("recent_ids", "[]")!!))
++                (native + jsonIds(snapshot.quickAccess.optJSONArray("recent"))).distinct().filter { it in snapshot.tracksById }.take(50)
++            }
++            parentId == AUTO_ADDED_ID -> jsonIds(snapshot.quickAccess.optJSONArray("added")).filter { it in snapshot.tracksById }
++            parentId == AUTO_RESUME_ID -> jsonIds(autoPlayback(snapshot).optJSONArray("queueIds")).filter { it in snapshot.tracksById }
 +            parentId == AUTO_SONGS_ID -> snapshot.tracksById.keys.toList()
 +            parentId.startsWith(AUTO_ALBUM_PREFIX) ->
 +                snapshot.albums.find { it.id == parentId.removePrefix(AUTO_ALBUM_PREFIX) }?.trackIds
@@ -704,16 +1466,8 @@ index b495b5a..d9e8f5d 100644
 +            ?: snapshot.albums.firstOrNull { it.trackIds.contains(trackId) }?.trackIds
 +            ?: listOf(trackId)
 +
-+        val selectedIndex = contextTrackIds.indexOf(trackId)
-+        val windowStart = if (contextTrackIds.size > AUTO_MAX_QUEUE_SIZE) {
-+            (selectedIndex - AUTO_QUEUE_LOOKBEHIND)
-+                .coerceIn(0, contextTrackIds.size - AUTO_MAX_QUEUE_SIZE)
-+        } else {
-+            0
-+        }
-+        val tracks = contextTrackIds
-+            .subList(windowStart, minOf(contextTrackIds.size, windowStart + AUTO_MAX_QUEUE_SIZE))
-+            .mapNotNull { snapshot.tracksById[it] }
++        // The complete context stays in ExoPlayer; large playlists must not stop at a window boundary.
++        val tracks = contextTrackIds.mapNotNull { snapshot.tracksById[it] }
 +        val index = tracks.indexOfFirst { it.id == trackId }
 +
 +        return if (index >= 0) tracks to index else listOf(snapshot.tracksById.getValue(trackId)) to 0
@@ -727,6 +1481,7 @@ index b495b5a..d9e8f5d 100644
 +                    .setIsBrowsable(false)
 +                    .setIsPlayable(true)
 +                    .setTitle(track.title)
++                    .setUserRating(androidx.media3.common.ThumbRating(isAutoFavorite(track)))
 +                    .setArtist(track.artist)
 +                    .setAlbumTitle(track.album)
 +                    .setArtworkUri(shareableArtworkUri(track.artwork))
@@ -748,6 +1503,7 @@ index b495b5a..d9e8f5d 100644
 +                    .setIsBrowsable(false)
 +                    .setIsPlayable(true)
 +                    .setTitle(track.title)
++                    .setUserRating(androidx.media3.common.ThumbRating(isAutoFavorite(track)))
 +                    .setArtist(track.artist)
 +                    .setAlbumTitle(track.album)
 +                    .setArtworkUri(shareableArtworkUri(track.artwork))
@@ -794,29 +1550,36 @@ index b495b5a..d9e8f5d 100644
 +        }
 +    }
 +
-+    private fun buildNativeTrack(track: AutoCatalogTrack): Track {
++    private fun buildNativeTrack(track: AutoCatalogTrack, includeArtwork: Boolean = false): Track {
 +        val bundle = Bundle().apply {
 +            putString("url", track.uri)
 +            putString("title", track.title)
 +            putString("artist", track.artist)
 +            putString("album", track.album)
 +            putString("mediaId", track.id)
-+            track.artwork?.let { putString("artwork", it) }
++            if (includeArtwork) {
++                track.artwork?.let { putString("artwork", it) }
++            }
 +            track.durationMs?.let { putDouble("duration", it.toDouble() / 1000.0) }
 +        }
 +
 +        return Track(this, bundle, ratingType)
 +    }
 +
-+    private fun playCatalogSelection(tracks: List<AutoCatalogTrack>, startIndex: Int) {
++    private fun playCatalogSelection(tracks: List<AutoCatalogTrack>, startIndex: Int, positionMs: Long = 0) {
 +        if (tracks.isEmpty()) return
 +
 +        ensurePlayerInitializedForCatalogPlayback()
 +
-+        val audioItems = tracks.map(::buildNativeTrack).map { it.toAudioItem() }
-+        val safeIndex = startIndex.coerceIn(0, audioItems.lastIndex)
++        getCatalogPreferences().edit().putBoolean("car_queue", true).apply()
++        val safeIndex = startIndex.coerceIn(0, tracks.lastIndex)
++        val audioItems = tracks.mapIndexed { index, item ->
++            buildNativeTrack(item, includeArtwork = index == safeIndex).toAudioItem()
++        }
 +
-+        player.replaceForPlayback(audioItems, safeIndex)
++        player.replaceForPlayback(audioItems, safeIndex, positionMs.coerceAtLeast(0))
++        persistAutoPlayback()
++        refreshAutoButtons()
 +    }
 +
 +    private fun buildTrackChildren(parentId: String, snapshot: AutoCatalogSnapshot): List<MediaItem> {
@@ -829,11 +1592,33 @@ index b495b5a..d9e8f5d 100644
 +        val snapshot = loadAutoCatalogSnapshot()
 +
 +        return when {
-+            parentId == AUTO_ROOT_ID -> buildList {
-+                if (snapshot.tracksById.isNotEmpty()) add(buildBrowsableItem(AUTO_SONGS_ID, "Canciones"))
-+                if (snapshot.albums.isNotEmpty()) add(buildBrowsableItem(AUTO_ALBUMS_ID, "Albumes"))
-+                if (snapshot.artists.isNotEmpty()) add(buildBrowsableItem(AUTO_ARTISTS_ID, "Artistas"))
-+                if (snapshot.playlists.isNotEmpty()) add(buildBrowsableItem(AUTO_PLAYLISTS_ID, "Playlists"))
++            parentId == AUTO_SUGGESTED_ID -> {
++                val resumeId = autoPlayback(snapshot).optString("currentTrackId")
++                (listOf(resumeId) + getCatalogTrackIds(AUTO_RECENT_ID, snapshot)).distinct().take(6)
++                    .mapNotNull { snapshot.tracksById[it] }
++                    .map { buildPlayableCatalogItem(it, if (it.id == resumeId) AUTO_RESUME_ID else null) }
++            }
++            parentId == AUTO_ROOT_ID -> listOf(
++                buildBrowsableItem(AUTO_HOME_ID, "Inicio"),
++                buildBrowsableItem(AUTO_ALBUMS_ID, "Álbumes", grid = true),
++                buildBrowsableItem(AUTO_ARTISTS_ID, "Artistas", grid = true),
++                buildBrowsableItem(AUTO_PLAYLISTS_ID, "Playlists", grid = true)
++            )
++            parentId == AUTO_HOME_ID -> buildList {
++                val resumeId = autoPlayback(snapshot).optString("currentTrackId")
++                snapshot.tracksById[resumeId]?.let { track ->
++                    add(buildPlayableCatalogItem(track, AUTO_RESUME_ID).buildUpon().setMediaMetadata(
++                        buildPlayableCatalogItem(track).mediaMetadata.buildUpon()
++                            .setTitle("Continuar escuchando").setArtist("${track.title} · ${track.artist}").build()
++                    ).build())
++                }
++                if (getCatalogTrackIds(AUTO_FAVORITES_ID, snapshot).isNotEmpty())
++                    add(buildBrowsableItem(AUTO_FAVORITES_ID, "Favoritos"))
++                if (getCatalogTrackIds(AUTO_RECENT_ID, snapshot).isNotEmpty())
++                    add(buildBrowsableItem(AUTO_RECENT_ID, "Escuchadas recientemente"))
++                if (getCatalogTrackIds(AUTO_ADDED_ID, snapshot).isNotEmpty())
++                    add(buildBrowsableItem(AUTO_ADDED_ID, "Añadidas recientemente"))
++                add(buildBrowsableItem(AUTO_SONGS_ID, "Todas las canciones"))
 +            }
 +
 +            parentId == AUTO_SONGS_ID -> buildTrackChildren(parentId, snapshot)
@@ -872,38 +1657,107 @@ index b495b5a..d9e8f5d 100644
      @MainThread
      inner class MusicBinder : Binder() {
          val service = this@MusicService
-@@ -900,10 +1341,13 @@ class MusicService : HeadlessJsMediaService() {
+@@ -900,9 +1673,14 @@ class MusicService : HeadlessJsMediaService() {
                      "com.google.android.projection.gearhead"
                  )
              ) {
 -                // HACK: attempt to wake up activity (for legacy APM). if not, start headless.
 -                if (!selfWake(controller.packageName)) {
 -                    onStartCommand(null, 0, 0)
--                }
 +                // Always start the headless service for transport commands.
 +                // Waking the activity alone can make the first Android Auto selection
 +                // act as a warm-up tap instead of an actual playback request.
 +                onStartCommand(null, 0, 0)
 +
 +                // Best-effort wake for legacy flows, but playback should not depend on it.
-+                selfWake(controller.packageName)
++                if (!isAutomotiveController && controller.packageName != "com.google.android.projection.gearhead") {
++                    selfWake(controller.packageName)
+                 }
              }
              return if (
-                 isMediaNotificationController ||
-@@ -965,6 +1409,52 @@ class MusicService : HeadlessJsMediaService() {
-             return super.onPlaybackResumption(mediaSession, controller)
-         }
- 
+@@ -911,10 +1689,9 @@ class MusicService : HeadlessJsMediaService() {
+                 isAutoCompanionController
+             ) {
+                 MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+-                    .setCustomLayout(customLayout)
++                    .setCustomLayout(autoLayout())
+                     .setAvailableSessionCommands(
+-                        sessionCommands
+-                            ?: MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
++                        autoSessionCommands()
+                     )
+                     .setAvailablePlayerCommands(
+                         playerCommands ?: MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+@@ -931,6 +1708,32 @@ class MusicService : HeadlessJsMediaService() {
+             command: SessionCommand,
+             args: Bundle
+         ): ListenableFuture<SessionResult> {
++            if (command.customAction in autoCommands().map { it.customAction }) {
++                ensurePlayerInitializedForCatalogPlayback()
++                when (command.customAction) {
++                    AUTO_FAVORITE_ACTION -> {
++                        val track = loadAutoCatalogSnapshot().tracksById[currentAutoId()]
++                            ?: return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_BAD_VALUE))
++                        StaySoundAutoState.favorite(this@MusicService, track.id, !isAutoFavorite(track))
++                    }
++                    AUTO_SHUFFLE_ACTION -> {
++                        player.shuffleMode = !player.shuffleMode
++                        StaySoundAutoState.controls(this@MusicService, player.shuffleMode, player.exoPlayer.repeatMode)
++                    }
++                    AUTO_REPEAT_ACTION -> {
++                        player.exoPlayer.repeatMode = when (player.exoPlayer.repeatMode) {
++                            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
++                            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
++                            else -> Player.REPEAT_MODE_OFF
++                        }
++                        StaySoundAutoState.controls(this@MusicService, player.shuffleMode, player.exoPlayer.repeatMode)
++                    }
++                }
++                persistAutoPlayback()
++                refreshAutoButtons()
++                emit("playback-auto-state-changed")
++                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
++            }
+             player.forwardingPlayer.let {
+                 when (command.customAction) {
+                     CustomCommandButton.JUMP_BACKWARD.customAction -> { it.seekBack() }
+@@ -962,7 +1765,78 @@ class MusicService : HeadlessJsMediaService() {
+             emit(MusicEvents.PLAYBACK_RESUME, Bundle().apply {
+                 putString("package", controller.packageName)
+             })
+-            return super.onPlaybackResumption(mediaSession, controller)
++            val snapshot = loadAutoCatalogSnapshot()
++            val playback = autoPlayback(snapshot)
++            val id = playback.optString("currentTrackId")
++            val track = snapshot.tracksById[id] ?: return super.onPlaybackResumption(mediaSession, controller)
++            val ids = jsonIds(playback.optJSONArray("queueIds")).ifEmpty { listOf(id) }
++            val tracks = ids.mapNotNull { snapshot.tracksById[it] }.ifEmpty { listOf(track) }
++            val index = tracks.indexOfFirst { it.id == id }.coerceAtLeast(0)
++            val position = playback.optLong("position", 0).coerceAtLeast(0)
++            // RNTP's forwarding player ignores setMediaItems. Prepare its real queue, but
++            // leave playWhenReady false: the controller owns the decision to start.
++            ensurePlayerInitializedForCatalogPlayback()
++            getCatalogPreferences().edit().putBoolean("car_queue", true).apply()
++            val audioItems = tracks.mapIndexed { i, item ->
++                buildNativeTrack(item, includeArtwork = i == index).toAudioItem()
++            }
++            player.replaceForPlayback(audioItems, index, position, false)
++            return Futures.immediateFuture(MediaSession.MediaItemsWithStartPosition(
++                tracks.map(::buildResolvedPlayableItem), index, position
++            ))
++        }
++
 +        override fun onAddMediaItems(
 +            session: MediaSession,
 +            controller: MediaSession.ControllerInfo,
 +            mediaItems: List<MediaItem>
 +        ): ListenableFuture<List<MediaItem>> {
-+            if (resolveCatalogTracks(mediaItems).isEmpty()) {
++            val requestedItems = resolveAutoSearchItems(mediaItems)
++            if (resolveCatalogTracks(requestedItems).isEmpty()) {
 +                return super.onAddMediaItems(session, controller, mediaItems)
 +            }
 +
-+            val resolvedItems = resolveRequestedMediaItems(mediaItems)
++            val resolvedItems = resolveRequestedMediaItems(requestedItems)
 +            return if (resolvedItems.isNotEmpty()) {
 +                Futures.immediateFuture(resolvedItems)
 +            } else {
@@ -918,7 +1772,11 @@ index b495b5a..d9e8f5d 100644
 +            startIndex: Int,
 +            startPositionMs: Long
 +        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-+            val (resolvedTracks, safeIndex) = expandCatalogSelection(mediaItems, startIndex)
++            val requestedItems = resolveAutoSearchItems(mediaItems)
++            if (requestedItems.isEmpty() && mediaItems.any { it.requestMetadata.searchQuery != null }) {
++                return Futures.immediateFailedFuture(IllegalArgumentException("No se encontró música que coincida con la búsqueda"))
++            }
++            val (resolvedTracks, safeIndex) = expandCatalogSelection(requestedItems, startIndex)
 +            if (resolvedTracks.isEmpty()) {
 +                return super.onSetMediaItems(session, controller, mediaItems, startIndex, startPositionMs)
 +            }
@@ -929,46 +1787,112 @@ index b495b5a..d9e8f5d 100644
 +            // RNTP's forwarding player intentionally ignores setMediaItems(), so
 +            // catalog requests must update the underlying queue directly. Limit
 +            // this path to known catalog IDs to avoid touching regular app queues.
-+            playCatalogSelection(resolvedTracks, safeIndex)
++            val isResume = requestedItems.firstOrNull()?.mediaId?.let(::parseCatalogMediaId)?.first == AUTO_RESUME_ID
++            val requestedPosition = if (isResume) autoPlayback(loadAutoCatalogSnapshot()).optLong("position", 0) else safePosition
++            playCatalogSelection(resolvedTracks, safeIndex, requestedPosition.coerceAtLeast(0))
 +
 +            return Futures.immediateFuture(
 +                MediaSession.MediaItemsWithStartPosition(
 +                    resolvedItems,
 +                    safeIndex,
-+                    safePosition
++                    requestedPosition
 +                )
 +            )
-+        }
-+
+         }
+ 
          override fun onSetRating(
-             session: MediaSession,
+@@ -970,12 +1844,118 @@ class MusicService : HeadlessJsMediaService() {
              controller: MediaSession.ControllerInfo,
-@@ -976,6 +1466,52 @@ class MusicService : HeadlessJsMediaService() {
+             rating: Rating
+         ): ListenableFuture<SessionResult> {
++            val favorite = when (rating) {
++                is androidx.media3.common.ThumbRating -> if (rating.isRated) rating.isThumbsUp else null
++                is androidx.media3.common.HeartRating -> if (rating.isRated) rating.isHeart else null
++                else -> null
++            }
++            if (favorite != null && currentAutoId().isNotBlank()) {
++                StaySoundAutoState.favorite(this@MusicService, currentAutoId(), favorite)
++                persistAutoPlayback()
++                refreshAutoButtons()
++                emit("playback-auto-state-changed")
++                return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
++            }
+             Bundle().apply {
+                 setRating(this, "rating", rating)
+                 emit(MusicEvents.BUTTON_SET_RATING, this)
              }
              return super.onSetRating(session, controller, rating)
          }
 +
 +        // ── Android Auto / Media Browsing ────────────────────────────────────
-+        // Android Auto calls onGetLibraryRoot first, then onGetChildren for the
-+        // returned root ID.  We expose a flat list of the current queue tracks
-+        // so the car UI can show them and let the driver pick one.
++        // Four top-level destinations with quick access on Home; the host renders
++        // these using its own distraction-optimized list/grid templates.
 +
 +        override fun onGetLibraryRoot(
 +            session: MediaLibrarySession,
 +            browser: MediaSession.ControllerInfo,
 +            params: LibraryParams?
 +        ): ListenableFuture<LibraryResult<MediaItem>> {
++            val rootId = if (params?.isRecent == true || params?.isSuggested == true) AUTO_SUGGESTED_ID else AUTO_ROOT_ID
 +            val rootItem = MediaItem.Builder()
-+                .setMediaId(AUTO_ROOT_ID)
++                .setMediaId(rootId)
 +                .setMediaMetadata(
 +                    androidx.media3.common.MediaMetadata.Builder()
 +                        .setIsBrowsable(true)
 +                        .setIsPlayable(false)
 +                        .setTitle("StaySound")
++                        .setExtras(Bundle().apply {
++                            putInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_BROWSABLE,
++                                MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
++                            putInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_PLAYABLE,
++                                MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
++                        })
 +                        .build()
 +                )
 +                .build()
-+            return Futures.immediateFuture(LibraryResult.ofItem(rootItem, params))
++            val rootExtras = Bundle(params?.extras ?: Bundle.EMPTY).apply {
++                putBoolean(MediaConstants.BROWSER_SERVICE_EXTRAS_KEY_SEARCH_SUPPORTED, true)
++                putInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_BROWSABLE,
++                    MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_GRID_ITEM)
++                putInt(MediaConstants.DESCRIPTION_EXTRAS_KEY_CONTENT_STYLE_PLAYABLE,
++                    MediaConstants.DESCRIPTION_EXTRAS_VALUE_CONTENT_STYLE_LIST_ITEM)
++            }
++            val rootParams = LibraryParams.Builder().setExtras(rootExtras).build()
++            return Futures.immediateFuture(LibraryResult.ofItem(rootItem, rootParams))
++        }
++
++        override fun onSubscribe(
++            session: MediaLibrarySession,
++            browser: MediaSession.ControllerInfo,
++            parentId: String,
++            params: LibraryParams?
++        ): ListenableFuture<LibraryResult<Void>> {
++            autoSubscribedParents.add(parentId)
++            return Futures.immediateFuture(LibraryResult.ofVoid(params))
++        }
++
++        override fun onSearch(
++            session: MediaLibrarySession,
++            browser: MediaSession.ControllerInfo,
++            query: String,
++            params: LibraryParams?
++        ): ListenableFuture<LibraryResult<Void>> {
++            session.notifySearchResultChanged(browser, query, searchAutoCatalog(query).size, params)
++            return Futures.immediateFuture(LibraryResult.ofVoid(params))
++        }
++
++        override fun onGetSearchResult(
++            session: MediaLibrarySession,
++            browser: MediaSession.ControllerInfo,
++            query: String,
++            page: Int,
++            pageSize: Int,
++            params: LibraryParams?
++        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
++            val items = searchAutoCatalog(query)
++            val from = (page.toLong().coerceAtLeast(0) * pageSize.coerceAtLeast(0)).coerceAtMost(items.size.toLong()).toInt()
++            val to = (from.toLong() + pageSize.coerceAtLeast(0)).coerceAtMost(items.size.toLong()).toInt()
++            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items.subList(from, to)), params))
 +        }
 +
 +        override fun onGetChildren(
@@ -996,7 +1920,7 @@ index b495b5a..d9e8f5d 100644
      }
  
      private fun getPendingIntentFlags(): Int {
-@@ -1029,5 +1565,22 @@ class MusicService : HeadlessJsMediaService() {
+@@ -1029,5 +2009,28 @@ class MusicService : HeadlessJsMediaService() {
  
          const val DEFAULT_JUMP_INTERVAL = 15.0
          const val DEFAULT_STOP_FOREGROUND_GRACE_PERIOD = 5
@@ -1014,48 +1938,140 @@ index b495b5a..d9e8f5d 100644
 +        const val AUTO_PLAYLIST_PREFIX = "playlist::"
 +        const val AUTO_CONTEXT_PREFIX = "ctx::"
 +        const val AUTO_CONTEXT_TRACK_SEPARATOR = "::track::"
-+        // "Canciones" can hold the whole library; queue a window around the tap.
-+        const val AUTO_MAX_QUEUE_SIZE = 500
-+        const val AUTO_QUEUE_LOOKBEHIND = 50
++        const val AUTO_SUGGESTED_ID = "suggested"
++        const val AUTO_HOME_ID = "home"
++        const val AUTO_FAVORITES_ID = "favorites"
++        const val AUTO_RECENT_ID = "recent"
++        const val AUTO_ADDED_ID = "added"
++        const val AUTO_RESUME_ID = "resume"
++        const val AUTO_FAVORITE_ACTION = "staysound.favorite"
++        const val AUTO_SHUFFLE_ACTION = "staysound.shuffle"
++        const val AUTO_REPEAT_ACTION = "staysound.repeat"
      }
+ }
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/CoilBitmapLoader.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/CoilBitmapLoader.kt
+index d85e2c7..15246d8 100644
+--- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/CoilBitmapLoader.kt
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/CoilBitmapLoader.kt
+@@ -11,8 +11,10 @@ import androidx.media3.common.util.Util.isBitmapFactorySupportedMimeType
+ import androidx.media3.common.util.UnstableApi
+ import coil.ImageLoader
+ import coil.request.ImageRequest
++import coil.size.Scale
+ import com.google.common.util.concurrent.ListenableFuture
+ import jp.wasabeef.transformers.coil.CropSquareTransformation
++import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.MainScope
+ import kotlinx.coroutines.guava.future
+ import java.io.IOException
+@@ -33,16 +35,26 @@ class CoilBitmapLoader @Inject constructor(
+         return isBitmapFactorySupportedMimeType(mimeType)
+     }
+ 
+-    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> {
+-        val bitmap = BitmapFactory.decodeByteArray(data,  /* offset= */0, data.size)
+-        return scope.future {
+-            bitmap ?: throw IOException("Unable to decode bitmap")
++    override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> = scope.future(Dispatchers.IO) {
++        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++        BitmapFactory.decodeByteArray(data, /* offset= */ 0, data.size, bounds)
++        val options = BitmapFactory.Options().apply {
++            inSampleSize = calculateInSampleSize(bounds.outWidth, bounds.outHeight, MAX_ARTWORK_DIMENSION_PX)
++            inPreferredConfig = Bitmap.Config.ARGB_8888
+         }
++        val decoded = BitmapFactory.decodeByteArray(data, /* offset= */ 0, data.size, options)
++            ?: throw IOException("Unable to decode bitmap")
++        scaleDownIfNeeded(decoded, MAX_ARTWORK_DIMENSION_PX)
+     }
+ 
+     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = scope.future {
++        if (uri.scheme.isNullOrBlank()) {
++            throw IOException("Unable to load bitmap without scheme: $uri")
++        }
+         var imageRequest = ImageRequest.Builder(context)
+             .data(uri)
++            .size(MAX_ARTWORK_DIMENSION_PX, MAX_ARTWORK_DIMENSION_PX)
++            .scale(Scale.FIT)
+             .allowHardware(false)
+         // HACK: header implementation should be done via parsed data from uri
+         if (Build.MANUFACTURER == "samsung" || cropSquare) {
+@@ -52,4 +64,29 @@ class CoilBitmapLoader @Inject constructor(
+         val bitmap = (response.drawable as? BitmapDrawable)?.bitmap
+         bitmap ?: throw IOException("Unable to load bitmap: $uri")
+     }
++
++    companion object {
++        // Keeps AVRCP / MediaSession Binder bitmaps (~400 KB RGBA max) well within IPC & Bluetooth heap limits.
++        private const val MAX_ARTWORK_DIMENSION_PX = 320
++
++        private fun calculateInSampleSize(width: Int, height: Int, maxDim: Int): Int {
++            if (width <= 0 || height <= 0) return 1
++            var sampleSize = 1
++            while ((width / (sampleSize * 2)) >= maxDim && (height / (sampleSize * 2)) >= maxDim) {
++                sampleSize *= 2
++            }
++            return sampleSize
++        }
++
++        private fun scaleDownIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {
++            val largest = maxOf(bitmap.width, bitmap.height)
++            if (largest <= maxDim || largest <= 0) return bitmap
++            val scale = maxDim.toFloat() / largest
++            val targetWidth = (bitmap.width * scale).toInt().coerceAtLeast(1)
++            val targetHeight = (bitmap.height * scale).toInt().coerceAtLeast(1)
++            val scaled = Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
++            if (scaled !== bitmap) bitmap.recycle()
++            return scaled
++        }
++    }
  }
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/StaySoundArtworkProvider.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/StaySoundArtworkProvider.kt
 new file mode 100644
-index 0000000..0e7f1c3
+index 0000000..3c4f634
 --- /dev/null
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/StaySoundArtworkProvider.kt
-@@ -0,0 +1,132 @@
+@@ -0,0 +1,279 @@
 +package com.doublesymmetry.trackplayer.utils
 +
 +import android.content.ContentProvider
 +import android.content.ContentValues
++import android.content.Context
 +import android.database.Cursor
 +import android.database.MatrixCursor
++import android.graphics.Bitmap
++import android.graphics.BitmapFactory
 +import android.net.Uri
 +import android.os.ParcelFileDescriptor
 +import android.provider.OpenableColumns
 +import java.io.File
 +import java.io.FileNotFoundException
++import java.util.concurrent.ConcurrentHashMap
++import java.util.concurrent.ConcurrentLinkedQueue
++import kotlin.math.roundToInt
 +
 +/**
-+ * Serves app-private artwork files as content:// URIs.
++ * Serves downscaled, app-cached artwork as safe content:// URIs for external
++ * MediaSession consumers (Bluetooth AVRCP 1.6 BIP and Android Auto).
 + *
-+ * Android Auto renders some surfaces (the split-screen media card, browse
-+ * lists) from the artwork URI in its own process, where file:// paths into our
-+ * cache are unreadable. Read-only, and limited to image files inside the app's
-+ * own storage directories.
++ * External processes such as `com.android.bluetooth` read `MediaMetadata.artworkUri`
++ * directly on track transitions:
++ * - Handing out raw `file://` or persisted SAF `content://` URIs triggers
++ *   `FileUriExposedException` / `SecurityException` in the Bluetooth process.
++ * - Handing out unscaled 3000×3000 MediaStore or FLAC covers (~36 MB RGBA) can
++ *   exhaust `com.android.bluetooth`'s heap on 4 GB RAM devices (e.g. Moto G15),
++ *   crashing the Bluetooth daemon and dropping connected headphones.
++ *
++ * Only opaque tokens explicitly registered by this process via [toShareableUri]
++ * are served, always resized to at most [MAX_SERVED_PX] inside our own process.
++ * Unusable or remote URLs resolve to `null` rather than leaking raw URIs.
 + */
 +class StaySoundArtworkProvider : ContentProvider() {
 +
 +    override fun onCreate(): Boolean {
 +        val ctx = context ?: return false
++        appContext = ctx.applicationContext ?: ctx
 +        authority = "${ctx.packageName}$AUTHORITY_SUFFIX"
-+        roots = listOfNotNull(
-+            ctx.cacheDir,
-+            ctx.filesDir,
-+            ctx.externalCacheDir,
-+            ctx.getExternalFilesDir(null)
-+        ).mapNotNull { runCatching { it.canonicalPath }.getOrNull() }
++        thumbDir = File(ctx.cacheDir, THUMB_DIR)
 +        return true
 +    }
 +
@@ -1066,7 +2082,7 @@ index 0000000..0e7f1c3
 +    }
 +
 +    override fun getType(uri: Uri): String? {
-+        return resolveFile(uri)?.let { MIME_TYPES[it.extension.lowercase()] }
++        return resolveFile(uri)?.let { MIME_TYPES[it.extension.lowercase()] ?: "image/jpeg" }
 +    }
 +
 +    override fun query(
@@ -1103,12 +2119,45 @@ index 0000000..0e7f1c3
 +    private fun resolveFile(uri: Uri): File? {
 +        val segments = uri.pathSegments
 +        if (segments.size != 2 || segments[0] != PATH_PREFIX) return null
-+        return shareableFile(segments[1])
++        val token = segments[1]
++        if (token.isEmpty() || !token.all { it in 'a'..'z' || it in '0'..'9' }) return null
++
++        val dir = thumbDir ?: return null
++        val cached = File(dir, "$token.jpg")
++        if (cached.isFile && cached.length() > 0) return cached
++
++        val source = sources[token] ?: return null
++        val lock = locks.computeIfAbsent(token) { Any() }
++        return try {
++            synchronized(lock) {
++                if (cached.isFile && cached.length() > 0) {
++                    cached
++                } else {
++                    when (source) {
++                        is Source.LocalFile -> serveLocalFile(source.file, dir, cached)
++                        is Source.ContentUri -> serveContentUri(source.uri, dir, cached)
++                    }
++                }
++            }
++        } finally {
++            locks.remove(token, lock)
++        }
 +    }
 +
 +    companion object {
 +        private const val AUTHORITY_SUFFIX = ".staysound.artwork"
-+        private const val PATH_PREFIX = "file"
++        private const val PATH_PREFIX = "art"
++        private const val THUMB_DIR = "staysound-artwork-320"
++        /** Matches CoilBitmapLoader and artworkThumbnails notification size (~400 KB RGBA max). */
++        private const val MAX_SERVED_PX = 320
++        private const val JPEG_QUALITY = 85
++        private const val MAX_REGISTERED_SOURCES = 4096
++
++        private sealed interface Source {
++            data class LocalFile(val file: File) : Source
++            data class ContentUri(val uri: Uri) : Source
++        }
++
 +        private val MIME_TYPES = mapOf(
 +            "jpg" to "image/jpeg",
 +            "jpeg" to "image/jpeg",
@@ -1117,43 +2166,252 @@ index 0000000..0e7f1c3
 +            "gif" to "image/gif",
 +            "bmp" to "image/bmp"
 +        )
++        private val JPEG_EXTENSIONS = setOf("jpg", "jpeg")
++
++        @Volatile
++        private var appContext: Context? = null
 +
 +        @Volatile
 +        private var authority: String? = null
 +
 +        @Volatile
-+        private var roots: List<String> = emptyList()
++        private var thumbDir: File? = null
 +
-+        private fun shareableFile(path: String): File? {
-+            val file = runCatching { File(path).canonicalFile }.getOrNull() ?: return null
-+            if (file.extension.lowercase() !in MIME_TYPES) return null
-+            if (roots.none { file.path.startsWith("$it${File.separator}") }) return null
-+            return file.takeIf { it.isFile }
++        private val sources = ConcurrentHashMap<String, Source>()
++        private val sourceOrder = ConcurrentLinkedQueue<String>()
++        private val locks = ConcurrentHashMap<String, Any>()
++
++        private fun tokenOf(seed: String): String {
++            var h1 = 0x811c9dc5u
++            var h2 = 0xcbf29ce484222325uL
++            for (ch in seed) {
++                val code = ch.code
++                h1 = (h1 xor code.toUInt()) * 0x01000193u
++                h2 = (h2 xor code.toULong()) * 0x100000001b3uL
++            }
++            return h1.toString(36) + h2.toString(36)
++        }
++
++        private fun registerSource(token: String, source: Source) {
++            if (sources.put(token, source) == null) {
++                sourceOrder.add(token)
++                while (sources.size > MAX_REGISTERED_SOURCES) {
++                    val oldest = sourceOrder.poll() ?: break
++                    sources.remove(oldest)
++                }
++            }
++        }
++
++        private fun serveLocalFile(original: File, dir: File, target: File): File? = runCatching {
++            if (!original.isFile || !original.canRead()) return@runCatching null
++            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++            BitmapFactory.decodeFile(original.path, bounds)
++            val width = bounds.outWidth
++            val height = bounds.outHeight
++            if (width <= 0 || height <= 0) return@runCatching null
++            if (width <= MAX_SERVED_PX && height <= MAX_SERVED_PX && original.extension.lowercase() in JPEG_EXTENSIONS) {
++                return@runCatching original
++            }
++
++            var sample = 1
++            while (width / (sample * 2) >= MAX_SERVED_PX && height / (sample * 2) >= MAX_SERVED_PX) sample *= 2
++            val decoded = BitmapFactory.decodeFile(original.path, BitmapFactory.Options().apply { inSampleSize = sample })
++                ?: return@runCatching null
++            writeScaledJpeg(decoded, dir, target)
++        }.getOrNull()
++
++        private fun serveContentUri(uri: Uri, dir: File, target: File): File? = runCatching {
++            val resolver = appContext?.contentResolver ?: return@runCatching null
++            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
++            resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
++            val width = bounds.outWidth
++            val height = bounds.outHeight
++            if (width <= 0 || height <= 0) return@runCatching null
++
++            var sample = 1
++            while (width / (sample * 2) >= MAX_SERVED_PX && height / (sample * 2) >= MAX_SERVED_PX) sample *= 2
++            val decoded = resolver.openInputStream(uri)?.use {
++                BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
++            } ?: return@runCatching null
++            writeScaledJpeg(decoded, dir, target)
++        }.getOrNull()
++
++        private fun writeScaledJpeg(decoded: Bitmap, dir: File, target: File): File? {
++            dir.mkdirs()
++            val scale = MAX_SERVED_PX.toFloat() / maxOf(decoded.width, decoded.height)
++            val sized = if (scale < 1f) {
++                Bitmap.createScaledBitmap(
++                    decoded,
++                    (decoded.width * scale).roundToInt().coerceAtLeast(1),
++                    (decoded.height * scale).roundToInt().coerceAtLeast(1),
++                    true
++                )
++            } else decoded
++            val temp = File(dir, "${target.nameWithoutExtension}-${System.nanoTime()}.tmp")
++            return try {
++                temp.outputStream().use { sized.compress(Bitmap.CompressFormat.JPEG, JPEG_QUALITY, it) }
++                if (temp.renameTo(target)) target else if (target.isFile && target.length() > 0) {
++                    temp.delete()
++                    target
++                } else {
++                    temp.delete()
++                    null
++                }
++            } finally {
++                if (sized !== decoded) sized.recycle()
++                decoded.recycle()
++            }
 +        }
 +
 +        /**
-+         * Rewrites a file:// (or bare path) artwork reference into this
-+         * provider's content:// form. Anything else is returned untouched.
++         * Converts any local file or content:// artwork reference into a safe,
++         * size-capped content:// URI served by this provider. Remote/data/unreadable
++         * URIs return `null` so external processes never receive unsafe URIs.
 +         */
 +        @JvmStatic
 +        fun toShareableUri(artwork: String?): String? {
-+            if (artwork.isNullOrBlank()) return artwork
-+            val currentAuthority = authority ?: return artwork
++            val trimmed = artwork?.trim() ?: return null
++            if (trimmed.isEmpty() || trimmed.equals("null", ignoreCase = true)) return null
++            if (trimmed.startsWith("data:", ignoreCase = true)) return null
++            if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
++                return null
++            }
++            val currentAuthority = authority ?: return null
 +
-+            val path = when {
-+                artwork.startsWith("/") -> artwork
-+                artwork.startsWith("file://", ignoreCase = true) -> Uri.parse(artwork).path
++            if (trimmed.startsWith("content://", ignoreCase = true)) {
++                val parsed = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
++                if (parsed.authority == currentAuthority) return trimmed
++                val token = tokenOf("uri:$trimmed")
++                registerSource(token, Source.ContentUri(parsed))
++                return buildProviderUri(currentAuthority, token)
++            }
++
++            val rawPath = when {
++                trimmed.startsWith("/") -> trimmed
++                trimmed.startsWith("file://", ignoreCase = true) -> runCatching { Uri.parse(trimmed).path }.getOrNull()
 +                else -> null
-+            } ?: return artwork
++            } ?: return null
 +
-+            val file = shareableFile(path) ?: return artwork
++            val file = runCatching { File(rawPath).canonicalFile }.getOrNull() ?: return null
++            if (file.extension.lowercase() !in MIME_TYPES || !file.isFile || !file.canRead()) return null
++            val token = tokenOf("file:${file.path}|${file.length()}|${file.lastModified()}")
++            registerSource(token, Source.LocalFile(file))
++            return buildProviderUri(currentAuthority, token)
++        }
++
++        private fun buildProviderUri(currentAuthority: String, token: String): String {
 +            return Uri.Builder()
 +                .scheme("content")
 +                .authority(currentAuthority)
 +                .appendPath(PATH_PREFIX)
-+                .appendPath(file.path)
++                .appendPath(token)
 +                .build()
 +                .toString()
 +        }
 +    }
 +}
+diff --git a/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_favorite.xml b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_favorite.xml
+new file mode 100644
+index 0000000..6b731fd
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_favorite.xml
+@@ -0,0 +1 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5C2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54L12,21.35zM7.5,5C5.57,5 4,6.57 4,8.5c0,2.86 3.13,5.72 8,10.14c4.87,-4.42 8,-7.28 8,-10.14C20,6.57 18.43,5 16.5,5c-1.54,0 -3.04,0.99 -3.57,2.36h-1.86C10.54,5.99 9.04,5 7.5,5z" /></vector>
+diff --git a/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_favorite_on.xml b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_favorite_on.xml
+new file mode 100644
+index 0000000..55af636
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_favorite_on.xml
+@@ -0,0 +1 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5C2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3C19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54L12,21.35z" /></vector>
+diff --git a/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_repeat.xml b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_repeat.xml
+new file mode 100644
+index 0000000..3f016ae
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_repeat.xml
+@@ -0,0 +1 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M7,7h10v3l4,-4l-4,-4v3H7C4.24,5 2,7.24 2,10v3h2v-3c0,-1.66 1.34,-3 3,-3zM17,17H7v-3l-4,4l4,4v-3h10c2.76,0 5,-2.24 5,-5v-3h-2v3c0,1.66 -1.34,3 -3,3z" /></vector>
+diff --git a/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_repeat_on.xml b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_repeat_on.xml
+new file mode 100644
+index 0000000..9ff79f1
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_repeat_on.xml
+@@ -0,0 +1 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M7,7h10v3l4,-4l-4,-4v3H7C4.24,5 2,7.24 2,10v3h2v-3c0,-1.66 1.34,-3 3,-3zM17,17H7v-3l-4,4l4,4v-3h10c2.76,0 5,-2.24 5,-5v-3h-2v3c0,1.66 -1.34,3 -3,3zM12,21m-1,0a1,1 0,1 0,2 0a1,1 0,1 0,-2 0" /></vector>
+diff --git a/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_repeat_one.xml b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_repeat_one.xml
+new file mode 100644
+index 0000000..622dad4
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_repeat_one.xml
+@@ -0,0 +1 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M7,7h10v3l4,-4l-4,-4v3H7C4.24,5 2,7.24 2,10v3h2v-3c0,-1.66 1.34,-3 3,-3zM17,17H7v-3l-4,4l4,4v-3h10c2.76,0 5,-2.24 5,-5v-3h-2v3c0,1.66 -1.34,3 -3,3zM11,9h2v6h-2v-4h-1v-1z" /></vector>
+diff --git a/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_shuffle.xml b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_shuffle.xml
+new file mode 100644
+index 0000000..4a08a63
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_shuffle.xml
+@@ -0,0 +1 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M10.59,9.17L5.41,4L4,5.41l5.17,5.17zM14.5,4l2.04,2.04L4,18.59L5.41,20L17.96,7.46L20,9.5V4zM14.83,13.41l-1.41,1.41l4.54,4.54L16,21h5v-5l-1.63,1.95z" /></vector>
+diff --git a/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_shuffle_on.xml b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_shuffle_on.xml
+new file mode 100644
+index 0000000..7f007b7
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/res/drawable/staysound_auto_shuffle_on.xml
+@@ -0,0 +1 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24"><path android:fillColor="#FFFFFFFF" android:pathData="M10.59,9.17L5.41,4L4,5.41l5.17,5.17zM14.5,4l2.04,2.04L4,18.59L5.41,20L17.96,7.46L20,9.5V4zM14.83,13.41l-1.41,1.41l4.54,4.54L16,21h5v-5l-1.63,1.95zM12,21m-1,0a1,1 0,1 0,2 0a1,1 0,1 0,-2 0" /></vector>
+diff --git a/node_modules/react-native-track-player/lib/module/constants/Event.js b/node_modules/react-native-track-player/lib/module/constants/Event.js
+index 074c795..8b7b23a 100644
+--- a/node_modules/react-native-track-player/lib/module/constants/Event.js
++++ b/node_modules/react-native-track-player/lib/module/constants/Event.js
+@@ -1,6 +1,7 @@
+ "use strict";
+ 
+ export let Event = /*#__PURE__*/function (Event) {
++  Event["PlaybackAutoStateChanged"] = "playback-auto-state-changed";
+   Event["PlayerError"] = "player-error";
+   /** Fired when the state of the player changes. */
+   Event["PlaybackState"] = "playback-state";
+diff --git a/node_modules/react-native-track-player/lib/typescript/src/constants/Event.d.ts b/node_modules/react-native-track-player/lib/typescript/src/constants/Event.d.ts
+index db2fada..d3430bd 100644
+--- a/node_modules/react-native-track-player/lib/typescript/src/constants/Event.d.ts
++++ b/node_modules/react-native-track-player/lib/typescript/src/constants/Event.d.ts
+@@ -1,4 +1,5 @@
+ export declare enum Event {
++    PlaybackAutoStateChanged = "playback-auto-state-changed",
+     PlayerError = "player-error",
+     /** Fired when the state of the player changes. */
+     PlaybackState = "playback-state",
+diff --git a/node_modules/react-native-track-player/lib/typescript/src/interfaces/events/EventPayloadByEvent.d.ts b/node_modules/react-native-track-player/lib/typescript/src/interfaces/events/EventPayloadByEvent.d.ts
+index d053abb..47c2fd1 100644
+--- a/node_modules/react-native-track-player/lib/typescript/src/interfaces/events/EventPayloadByEvent.d.ts
++++ b/node_modules/react-native-track-player/lib/typescript/src/interfaces/events/EventPayloadByEvent.d.ts
+@@ -18,6 +18,7 @@ import type { RemoteSeekEvent } from './RemoteSeekEvent';
+ import type { RemoteSetRatingEvent } from './RemoteSetRatingEvent';
+ import type { RemoteSkipEvent } from './RemoteSkipEvent';
+ export type EventPayloadByEvent = {
++    [Event.PlaybackAutoStateChanged]: never;
+     [Event.PlayerError]: PlayerErrorEvent;
+     [Event.PlaybackState]: PlaybackState;
+     [Event.PlaybackError]: PlaybackErrorEvent;
+diff --git a/node_modules/react-native-track-player/src/constants/Event.ts b/node_modules/react-native-track-player/src/constants/Event.ts
+index c8a9ad9..58386b5 100644
+--- a/node_modules/react-native-track-player/src/constants/Event.ts
++++ b/node_modules/react-native-track-player/src/constants/Event.ts
+@@ -1,4 +1,5 @@
+ export enum Event {
++  PlaybackAutoStateChanged = 'playback-auto-state-changed',
+   PlayerError = 'player-error',
+ 
+   /** Fired when the state of the player changes. */
+diff --git a/node_modules/react-native-track-player/src/interfaces/events/EventPayloadByEvent.ts b/node_modules/react-native-track-player/src/interfaces/events/EventPayloadByEvent.ts
+index 8606a7f..ef8cf8e 100644
+--- a/node_modules/react-native-track-player/src/interfaces/events/EventPayloadByEvent.ts
++++ b/node_modules/react-native-track-player/src/interfaces/events/EventPayloadByEvent.ts
+@@ -25,6 +25,7 @@ import type { RemoteSetRatingEvent } from './RemoteSetRatingEvent';
+ import type { RemoteSkipEvent } from './RemoteSkipEvent';
+ 
+ export type EventPayloadByEvent = {
++  [Event.PlaybackAutoStateChanged]: never;
+   [Event.PlayerError]: PlayerErrorEvent;
+   [Event.PlaybackState]: PlaybackState;
+   [Event.PlaybackError]: PlaybackErrorEvent;

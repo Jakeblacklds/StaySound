@@ -1,0 +1,28 @@
+diff --git a/node_modules/@uimaxbai/am-lyrics/dist/src/am-lyrics.js b/node_modules/@uimaxbai/am-lyrics/dist/src/am-lyrics.js
+index 54c1d52..c43d410 100644
+--- a/node_modules/@uimaxbai/am-lyrics/dist/src/am-lyrics.js
++++ b/node_modules/@uimaxbai/am-lyrics/dist/src/am-lyrics.js
+@@ -460,8 +460,21 @@ class AmLyrics extends i {
+                         this.isLoading = false;
+                         return;
+                     }
+-                    const result = await GoogleService.translate(textToTranslate, 'en');
+-                    const translations = Array.isArray(result) ? result : [result];
++                    // Staysound: translate into the page's language (not always English), and send
++                    // lyrics already in that language to the fallback instead of echoing them back.
++                    const pageLanguage = this.translationLanguage
++                        || (typeof document !== 'undefined' && document.documentElement.lang)
++                        || (typeof navigator !== 'undefined' && navigator.language)
++                        || 'en';
++                    const target = pageLanguage.split('-')[0].toLowerCase();
++                    const normalize = t => (t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
++                    const echoes = list => list.every((t, i) => !textToTranslate[i] || normalize(t) === normalize(textToTranslate[i]));
++                    let result = await GoogleService.translate(textToTranslate, target);
++                    let translations = Array.isArray(result) ? result : [result];
++                    if (echoes(translations)) {
++                        result = await GoogleService.translate(textToTranslate, target === 'en' ? 'es' : 'en');
++                        translations = Array.isArray(result) ? result : [result];
++                    }
+                     const newLyrics = this.lyrics.map((line, index) => {
+                         if (line.translation)
+                             return line;

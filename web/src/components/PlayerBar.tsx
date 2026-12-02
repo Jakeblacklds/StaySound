@@ -118,7 +118,7 @@ export function PlayerBar({
             aria-label="Shuffle"
             title="Shuffle (S)"
           >
-            <ShuffleIcon size={16} />
+            <ShuffleIcon size={16} state={shuffleEnabled ? 1 : 0} />
           </button>
           <button className="t-btn" onClick={onPrevious} aria-label="Anterior" title="Anterior (P)">
             <PreviousIcon size={20} />
@@ -141,7 +141,7 @@ export function PlayerBar({
             aria-label="Repeat"
             title="Repeat"
           >
-            {repeatMode === 'one' ? <RepeatOneIcon size={16} /> : <RepeatIcon size={16} />}
+            {repeatMode === 'one' ? <RepeatOneIcon size={16} /> : <RepeatIcon size={16} state={repeatMode === 'off' ? 0 : 1} />}
           </button>
           <button
             className="t-btn radio-action"

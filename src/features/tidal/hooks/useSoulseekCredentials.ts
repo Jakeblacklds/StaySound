@@ -2,6 +2,23 @@ import { getSoulseekCredentials, setSoulseekCredentials } from '@/src/services/s
 import { useNotificationStore } from '@/src/stores';
 import { useCallback, useEffect, useState } from 'react';
 
+// Another screen (a playlist download) can ask Buscar to open its Soulseek sign-in sheet.
+let authRequested = false;
+const authListeners = new Set<() => void>();
+export function requestSoulseekAuth() {
+    authRequested = true;
+    authListeners.forEach(listener => listener());
+}
+export function consumeSoulseekAuthRequest(): boolean {
+    const requested = authRequested;
+    authRequested = false;
+    return requested;
+}
+export function onSoulseekAuthRequest(listener: () => void) {
+    authListeners.add(listener);
+    return () => { authListeners.delete(listener); };
+}
+
 export function useSoulseekCredentials() {
     const [username, setUsername] = useState('');
     const [password, setPassword] = useState('');

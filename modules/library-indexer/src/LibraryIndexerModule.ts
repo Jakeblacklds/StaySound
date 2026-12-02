@@ -17,9 +17,14 @@ export interface NativeScanTrack {
   artworkEntries?: Array<{ name: string; uri: string }>;
 }
 
+/** A finished Track, already shaped by Kotlin's ScanCollector. */
+export type NativeCollectedTrack = Record<string, unknown>;
+
 interface NativeLibraryIndexerModule {
   isAvailable(): boolean;
   scanTracks(folderPattern?: string): Promise<NativeScanTrack[]>;
+  isNativeCollectionEnabled(): boolean;
+  collectTracks(folderPattern: string | null, safDirectoryUri: string | null): Promise<NativeCollectedTrack[]>;
   resolveContentUriToFileUri(contentUri: string): Promise<string | null>;
   addListener(eventName: 'onAudioLibraryChanged', listener: (event: AudioLibraryChangedEvent) => void): EventSubscription;
 }
@@ -37,6 +42,14 @@ export function isLibraryIndexerAvailable(): boolean {
 
 export async function scanTracksNative(folderPattern?: string): Promise<NativeScanTrack[]> {
   return NativeModule.scanTracks(folderPattern);
+}
+
+export function isNativeCollectionEnabled(): boolean {
+  return NativeModule.isNativeCollectionEnabled();
+}
+
+export async function collectTracksNative(folderPattern?: string, safDirectoryUri?: string | null): Promise<NativeCollectedTrack[]> {
+  return NativeModule.collectTracks(folderPattern ?? null, safDirectoryUri ?? null);
 }
 
 export async function resolveContentUriToFileUri(contentUri: string): Promise<string | null> {

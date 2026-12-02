@@ -16,7 +16,8 @@ import {
   lyricsSourcesStore,
   useLyricsSources,
 } from '../library/lyricsSources';
-import type { GeneratedLyrics } from '../karaoke/karaokeDesktop';
+import { getKaraokeTrackPath, type GeneratedLyrics } from '../karaoke/karaokeDesktop';
+import { candidateIsEditable, candidateToGeneratedLyrics } from '../karaoke/candidateLyrics';
 import {
   LYRICS_THEMES,
   readStoredLyricsTheme,
@@ -25,6 +26,8 @@ import {
 } from '../library/lyricsThemes';
 import { AtmosphereCanvas } from './AtmosphereCanvas';
 import { OriginKitDotMatrixBackground } from './OriginKitDotMatrixBackground';
+import { BeatVars, DiscFx, StageLights } from '../effects/PlayerEffectLayers';
+import { PLAYER_EFFECTS, setPlayerEffect, usePlayerEffect } from '../effects/playerEffects';
 import {
   ChevronDownIcon,
   CloseIcon,
@@ -135,6 +138,8 @@ export function FullPlayer({
   // lyric span included, sixty times a second. The only rule that reads them
   // is the edge glow, which lives in here.
   const backgroundRef = useRef<HTMLDivElement | null>(null);
+  const artworkStageRef = useRef<HTMLDivElement | null>(null);
+  const storedPlayerEffect = usePlayerEffect();
   const paletteRef = useRef<WebDynamicPalette | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const [closing, setClosing] = useState(false);
@@ -151,6 +156,8 @@ export function FullPlayer({
   /** Set when the generator opens on an existing letter to adjust its timing. */
   const [localLyricsToAdjust, setLocalLyricsToAdjust] = useState<GeneratedLyrics | null>(null);
   const [localLyricsAdjustError, setLocalLyricsAdjustError] = useState('');
+  /** Source label when the letter to adjust was downloaded, not read from disk. */
+  const [localLyricsImportedFrom, setLocalLyricsImportedFrom] = useState<string | null>(null);
   const [lyricsMissing, setLyricsMissing] = useState(false);
   const [timingAdjustmentEnabled, setTimingAdjustmentEnabled] = useState(false);
   const lyricsSources = useLyricsSources();
@@ -173,6 +180,10 @@ export function FullPlayer({
   const lyricsTimingKey = currentTrack ? getLyricsTimingKey(currentTrack) : '';
   const lyricsTimingOffsetMs = lyricsTimingOffsets[lyricsTimingKey] ?? 0;
   const isDesktopApp = isTauriDesktop();
+  // The four ambiences are drawn for the desktop app's disc; anywhere else the
+  // player keeps the background it always had.
+  const effectsAvailable = isDesktopApp && isDesktopViewport;
+  const playerEffect = effectsAvailable ? storedPlayerEffect : 'psicodelia';
   const paletteStyle = useMemo<CSSProperties>(
     () => palette ? (paletteToCssVars(palette) as CSSProperties) : {},
     [palette],
@@ -297,6 +308,7 @@ export function FullPlayer({
     setLyricsSettingsOpen(false);
     setLyricsSettingsClosing(false);
     setLocalLyricsToAdjust(null);
+    setLocalLyricsImportedFrom(null);
     setLocalLyricsGeneratorOpen(true);
   }, []);
 
@@ -317,9 +329,35 @@ export function FullPlayer({
       setLyricsSettingsOpen(false);
       setLyricsSettingsClosing(false);
       setLocalLyricsToAdjust(local.lyrics);
+      setLocalLyricsImportedFrom(null);
       setLocalLyricsGeneratorOpen(true);
     });
   }, [currentTrack]);
+
+  // The letter on screen if it is downloaded and word-timed, else the best one
+  // that is (candidates come ranked).
+  const editableCandidate = useMemo(() => {
+    const downloaded = lyricsSources.candidates.filter(
+      candidate => candidate.id !== LOCAL_GENERATED_CANDIDATE_ID && candidateIsEditable(candidate),
+    );
+    return downloaded.find(candidate => candidate.id === lyricsSources.selectedId) ?? downloaded[0] ?? null;
+  }, [lyricsSources.candidates, lyricsSources.selectedId]);
+  const canEditDownloaded = !!editableCandidate && !!currentTrack && !!getKaraokeTrackPath(currentTrack);
+
+  const handleEditDownloadedLyrics = useCallback(() => {
+    if (!editableCandidate) return;
+    const lyrics = candidateToGeneratedLyrics(editableCandidate);
+    if (!lyrics) {
+      setLocalLyricsAdjustError('Esta letra no trae tiempos por palabra.');
+      return;
+    }
+    setLocalLyricsAdjustError('');
+    setLyricsSettingsOpen(false);
+    setLyricsSettingsClosing(false);
+    setLocalLyricsToAdjust(lyrics);
+    setLocalLyricsImportedFrom(editableCandidate.source);
+    setLocalLyricsGeneratorOpen(true);
+  }, [editableCandidate]);
 
   const handleLyricsAvailability = useCallback((hasLyrics: boolean) => {
     setLyricsMissing(!hasLyrics);
@@ -366,7 +404,7 @@ export function FullPlayer({
       role="dialog"
       aria-modal="true"
       aria-label={currentTrack ? `Reproductor: ${currentTrack.title}` : 'Reproductor'}
-      className={`full-player-overlay immersive track-swap-${trackSwapDirection > 0 ? 'forward' : 'backward'} ${closing ? 'closing' : ''} ${isDesktopViewport ? 'circ' : ''}`}
+      className={`full-player-overlay immersive track-swap-${trackSwapDirection > 0 ? 'forward' : 'backward'} ${closing ? 'closing' : ''} ${isDesktopViewport ? 'circ' : ''} fx-${playerEffect}`}
       style={paletteStyle}
     >
       <div ref={backgroundRef} className="fp-bg" aria-hidden="true">
@@ -379,12 +417,28 @@ export function FullPlayer({
         ) : null}
         <div key={`current-${paletteTransitionKey}`} className="fp-bg-base current" />
         {isDesktopApp && palette ? (
-          <OriginKitDotMatrixBackground
-            palette={palette}
-            isPlaying={isPlaying}
-            motionKey={trackKey}
-            reactiveTarget={backgroundRef}
-          />
+          playerEffect === 'psicodelia' ? (
+            <OriginKitDotMatrixBackground
+              palette={palette}
+              isPlaying={isPlaying}
+              motionKey={trackKey}
+              reactiveTarget={backgroundRef}
+            />
+          ) : (
+            <>
+              {/* Waveform and Refracción live on the disc; only Escenario fills the room. */}
+              {playerEffect === 'escenario' ? (
+                <StageLights
+                  anchorRef={artworkStageRef}
+                  isPlaying={isPlaying}
+                  motionKey={trackKey}
+                  tint={palette.accent}
+                  tint2={palette.secondary}
+                />
+              ) : null}
+              <BeatVars target={backgroundRef} isPlaying={isPlaying} motionKey={trackKey} />
+            </>
+          )
         ) : (
           <AtmosphereCanvas
             palette={palette}
@@ -439,11 +493,11 @@ export function FullPlayer({
             <button
               className="fp-chip-btn"
               onClick={() => setLyricsSettingsOpen(true)}
-              aria-label="Ajustes de letras"
-              title="Ajustes de letras"
+              aria-label="Ajustes del reproductor"
+              title="Ajustes del reproductor"
             >
               <SlidersIcon size={20} />
-              <span>Ajustes de letra</span>
+              <span>Ajustes</span>
             </button>
           ) : null}
           <button className="fp-chip-btn" onClick={onOpenQueue} aria-label="Cola" title="Cola (Q)">
@@ -455,7 +509,7 @@ export function FullPlayer({
 
       <div className="fp-body">
         <section className="fp-left-scene">
-          <div className="fp-artwork-stage" aria-hidden="true">
+          <div ref={artworkStageRef} className="fp-artwork-stage" aria-hidden="true">
             {outgoingTrack ? (
               <div
                 key={`outgoing-${outgoingTrack.id}`}
@@ -506,6 +560,21 @@ export function FullPlayer({
                 </div>
               ) : null}
             </div>
+            {playerEffect === 'waveform' && palette ? (
+              <DiscFx mode="ring" isPlaying={isPlaying} motionKey={trackKey} tint={palette.accent}
+                  tint2={palette.secondary} />
+            ) : null}
+            {playerEffect === 'refraccion' && palette ? (
+              <DiscFx
+                mode="glass"
+                isPlaying={isPlaying}
+                motionKey={trackKey}
+                tint={palette.accent}
+                  tint2={palette.secondary}
+                // A live cover keeps moving under the glass, so it is not redrawn.
+                artworkSrc={animatedArtworkReady || staticArtworkFailed ? null : currentTrack?.artwork}
+              />
+            ) : null}
           </div>
 
           <div className="fp-performance">
@@ -635,7 +704,7 @@ export function FullPlayer({
               </div>
             ) : (
               <div className="lyrics-state">
-                <p className="no-lyrics-msg">Las letras aparecerán aquí al reproducir una canción.</p>
+                <p className="no-lyrics-msg">Sin letra</p>
               </div>
             )}
           </div>
@@ -665,7 +734,7 @@ export function FullPlayer({
               aria-label="Shuffle"
               title="Shuffle (S)"
             >
-              <ShuffleIcon size={18} />
+              <ShuffleIcon size={18} state={shuffleEnabled ? 1 : 0} />
             </button>
             <button className="fp-skip-btn" onClick={handlePrevious} aria-label="Anterior" title="Anterior (P)">
               <PreviousIcon size={23} />
@@ -688,7 +757,7 @@ export function FullPlayer({
               aria-label="Repeat"
               title="Repeat"
             >
-              {repeatMode === 'one' ? <RepeatOneIcon size={18} /> : <RepeatIcon size={18} />}
+              {repeatMode === 'one' ? <RepeatOneIcon size={18} /> : <RepeatIcon size={18} state={repeatMode === 'off' ? 0 : 1} />}
             </button>
           </div>
           <div className="fp-timeline">
@@ -739,12 +808,12 @@ export function FullPlayer({
           className={`fp-lyrics-settings-overlay ${lyricsSettingsClosing ? 'closing' : ''}`}
           role="dialog"
           aria-modal="true"
-          aria-label="Ajustes de letras"
+          aria-label="Ajustes del reproductor"
           onClick={handleLyricsSettingsClose}
         >
           <div className={`fp-lyrics-settings-modal ${lyricsSettingsClosing ? 'closing' : ''}`} onClick={event => event.stopPropagation()}>
             <div className="fp-lyrics-settings-head">
-              <h2>Ajustes de letras</h2>
+              <h2>{effectsAvailable ? 'Ajustes del reproductor' : 'Ajustes de letras'}</h2>
               <button
                 className="fp-lyrics-settings-close"
                 onClick={handleLyricsSettingsClose}
@@ -754,8 +823,28 @@ export function FullPlayer({
               </button>
             </div>
 
+            {effectsAvailable ? (
+              <div className="fp-lyrics-settings-group" role="radiogroup" aria-label="Ambiente">
+                <span className="fp-lyrics-settings-label">Ambiente</span>
+                <div className="fp-lyrics-settings-options two-up">
+                  {PLAYER_EFFECTS.map(effect => (
+                    <button
+                      key={effect.id}
+                      role="radio"
+                      aria-checked={playerEffect === effect.id}
+                      className={`fp-lyrics-option ${playerEffect === effect.id ? 'active' : ''}`}
+                      onClick={() => setPlayerEffect(effect.id)}
+                    >
+                      <span className="fp-lyrics-option-name">{effect.label}</span>
+                      <span className="fp-lyrics-option-desc">{effect.description}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
             <div className="fp-lyrics-settings-group" role="radiogroup" aria-label="Efecto de relleno">
-              <span className="fp-lyrics-settings-label">Efecto</span>
+              <span className="fp-lyrics-settings-label">Efecto de la letra</span>
               <div className="fp-lyrics-settings-options">
                 {LYRICS_THEMES.map(theme => (
                   <button
@@ -865,6 +954,10 @@ export function FullPlayer({
                     <span className="fp-lyrics-timing-help">{localLyricsAdjustError}</span>
                   ) : hasLocalLyrics ? (
                     <span className="fp-lyrics-timing-help">Ajusta a mano cuándo entra cada palabra.</span>
+                  ) : canEditDownloaded ? (
+                    <span className="fp-lyrics-timing-help">
+                      Copia la de {editableCandidate.source} y corrige sus tiempos a mano.
+                    </span>
                   ) : null}
                 </div>
                 <div className="fp-local-lyrics-actions">
@@ -874,9 +967,20 @@ export function FullPlayer({
                       Ajustar
                     </button>
                   ) : null}
+                  {canEditDownloaded ? (
+                    <button
+                      type="button"
+                      className={`fp-local-lyrics-button ${hasLocalLyrics ? 'secondary' : ''}`}
+                      onClick={handleEditDownloadedLyrics}
+                      title={`Editar una copia de la letra de ${editableCandidate.source}`}
+                    >
+                      <SlidersIcon size={16} />
+                      {hasLocalLyrics ? `Copiar ${editableCandidate.source}` : 'Editar esta letra'}
+                    </button>
+                  ) : null}
                   <button
                     type="button"
-                    className={`fp-local-lyrics-button ${hasLocalLyrics ? 'secondary' : ''}`}
+                    className={`fp-local-lyrics-button ${hasLocalLyrics || canEditDownloaded ? 'secondary' : ''}`}
                     onClick={handleOpenLocalLyricsGenerator}
                   >
                     <MicrophoneIcon size={16} />
@@ -935,12 +1039,14 @@ export function FullPlayer({
 
       {localLyricsGeneratorOpen && currentTrack && isDesktopApp ? (
         <LocalLyricsGenerator
-          key={localLyricsToAdjust ? 'adjust' : 'create'}
+          key={localLyricsToAdjust ? `adjust-${localLyricsImportedFrom ?? 'local'}` : 'create'}
           track={currentTrack}
           initialLyrics={localLyricsToAdjust}
+          importedFrom={localLyricsImportedFrom}
           onClose={() => {
             setLocalLyricsGeneratorOpen(false);
             setLocalLyricsToAdjust(null);
+            setLocalLyricsImportedFrom(null);
           }}
         />
       ) : null}

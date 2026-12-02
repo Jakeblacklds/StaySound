@@ -33,15 +33,18 @@ internal class KaraokeSpectrumCapture(private val bandCount: Int = 16) {
     fun start() {
         if (started) return
         started = true
+        KaraokePcmSpectrumBridge.addConsumer()
         android.util.Log.w("KaraokeSpectrum", "pcm capture start")
     }
 
     fun stop() {
+        if (!started) return
         started = false
+        KaraokePcmSpectrumBridge.removeConsumer()
     }
 
     fun release() {
-        started = false
+        stop()
         attachLogged = false
     }
 

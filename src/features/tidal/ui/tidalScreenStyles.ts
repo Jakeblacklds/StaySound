@@ -67,7 +67,7 @@ export const tidalScreenStyles = StyleSheet.create({
         alignItems: 'center',
         justifyContent: 'center',
         borderWidth: StyleSheet.hairlineWidth,
-        borderColor: 'rgba(255,255,255,0.14)',
+        borderColor: 'rgba(127,127,127,0.20)',
         backgroundColor: 'transparent',
     },
     headerActionColumn: {
@@ -139,7 +139,7 @@ export const tidalScreenStyles = StyleSheet.create({
         gap: 6,
         borderRadius: 15,
         borderWidth: StyleSheet.hairlineWidth,
-        backgroundColor: 'rgba(255,255,255,0.06)',
+        backgroundColor: 'rgba(127,127,127,0.10)',
     },
     sourceTabLabel: {
         ...typeScale.label,
@@ -593,7 +593,7 @@ export const tidalScreenStyles = StyleSheet.create({
         padding: 24,
         paddingBottom: 40,
         borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.06)',
+        borderColor: 'rgba(127,127,127,0.14)',
         shadowColor: '#000',
         shadowOffset: { width: 0, height: -6 },
         shadowOpacity: 0.12,

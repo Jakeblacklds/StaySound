@@ -86,7 +86,9 @@ class TrackActionsSheet(
             isFocusable = true; setOnClickListener { cancel() }
         }, LinearLayout.LayoutParams(dp(48), dp(48)))
         body.addView(header)
-        val destructiveInk = if (ColorUtils.calculateLuminance(surface) < .5) 0xffffb4ab.toInt() else 0xffba1a1a.toInt()
+        val isDarkSurface = ColorUtils.calculateLuminance(surface) < .5
+        val safeAccent = stayReadableAccent(accent, surface, isDarkSurface)
+        val destructiveInk = if (isDarkSurface) 0xffffb4ab.toInt() else 0xffba1a1a.toInt()
         actions.forEachIndexed { index, action ->
             if (action.destructive && actions.getOrNull(index - 1)?.destructive != true) {
                 body.addView(View(context).apply { setBackgroundColor(ColorUtils.setAlphaComponent(ink, 24)) },
@@ -105,11 +107,11 @@ class TrackActionsSheet(
             }.apply {
                 gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(60)
                 setPadding(dp(16), dp(12), dp(16), dp(12)); isFocusable = true
-                background = RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 30)),
-                    shape(if (primary) ColorUtils.blendARGB(surface, accent, .12f) else Color.TRANSPARENT, 16), null)
+                background = RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(safeAccent, 30)),
+                    shape(if (primary) ColorUtils.blendARGB(surface, safeAccent, if (isDarkSurface) .12f else .08f) else Color.TRANSPARENT, 16), null)
             }
             row.addView(StayIconView(context, action.icon).apply {
-                this.ink = if (primary) accent else rowInk; motion.enabled = animateContent
+                this.ink = if (primary) safeAccent else rowInk; motion.enabled = animateContent
             }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(16) })
             val copy = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
@@ -142,13 +144,8 @@ class TrackActionsSheet(
             insets
         }
         setOnShowListener {
-            findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.apply {
-                background = GradientDrawable().apply {
-                    setColor(surface)
-                    cornerRadii = floatArrayOf(dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(), dp(28).toFloat(), 0f, 0f, 0f, 0f)
-                }
-                clipToOutline = true
-            }
+            stayStyleBottomSheet(this, surface, isDarkSurface, dp(28).toFloat())
+            findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.clipToOutline = true
             behavior.state = BottomSheetBehavior.STATE_EXPANDED
             ViewCompat.requestApplyInsets(scroll)
             if (animateContent) {

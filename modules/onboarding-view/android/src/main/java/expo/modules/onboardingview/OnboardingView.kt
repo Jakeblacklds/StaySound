@@ -113,16 +113,19 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
 
     // ── style ────────────────────────────────────────────────────────────────────────────
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
-    private fun color(key: String, fallback: Int) = runCatching { Color.parseColor(colors[key]) }.getOrDefault(fallback)
-    private val accent get() = color("primary", 0xFFFFA31A.toInt())
-    private val ink get() = color("onSurface", Color.WHITE)
-    private val muted get() = color("onSurfaceVariant", 0xFF9A9A9A.toInt())
-    private val ground get() = color("background", Color.BLACK)
-    private val panel get() = ColorUtils.blendARGB(ground, ink, 0.07f)
-    private val onAccent: Int get() {
-        val opaque = ColorUtils.setAlphaComponent(accent, 255)
-        return if (ColorUtils.calculateContrast(Color.WHITE, opaque) >= ColorUtils.calculateContrast(Color.BLACK, opaque)) Color.WHITE else Color.BLACK
-    }
+    private fun color(key: String, fallback: Int) = runCatching {
+        val raw = colors[key]
+        if (raw.isNullOrBlank()) fallback else Color.parseColor(raw)
+    }.getOrDefault(fallback)
+    private val ground get() = color("background", if (expo.modules.playerchrome.staySystemIsDark(context)) Color.BLACK else Color.WHITE)
+    private val isDark get() = expo.modules.playerchrome.stayIsDark(colors, ground)
+    private val accent get() = expo.modules.playerchrome.stayReadableAccent(color("primary", if (isDark) 0xFFFFA31A.toInt() else Color.rgb(17, 17, 19)), ground, isDark)
+    private val ink get() = color("onSurface", if (isDark) Color.WHITE else Color.rgb(11, 11, 12))
+    private val muted get() = color("onSurfaceVariant", if (isDark) 0xFF9A9A9A.toInt() else Color.rgb(94, 94, 100))
+    private val errorColor get() = color("error", if (isDark) 0xFFFF6B5E.toInt() else Color.rgb(198, 40, 40))
+    private val panel get() = color("surfaceVariant", ColorUtils.blendARGB(ground, ink, if (isDark) 0.08f else 0.06f))
+    private val hairline get() = color("outlineVariant", expo.modules.playerchrome.stayHairline(ink, isDark))
+    private val onAccent: Int get() = expo.modules.playerchrome.stayContrastInk(accent)
     private fun face(weight: Int) = ReactFontManager.getInstance().getTypeface("StaySound", weight, false, context.assets)
     private fun text(value: String, size: Float, weight: Int = 500, tone: Int = ink) = TextView(context).apply {
         text = value; textSize = size; typeface = face(weight); setTextColor(tone); setLineSpacing(0f, 1.2f)
@@ -135,13 +138,15 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
         view.isEnabled = enabled; view.alpha = if (enabled) 1f else 0.4f
         view.setTextColor(onAccent)
         view.background = GradientDrawable().apply { cornerRadius = dp(27).toFloat(); setColor(accent) }
+        view.foreground = expo.modules.playerchrome.stayRipple(accent, dp(27).toFloat(), onDark = !isDark)
     }
     private fun link(value: String, onClick: () -> Unit) = text(value, 15f, 600, muted).apply {
         gravity = Gravity.CENTER; minHeight = dp(48)
+        foreground = expo.modules.playerchrome.stayRipple(accent, dp(16).toFloat(), isDark)
         isClickable = true; isFocusable = true; setOnClickListener { onClick() }
     }
     private fun field(hint: String, value: String, secret: Boolean = false, action: Int = EditorInfo.IME_ACTION_NEXT,
-                      onDone: (() -> Unit)? = null, changed: (String) -> Unit) = EditText(context).apply {
+                      onDone: (() -> Unit)? = null, changed: (String) -> Unit) = EditText(expo.modules.playerchrome.stayThemeContext(context, isDark)).apply {
         setText(value); this.hint = hint; textSize = 17f; typeface = face(500)
         setTextColor(ink); setHintTextColor(muted); setSingleLine(); minHeight = dp(56)
         setPadding(dp(18), 0, dp(18), 0); imeOptions = action
@@ -151,9 +156,14 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
         }
         // The input type resets the face on password fields.
         if (secret) typeface = face(500)
-        background = GradientDrawable().apply {
-            cornerRadius = dp(16).toFloat(); setColor(panel); setStroke(dp(1), ColorUtils.setAlphaComponent(ink, 40))
+        fun paintField(focused: Boolean) {
+            background = GradientDrawable().apply {
+                cornerRadius = dp(16).toFloat(); setColor(panel)
+                setStroke(dp(if (focused) 2 else 1).coerceAtLeast(1), if (focused) accent else if (isDark) ColorUtils.setAlphaComponent(ink, 40) else hairline)
+            }
         }
+        paintField(false)
+        setOnFocusChangeListener { _, focused -> paintField(focused) }
         addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { changed(s.toString()); update() }
@@ -279,7 +289,7 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
                     stored -> "Ya hay una cuenta guardada. Puedes continuar o escribir otra."
                     else -> ""
                 }
-                status?.setTextColor(if (machine.accountError.isNotEmpty()) color("error", 0xFFFF6B5E.toInt()) else muted)
+                status?.setTextColor(if (machine.accountError.isNotEmpty()) errorColor else muted)
                 secondary?.visibility = if (machine.connected) View.GONE else View.VISIBLE
             }
             OnboardingMachine.Step.tryIt -> updateTrial()
@@ -305,10 +315,10 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
         }
         status?.setTextColor(when {
             done -> accent
-            machine.transfer == OnboardingMachine.Transfer.failed || machine.searchError.isNotEmpty() -> color("error", 0xFFFF6B5E.toInt())
+            machine.transfer == OnboardingMachine.Transfer.failed || machine.searchError.isNotEmpty() -> errorColor
             else -> muted
         })
-        meter?.let { it.tint = accent; it.rest = panel; it.fraction = if (running || done) machine.progress / 100f else 0f
+        meter?.let { it.tint = accent; it.rest = if (isDark) panel else ColorUtils.blendARGB(ground, ink, 0.12f); it.fraction = if (running || done) machine.progress / 100f else 0f
             it.visibility = if (running || done) View.VISIBLE else View.INVISIBLE }
         primary?.let { stylePill(it, !running) }
         secondary?.visibility = if (done || running) View.GONE else View.VISIBLE
@@ -323,6 +333,7 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(64)
                 isClickable = !running; isFocusable = !running; alpha = if (running && !chosen) 0.4f else 1f
+                foreground = expo.modules.playerchrome.stayRipple(accent, dp(12).toFloat(), isDark)
                 contentDescription = "Descargar ${found.title}, ${found.artist}"
                 setOnClickListener { act { download(found) } }
             }
@@ -334,8 +345,8 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
             row.addView(StayIconView(context, if (chosen && done) "check" else "download").apply { ink = if (chosen) accent else muted },
                 LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(12) })
             container.addView(row, LinearLayout.LayoutParams(-1, -2))
-            container.addView(View(context).apply { setBackgroundColor(ColorUtils.setAlphaComponent(ink, 26)) },
-                LinearLayout.LayoutParams(-1, 1))
+            container.addView(View(context).apply { setBackgroundColor(hairline) },
+                LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)))
         }
     }
 

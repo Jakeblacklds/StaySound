@@ -31,6 +31,7 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
     fun setSnapshot(raw: String) {
         snapshot = JSONObject(raw)
         style.colors = snapshot.optJSONObject("colors") ?: JSONObject()
+        style.darkOverride = if (snapshot.has("dark")) snapshot.optBoolean("dark") else null
         fun overlay(key: String, kind: String): Overlay? = snapshot.optJSONObject(key)?.let {
             Overlay(kind, it.getString("id"), it.optJSONArray("actions")?.length() ?: 0)
         }
@@ -73,12 +74,13 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
         val notice = policy.notification()
         val queue = snapshot.optJSONArray("notifications")
         if (notice == null || policy.pending(notice)) { disposeSnack(); return }
-        if (snackKey == notice.id) return
+        val nextSnackKey = "${notice.id}:${style.dark}:${style.colors}"
+        if (snackKey == nextSnackKey) return
         disposeSnack()
         val notification = queue?.optJSONObject(0) ?: return
-        snackKey = notice.id
+        snackKey = nextSnackKey
         val card = ShellToast(ui, style, notification.optString("message"), notification.optString("type")) {
-            if (snackKey == notice.id) send(policy.action(notice, "dismiss"))
+            if (snackKey == nextSnackKey) send(policy.action(notice, "dismiss"))
         }
         val width = resources.displayMetrics.widthPixels
         frame.addView(card, FrameLayout.LayoutParams(
@@ -90,51 +92,72 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
         })
         toast = card; card.show()
     }
-    private fun confirmation(item: Overlay, data: JSONObject): Dialog = MaterialAlertDialogBuilder(ui)
-        .setBackground(android.graphics.drawable.GradientDrawable().apply {
-            setColor(style.surface); cornerRadius = style.dp(28).toFloat()
-        })
-        .setTitle(data.optString("title"))
-        .setMessage(data.optString("message"))
-        .setNegativeButton(data.optString("cancelLabel", "Cancelar")) { _, _ -> send(policy.action(item, "dismiss")) }
-        .setPositiveButton(data.optString("confirmLabel", "Confirmar")) { _, _ -> send(policy.action(item, "confirm")) }
-        .create().apply {
-            setOnShowListener {
-                findViewById<TextView>(android.R.id.message)?.setTextColor(style.text)
-                findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(style.text)
+    private fun confirmation(item: Overlay, data: JSONObject): Dialog {
+        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
+        return MaterialAlertDialogBuilder(themed)
+            .setBackground(android.graphics.drawable.GradientDrawable().apply {
+                setColor(style.surface); cornerRadius = style.dp(28).toFloat()
+            })
+            .setTitle(data.optString("title"))
+            .setMessage(data.optString("message"))
+            .setNegativeButton(data.optString("cancelLabel", "Cancelar")) { _, _ -> send(policy.action(item, "dismiss")) }
+            .setPositiveButton(data.optString("confirmLabel", "Confirmar")) { _, _ -> send(policy.action(item, "confirm")) }
+            .create().apply {
+                setOnShowListener {
+                    findViewById<TextView>(android.R.id.message)?.setTextColor(style.secondary)
+                    findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(style.text)
+                }
             }
-        }
+    }
 
     private fun sheet(item: Overlay, data: JSONObject): Dialog {
-        val result = BottomSheetDialog(ui)
-        val content = LinearLayout(ui).apply {
+        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
+        val result = BottomSheetDialog(themed)
+        val content = LinearLayout(themed).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(style.surface)
-            setPadding(style.dp(20), style.dp(16), style.dp(20), style.dp(24))
+            setPadding(style.dp(20), style.dp(10), style.dp(20), style.dp(24 + snapshot.optInt("bottomInset")))
         }
-        val header = LinearLayout(ui).apply { gravity = Gravity.CENTER_VERTICAL }
+        val handle = FrameLayout(themed).apply {
+            addView(android.view.View(themed).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(style.text, if (style.dark) 64 else 48))
+                    cornerRadius = style.dp(2).toFloat()
+                }
+            }, FrameLayout.LayoutParams(style.dp(34), style.dp(4), Gravity.CENTER))
+        }
+        content.addView(handle, LinearLayout.LayoutParams(-1, style.dp(20)))
+        val header = LinearLayout(themed).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, style.dp(8), 0, style.dp(12)) }
         val artwork = data.optString("artwork")
         if (artwork.isNotEmpty()) {
-            val image = ImageView(ui).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; scaleType = ImageView.ScaleType.CENTER_CROP }
+            val image = ImageView(themed).apply {
+                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                clipToOutline = true
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(style.text, 16))
+                    cornerRadius = style.dp(12).toFloat()
+                }
+            }
             header.addView(image, LinearLayout.LayoutParams(style.dp(56), style.dp(56)).apply { marginEnd = style.dp(12) })
             Glide.with(image).load(artwork).into(image)
         }
-        val meta = LinearLayout(ui).apply { orientation = LinearLayout.VERTICAL }
-        meta.addView(style.text(data.optString("title"), 22f))
+        val meta = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL }
+        meta.addView(style.text(data.optString("title"), 20f))
         data.optString("subtitle").takeIf { it.isNotEmpty() }?.let { meta.addView(style.text(it, 14f).apply { setTextColor(style.secondary) }) }
         header.addView(meta, LinearLayout.LayoutParams(0, -2, 1f))
         content.addView(header)
         val actions = data.optJSONArray("actions")
         for (i in 0 until (actions?.length() ?: 0)) {
             val action = actions!!.getJSONObject(i)
-            content.addView(style.button(action.optString("label"), action.optBoolean("destructive")) {
+            content.addView(style.button(action.optString("label"), action.optBoolean("destructive"), themed) {
                 send(policy.action(item, "select", i)); result.dismiss()
             }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(-1, -2))
         }
-        content.addView(style.button("Cerrar") { send(policy.action(item, "dismiss")); result.dismiss() })
-        val scroll = ScrollView(ui).apply { addView(content) }
+        content.addView(style.button("Cerrar", ctx = themed) { send(policy.action(item, "dismiss")); result.dismiss() })
+        val scroll = ScrollView(themed).apply { addView(content) }
         result.setContentView(scroll)
         result.setOnShowListener {
+            expo.modules.playerchrome.stayStyleBottomSheet(result, style.surface, style.dark, style.dp(24).toFloat())
             result.behavior.maxWidth = style.dp(640)
             result.behavior.maxHeight = (resources.displayMetrics.heightPixels * .85f).toInt()
             result.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED

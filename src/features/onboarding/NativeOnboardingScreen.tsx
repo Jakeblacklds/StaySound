@@ -34,12 +34,16 @@ function describeMatch({ match }: SoulseekSearchResult): string {
  * The checkpoint lives only while this route is mounted, so a cold start begins at the welcome.
  */
 export default function NativeOnboardingScreen() {
-    const { theme } = useTheme();
+    const { theme, config, isDark } = useTheme();
     const insets = useSafeAreaInsets();
     const checkpoint = useRef('{}');
-    const appearance = useMemo(() => Object.fromEntries(
-        Object.entries(theme.colors).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
-    ), [theme.colors]);
+    const appearance = useMemo(() => ({
+        ...Object.fromEntries(
+            Object.entries(theme.colors).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+        ),
+        dark: String(isDark),
+        motion: config.lightweightMode ? 'off' : 'on',
+    }), [theme.colors, isDark, config.lightweightMode]);
     const [replies, setReplies] = useState<Reply[]>([]);
     const sequence = useRef(0);
     const alive = useRef(true);

@@ -414,7 +414,7 @@ function DefaultTrackListItemInner({
     }));
     const animatedOptionsLabelStyle = useAnimatedStyle(() => ({
         color: optionsBusy
-            ? '#FFFFFF'
+            ? aC.primary.value
             : (isPlaying ? aC.onPrimaryContainer.value : aC.onSurface.value),
         opacity: optionsBusy ? 1 : 0.95,
     }));
@@ -663,7 +663,6 @@ const styles = StyleSheet.create({
         fontWeight: '700',
     },
     optionsBusyLabel: {
-        color: '#FFFFFF',
         opacity: 0.95,
     },
     indexText: {

@@ -11,7 +11,7 @@ import {
     TidalAtmosphereColors,
 } from '@/src/components/tidal';
 import { Ionicons } from '@expo/vector-icons';
-import { useTidalDownload } from '@/src/hooks';
+import { useArtistInfo, useTidalDownload } from '@/src/hooks';
 import { SoulseekCompressedFallbackError } from '@/src/services/soulseekDownloadService';
 import { createRng, fisherYates } from '@/src/services/shuffle';
 import { createTidalStreamTrack, getTidalArtistDetail, getTidalSimilarArtists, isValidAudioFile } from '@/src/services/tidalService';
@@ -58,7 +58,7 @@ function deriveQualityLabel(tracks: TidalTrack[]): string | null {
 
 function TidalArtistController() {
     const { id, name, source } = useLocalSearchParams<{ id: string; name?: string; source?: string }>();
-    const { theme } = useTheme();
+    const { theme, isDark } = useTheme();
     const insets = useSafeAreaInsets();
     const scrollY = useSharedValue(0);
     const isSoulseekSource = source === 'soulseek';
@@ -72,6 +72,8 @@ function TidalArtistController() {
     const [isPreparing, setIsPreparing] = useState<null | 'play' | 'shuffle'>(null);
     const [atmos, setAtmos] = useState<TidalAtmosphereColors | null>(null);
     const accentColor = atmos?.colors.primary ?? theme.colors.primary;
+    // Biography (Wikipedia) and a Deezer portrait for artists TIDAL has no picture for.
+    const { info: artistInfo, isLoading: isArtistInfoLoading } = useArtistInfo(artistDetail?.artist.name || name);
 
     const showNotification = useNotificationStore(s => s.showNotification);
 
@@ -368,7 +370,8 @@ function TidalArtistController() {
     if (hasNativeTidalDetails) return <NativeTidalDetail
         kind="artist" id={id} source={source} loading={isLoading} error={error}
         title={artistDetail?.artist.name || name || 'Artista'} kicker="ARTISTA"
-        artwork={artistDetail?.artist.artworkUrl} quality={qualityLabel}
+        artwork={artistDetail?.artist.artworkUrl || artistInfo?.photo_url || undefined} quality={qualityLabel}
+        about={{ photo: artistInfo?.photo_url || undefined, biography: artistInfo?.biography || undefined, loading: isArtistInfoLoading }}
         meta={[
             sortedAlbums.length ? `${sortedAlbums.length} ${sortedAlbums.length === 1 ? 'álbum' : 'álbumes'}` : '',
             sortedSingles.length ? `${sortedSingles.length} ${sortedSingles.length === 1 ? 'sencillo o EP' : 'sencillos y EP'}` : '',
@@ -425,7 +428,7 @@ function TidalArtistController() {
     return (
         <View style={[styles.container, { backgroundColor: theme.colors.background }]}>
             <Stack.Screen options={{ headerShown: false }} />
-            <StatusBar barStyle="light-content" />
+            <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
 
             <TidalAtmosphere sourceUri={artistDetail?.artist?.artworkUrl} mode="fog" scrollY={scrollY} onColors={setAtmos} />
 
@@ -439,7 +442,12 @@ function TidalArtistController() {
                     </View>
                 )}
                 <LinearGradient
-                    colors={['transparent', 'rgba(0,0,0,0.15)', withAlpha(theme.colors.background, 'E6'), theme.colors.background]}
+                    colors={[
+                        'transparent',
+                        isDark ? 'rgba(0,0,0,0.15)' : 'rgba(255,255,255,0.16)',
+                        withAlpha(theme.colors.background, 'EB'),
+                        theme.colors.background,
+                    ]}
                     style={StyleSheet.absoluteFillObject}
                     locations={[0, 0.45, 0.86, 1]}
                 />
@@ -458,16 +466,16 @@ function TidalArtistController() {
                 {/* Name + actions overlaid on the lower hero / fog seam */}
                 <Animated.View entering={FadeIn.delay(120)} style={styles.heroCopy}>
                     <Text style={[styles.kicker, { color: accentColor }]}>ARTISTA</Text>
-                    <Text style={[styles.artistName, { color: '#FFFFFF' }]} numberOfLines={2}>
+                    <Text style={[styles.artistName, { color: isDark ? '#FFFFFF' : theme.colors.onBackground }]} numberOfLines={2}>
                         {artistName}
                     </Text>
                     <View style={styles.metaRow}>
                         {qualityLabel ? (
-                            <View style={[styles.qualityBadge, { backgroundColor: withAlpha(accentColor, '33'), borderColor: withAlpha(accentColor, '66') }]}>
-                                <Text style={[styles.qualityBadgeLabel, { color: '#FFFFFF' }]}>{qualityLabel}</Text>
+                            <View style={[styles.qualityBadge, { backgroundColor: withAlpha(accentColor, isDark ? '33' : '1F'), borderColor: withAlpha(accentColor, '66') }]}>
+                                <Text style={[styles.qualityBadgeLabel, { color: isDark ? '#FFFFFF' : theme.colors.onBackground }]}>{qualityLabel}</Text>
                             </View>
                         ) : null}
-                        <Text style={[styles.artistMeta, { color: 'rgba(255,255,255,0.82)' }]}>
+                        <Text style={[styles.artistMeta, { color: isDark ? 'rgba(255,255,255,0.82)' : theme.colors.onSurfaceVariant }]}>
                             {artistDetail?.topTracks?.length || 0} canciones · {sortedAlbums.length} álbumes
                         </Text>
                     </View>

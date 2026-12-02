@@ -488,16 +488,6 @@ html.tauri-shell .view {
   }
 }
 
-/* Karaoke v2: one line only, per-character activation. The Full Player's
-   horizontal fill is intentionally disabled in this scene. */
-.karaoke-single-line {
-  width: min(1600px, 100%);
-  display: block;
-}
-.karaoke-single-line .karaoke-line {
-  font-size: clamp(52px, min(7.2vw, 10vh), 132px);
-  line-height: .94;
-}
 .karaoke-line.cue {
   opacity: .3;
   transform: translateY(8px) scale(.96);
@@ -562,28 +552,6 @@ input.karaoke-timeline[type="range"]::-webkit-slider-thumb {
   -webkit-appearance: none;
   background: #fff;
   box-shadow: 0 2px 12px rgba(0,0,0,.34);
-}
-
-@keyframes karaokeRockImpact {
-  0% { transform: translate(-.04em, .02em) rotate(-3deg) scale(1.16); }
-  45% { transform: translate(.025em, -.015em) rotate(1deg) scale(.96); }
-  100% { transform: none; }
-}
-@keyframes karaokeReggaetonDrop {
-  0% { transform: translateY(.28em) scaleY(.62); }
-  62% { transform: translateY(-.045em) scaleY(1.14); }
-  100% { transform: none; }
-}
-@keyframes karaokeDiscoPrism {
-  0% { filter: brightness(.6); transform: perspective(500px) rotateY(76deg) scale(.8); }
-  55% { filter: brightness(1.65); transform: perspective(500px) rotateY(-8deg) scale(1.12); }
-  100% { filter: brightness(1.1); transform: none; }
-}
-@keyframes karaokeElectronicLock {
-  0% { opacity: .15; transform: translateX(-.09em) scaleX(1.3); }
-  35% { opacity: 1; transform: translateX(.06em) scaleX(.86); }
-  70% { opacity: .65; transform: translateX(-.025em) scaleX(1.08); }
-  100% { opacity: 1; transform: none; }
 }
 
 @media (max-width: 1050px) {
@@ -2608,11 +2576,20 @@ input[type="range"]::-moz-range-thumb {
 .phase-ready .karaoke-background-color {
   animation: none;
 }
+/* Once the stage is up the room is black; the scene brings the colour. The
+   album gradient would otherwise show through the lyric band of the mask. */
+.phase-ready .karaoke-background {
+  background: #000;
+}
+.phase-ready .karaoke-background-color {
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+/* With a black room the scrim is only a soft frame for the header and the
+   controls, not a fog over the whole stage. */
 .karaoke-background-scrim {
   background:
-    radial-gradient(ellipse 64% 50% at 50% 48%, rgba(3, 5, 10, .08), rgba(3, 5, 10, .34) 72%, rgba(3, 5, 10, .58)),
-    linear-gradient(180deg, rgba(3, 5, 10, .24), transparent 24%, transparent 76%, rgba(3, 5, 10, .52));
-  box-shadow: inset 0 0 130px rgba(0, 0, 0, .34);
+    linear-gradient(180deg, rgba(0, 0, 0, .42), transparent 20%, transparent 78%, rgba(0, 0, 0, .55));
 }
 
 .karaoke-close {
@@ -2799,6 +2776,44 @@ input[type="range"]::-moz-range-thumb {
   animation: karaokeLive 1.8s ease-in-out infinite;
 }
 
+.karaoke-scene-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 10px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.1);
+  background: rgba(255,255,255,.04);
+  color: rgba(255,255,255,.62);
+  letter-spacing: .08em;
+  transition: border-color 260ms ease, background 260ms ease, color 260ms ease;
+}
+.karaoke-scene-switch > span {
+  min-width: 5.5em;
+  text-align: center;
+}
+.karaoke-scene-switch button {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: inherit;
+  background: transparent;
+  transition: background 180ms ease, color 180ms ease;
+}
+.karaoke-scene-switch button:hover {
+  color: #fff;
+  background: rgba(255,255,255,.1);
+}
+/* A swap is acknowledged in the pill itself, briefly, in the track's accent. */
+.karaoke-scene-switch.is-announcing {
+  color: #fff;
+  border-color: color-mix(in srgb, var(--fp-primary) 55%, transparent);
+  background: color-mix(in srgb, var(--fp-primary) 14%, transparent);
+}
+
 .karaoke-lyrics-stage {
   min-height: 0;
   z-index: 2;
@@ -2857,11 +2872,10 @@ input[type="range"]::-moz-range-thumb {
   transform:
     translateY(calc(8px - var(--karaoke-entry, 0) * 8px))
     scale(calc(.97 + var(--karaoke-entry, 0) * .03));
-  filter: none;
-  text-shadow:
-    0 4px 28px rgba(0,0,0,.56),
-    0 0 calc(var(--karaoke-entry, 0) * 34px)
-      color-mix(in srgb, var(--fp-primary) calc(var(--karaoke-entry, 0) * 52%), transparent);
+  /* A glow, not a text-shadow: the words are painted through background-clip
+     and a text-shadow would land on top of them. */
+  filter: drop-shadow(0 0 calc(var(--karaoke-entry, 0) * 22px)
+    color-mix(in srgb, var(--fp-primary) calc(var(--karaoke-entry, 0) * 48%), transparent));
   /* The ramp is already a per-frame value; leaving the inherited transition on
      would make the line brighten half a second after the entry it announces. */
   transition: none;
@@ -2883,9 +2897,8 @@ input[type="range"]::-moz-range-thumb {
 .karaoke-line.active {
   opacity: 1;
   color: rgba(255,255,255,.22);
-  /* The whole line only breathes with the slow level follower — the fast
-     envelopes belong to the active word, never to the full sentence. */
-  transform: scale(calc(1.01 + var(--karaoke-level) * .018));
+  /* The sentence holds still; reading a moving line while singing it is work. */
+  transform: none;
   filter: none;
 }
 .karaoke-word {
@@ -3133,88 +3146,6 @@ input[type="range"]::-moz-range-thumb {
   color: #071018;
   background: var(--fp-primary);
   box-shadow: 0 2px 14px color-mix(in srgb, var(--fp-primary) 45%, transparent);
-}
-
-/* Six original desktop stage identities. They intentionally alter the
-   typographic composition itself, not just the background colors. */
-.karaoke-genre-pop .karaoke-line.active {
-  letter-spacing: -.058em;
-  text-shadow: 0 8px 50px color-mix(in srgb, var(--fp-primary) 12%, transparent);
-}
-
-.karaoke-genre-rock .karaoke-background-color {
-  filter: saturate(.82) contrast(1.18);
-}
-.karaoke-genre-rock .karaoke-stanza {
-  text-align: left;
-  transform: rotate(-.7deg);
-}
-.karaoke-genre-rock .karaoke-line {
-  max-width: 1180px;
-  font-weight: 900;
-  letter-spacing: -.065em;
-  text-transform: uppercase;
-}
-.karaoke-genre-rock .karaoke-line.active {
-  /* Static skew keeps the attitude; only a small beat scale reacts. */
-  transform: skewX(-3deg) scale(calc(1.01 + var(--karaoke-beat) * .014));
-}
-
-.karaoke-genre-reggaeton .karaoke-stanza {
-  width: min(1280px, 94%);
-  text-align: left;
-}
-.karaoke-genre-reggaeton .karaoke-line {
-  font-size: clamp(40px, min(5.7vw, 7.8vh), 98px);
-  font-weight: 880;
-  line-height: .91;
-  letter-spacing: -.07em;
-}
-.karaoke-genre-reggaeton .karaoke-line.active {
-  transform: scale(calc(1 + var(--karaoke-beat) * .018));
-}
-
-.karaoke-genre-folk .karaoke-background-color {
-  filter: saturate(.7) sepia(.12) contrast(.96);
-}
-.karaoke-genre-folk .karaoke-stanza {
-  max-width: 1120px;
-}
-.karaoke-genre-folk .karaoke-line {
-  font-family: Iowan Old Style, Baskerville, Georgia, serif;
-  font-weight: 640;
-  font-style: italic;
-  font-size: clamp(36px, min(4.8vw, 6.8vh), 82px);
-  line-height: 1.04;
-  letter-spacing: -.036em;
-}
-.karaoke-genre-disco .karaoke-line {
-  font-weight: 900;
-  font-style: italic;
-  letter-spacing: -.075em;
-  text-transform: uppercase;
-}
-.karaoke-genre-disco .karaoke-stanza {
-  transform: rotate(-1.1deg);
-}
-.karaoke-genre-disco .karaoke-line.active {
-  transform: scale(calc(1.02 + var(--karaoke-glow) * .014));
-}
-
-.karaoke-genre-electronic .karaoke-stanza {
-  max-width: 1240px;
-}
-.karaoke-genre-electronic .karaoke-line {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: clamp(32px, min(4.6vw, 6.5vh), 76px);
-  font-weight: 780;
-  line-height: 1.02;
-  letter-spacing: -.045em;
-  text-transform: uppercase;
-}
-.karaoke-genre-electronic .karaoke-line.active {
-  /* Pitch is a slow follower, so this tilt drifts rather than jumps. */
-  transform: perspective(600px) rotateX(calc((var(--karaoke-pitch) - .5) * -2deg));
 }
 
 @keyframes karaokeStageEnter {
@@ -5047,8 +4978,10 @@ input[type="range"]::-moz-range-thumb {
 .fp-local-lyrics-button:hover,
 .fp-local-lyrics-empty button:hover { transform: translateY(-1px); }
 .fp-local-lyrics-actions {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 6px;
 }
 .fp-local-lyrics-button.secondary {
@@ -5474,134 +5407,6 @@ input[type="range"]::-moz-range-thumb {
   }
 }
 
-/* Karaoke v2 cascade guard. The original stage styles live above this block,
-   so these structural rules must remain last. */
-.karaoke-experience .karaoke-single-line.karaoke-stanza {
-  width: min(1600px, 100%);
-  max-width: 1600px;
-  display: block;
-  text-align: center;
-}
-
-.karaoke-experience .karaoke-single-line .karaoke-word {
-  display: inline-block;
-}
-
-.karaoke-experience .karaoke-single-line .karaoke-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: center;
-  column-gap: .23em;
-  row-gap: .08em;
-}
-
-.karaoke-experience .karaoke-single-line .karaoke-word {
-  flex: 0 0 auto;
-  color: rgba(255,255,255,.18);
-  opacity: .3;
-  transform-origin: 50% 72%;
-  will-change: transform, color, filter, opacity;
-}
-
-.karaoke-experience .karaoke-single-line .karaoke-word.is-lit {
-  opacity: 1;
-  color: #fff;
-}
-
-.karaoke-experience .karaoke-single-line .karaoke-word.is-complete {
-  opacity: .82;
-}
-
-/* Pop: each complete word blooms into focus. */
-.karaoke-experience.karaoke-genre-pop .karaoke-word {
-  transform: translateY(.1em) scale(.88);
-  filter: blur(3px);
-  transition: transform 360ms cubic-bezier(.16,1,.3,1), opacity 240ms ease, filter 320ms ease, color 240ms ease;
-}
-.karaoke-experience.karaoke-genre-pop .karaoke-word.is-lit {
-  transform: none;
-  filter: none;
-  color: color-mix(in srgb, #fff 78%, var(--fp-primary));
-}
-.karaoke-experience.karaoke-genre-pop .karaoke-word.is-active {
-  text-shadow: 0 0 28px color-mix(in srgb, var(--fp-primary) 42%, transparent);
-}
-
-/* Rock: a compact stamped impact, kept at word granularity. */
-.karaoke-experience.karaoke-genre-rock .karaoke-word {
-  color: transparent;
-  -webkit-text-stroke: 1px rgba(255,255,255,.34);
-  transform: rotate(-2deg) scale(.9);
-  transition: transform 190ms cubic-bezier(.12,.8,.22,1.4), opacity 140ms linear, color 140ms linear;
-}
-.karaoke-experience.karaoke-genre-rock .karaoke-word.is-lit {
-  color: color-mix(in srgb, #fff 72%, var(--fp-primary));
-  -webkit-text-stroke: 0 transparent;
-  transform: none;
-}
-.karaoke-experience.karaoke-genre-rock .karaoke-word.is-active {
-  animation: karaokeRockImpact 210ms steps(2, end);
-  text-shadow: 3px 0 var(--fp-accent), -2px 0 var(--fp-primary);
-}
-
-/* Reggaetón: the whole word lands on the beat. */
-.karaoke-experience.karaoke-genre-reggaeton .karaoke-word {
-  transform: translateY(.2em) scaleY(.76);
-  transition: transform 280ms cubic-bezier(.18,1.6,.32,1), opacity 160ms ease, color 160ms ease;
-}
-.karaoke-experience.karaoke-genre-reggaeton .karaoke-word.is-lit {
-  color: var(--fp-primary);
-  transform: none;
-  text-shadow: 2px 2px 0 color-mix(in srgb, var(--fp-accent) 58%, transparent);
-}
-.karaoke-experience.karaoke-genre-reggaeton .karaoke-word.is-active {
-  animation: karaokeReggaetonDrop 310ms cubic-bezier(.16,1,.3,1);
-}
-
-/* Folk: a quiet ink fade with no sharp pulse. */
-.karaoke-experience.karaoke-genre-folk .karaoke-word {
-  transform: translateY(.05em);
-  filter: blur(1.2px);
-  transition: opacity 520ms ease, color 560ms ease, filter 520ms ease, transform 600ms cubic-bezier(.16,1,.3,1);
-}
-.karaoke-experience.karaoke-genre-folk .karaoke-word.is-lit {
-  color: color-mix(in srgb, #fff 70%, var(--fp-accent));
-  filter: none;
-  transform: none;
-}
-
-/* Disco: words catch a short mirrored prism turn. */
-.karaoke-experience.karaoke-genre-disco .karaoke-word {
-  transform: perspective(500px) rotateY(70deg) scale(.86);
-  filter: brightness(.68);
-  transition: transform 360ms cubic-bezier(.16,1,.3,1), opacity 190ms ease, filter 280ms ease;
-}
-.karaoke-experience.karaoke-genre-disco .karaoke-word.is-lit {
-  color: color-mix(in srgb, #fff 76%, var(--fp-accent));
-  transform: none;
-  filter: brightness(1.08);
-}
-.karaoke-experience.karaoke-genre-disco .karaoke-word.is-active {
-  animation: karaokeDiscoPrism 420ms ease-out;
-}
-
-/* Electronic: one brief RGB lock-on per word. */
-.karaoke-experience.karaoke-genre-electronic .karaoke-word {
-  transform: translateY(-.1em) scaleX(.76);
-  filter: blur(2px);
-  transition: transform 210ms steps(3, end), opacity 150ms linear, filter 190ms steps(2, end);
-}
-.karaoke-experience.karaoke-genre-electronic .karaoke-word.is-lit {
-  color: var(--fp-primary);
-  transform: none;
-  filter: none;
-}
-.karaoke-experience.karaoke-genre-electronic .karaoke-word.is-active {
-  animation: karaokeElectronicLock 260ms steps(3, end);
-  text-shadow: -3px 0 var(--fp-secondary), 3px 0 var(--fp-accent);
-}
-
 .karaoke-experience .karaoke-controls {
   grid-template-columns: minmax(154px, auto) minmax(160px, 1fr) minmax(300px, 390px);
 }
@@ -5616,31 +5421,85 @@ input[type="range"]::-moz-range-thumb {
   }
 }
 
-/* Audio envelopes now belong to the generative background. Words keep their
-   authored entrance motion; only genuine sustained notes remain reactive. */
+/* Audio envelopes belong to the scene behind the lyric. Words do one thing:
+   they fill as they are sung. Only genuine sustained notes get more. */
 .karaoke-experience {
   --karaoke-kick: 0;
   --karaoke-mid-hit: 0;
   --karaoke-spark: 0;
   --karaoke-instrumental: 0;
+  --karaoke-lift: 0;
 }
 
+/* ================= The fill ==========================================
+   One wipe for every song, left to right through each word, driven by
+   --word-progress. The genre only changes its material: the colour it fills
+   with, how soft the leading edge is, and whether that edge runs white-hot.
+   The edge is mapped across [-edge, 100% + edge] so a word starts fully unlit
+   and ends fully lit, with no half-lit sliver at either end. */
+.karaoke-experience .karaoke-line {
+  --fill-lit: #fff;
+  --fill-head: var(--fill-lit);
+  --fill-unlit: rgba(255,255,255,.3);
+  --fill-edge: .12em;
+}
+.karaoke-experience .karaoke-line.upcoming {
+  --fill-unlit: rgba(255,255,255,.74);
+}
 .karaoke-experience .karaoke-word-face {
+  --fill-at: calc(var(--word-progress, 0) * (100% + 2 * var(--fill-edge)));
   position: relative;
   z-index: 2;
   display: inline-block;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  background-image: linear-gradient(90deg,
+    var(--fill-lit) calc(var(--fill-at) - 2 * var(--fill-edge)),
+    var(--fill-head) calc(var(--fill-at) - var(--fill-edge)),
+    var(--fill-unlit) var(--fill-at));
+  -webkit-background-clip: text;
+  background-clip: text;
+  /* Inherited shadows would paint over the clipped fill. */
+  text-shadow: none;
   transform-origin: 50% 72%;
-  will-change: transform, filter, text-shadow;
+}
+.karaoke-experience .karaoke-word.background-vocal {
+  --fill-lit: rgba(255,255,255,.82);
 }
 
-.karaoke-experience .karaoke-word.is-active:not(.long-note) .karaoke-word-face {
-  transform: none;
-  filter: none;
+/* Pop: a soft, warm edge tinted by the artwork. */
+.karaoke-experience.karaoke-genre-pop .karaoke-line {
+  --fill-lit: color-mix(in srgb, #fff 80%, var(--fp-primary));
+  --fill-edge: .2em;
+}
+/* Rock: a hard cut, pure white. */
+.karaoke-experience.karaoke-genre-rock .karaoke-line {
+  --fill-lit: #fff;
+  --fill-edge: .025em;
+}
+/* Reggaetón: the track's colour, a crisp edge that lands on the beat. */
+.karaoke-experience.karaoke-genre-reggaeton .karaoke-line {
+  --fill-lit: color-mix(in srgb, var(--fp-primary) 72%, #fff);
+  --fill-edge: .05em;
+}
+/* Folk: ink soaking into paper — a long, warm, blurry edge. */
+.karaoke-experience.karaoke-genre-folk .karaoke-line {
+  --fill-lit: color-mix(in srgb, #fff 74%, var(--fp-accent));
+  --fill-edge: .45em;
+}
+/* Disco: a mirrored fill with a white-hot leading edge. */
+.karaoke-experience.karaoke-genre-disco .karaoke-line {
+  --fill-lit: color-mix(in srgb, #fff 66%, var(--fp-accent));
+  --fill-head: #fff;
+  --fill-edge: .14em;
+}
+/* Electronic: the track's colour behind a thin white scan line. */
+.karaoke-experience.karaoke-genre-electronic .karaoke-line {
+  --fill-lit: var(--fp-primary);
+  --fill-head: #fff;
+  --fill-edge: .04em;
 }
 
-.karaoke-experience .karaoke-single-line .karaoke-line.active {
-  transform: none;
-}
 
 /* ================= Sustained notes ==================================
    Each genre owns a physical language for a held note — no shared progress
@@ -5725,10 +5584,6 @@ input[type="range"]::-moz-range-thumb {
 .karaoke-experience.karaoke-genre-rock .karaoke-note-tail > i:nth-child(5) { left: 88%; bottom: .3em; --sx: .12em; animation-delay: -530ms; }
 .karaoke-experience.karaoke-genre-rock .long-note.is-active .karaoke-word-face {
   animation: karaokeRockFeedback 160ms steps(2, end) infinite alternate;
-  text-shadow:
-    calc(2px + var(--note-hold) * 5px) 0 var(--fp-accent),
-    calc(-2px - var(--note-hold) * 4px) 0 var(--fp-primary),
-    0 0 calc(10px + var(--note-hold) * 18px) rgba(0,0,0,.32);
 }
 
 /* Reggaetón — "onda": ripple rings pulse outward from the held word. */
@@ -5864,10 +5719,6 @@ input[type="range"]::-moz-range-thumb {
 }
 .karaoke-experience.karaoke-genre-electronic .long-note.is-active .karaoke-word-face {
   animation: karaokeElectronicSustain 320ms steps(3, end) infinite;
-  text-shadow:
-    calc(-2px - var(--note-hold) * 4px) 0 var(--fp-secondary),
-    calc(2px + var(--note-hold) * 4px) 0 var(--fp-accent),
-    0 0 16px color-mix(in srgb, var(--fp-primary) 42%, transparent);
 }
 
 @keyframes karaokePopStar {

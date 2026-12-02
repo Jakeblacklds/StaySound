@@ -3,6 +3,7 @@ package expo.modules.playerchrome
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
@@ -14,15 +15,17 @@ import kotlin.math.sqrt
 class StayIconsTest {
     private val presses = listOf(-.35f, 0f, .5f, 1f)
     private val flourishes = (0..20).map { it / 20f }
+    /** Every stop of a state change, the spring's overshoot included: most of the motion lives between 0 and 1. */
+    private val states = listOf(0f, .25f, .5f, .75f, 1f, 1.15f)
 
     /** Hosts never clip icons, but a pose must stay near its box: speed trails may poke out briefly, bodies may not. */
     @Test fun everyIconStaysInsideItsBoxThroughTheWholeMotion() {
         StayIcons.KINDS.forEach { kind ->
             // The flourish starts on release, so a full press only ever meets the rest pose (f = 1).
-            presses.forEach { p -> flourishes.filter { p < 1f || it == 1f }.forEach { f -> listOf(0f, 1f).forEach { s ->
+            presses.forEach { p -> flourishes.filter { p < 1f || it == 1f }.forEach { f -> states.forEach { s ->
                 val pen = SvgPen(); StayIcons.draw(pen, kind, p, f, s)
-                assertTrue("$kind p=$p f=$f draws nothing", pen.drew)
-                assertTrue("$kind p=$p f=$f leaves the box: ${pen.box()}", pen.minX > -3.5f && pen.minY > -3.5f && pen.maxX < 27.5f && pen.maxY < 27.5f)
+                assertTrue("$kind p=$p f=$f s=$s draws nothing", pen.drew)
+                assertTrue("$kind p=$p f=$f s=$s leaves the box: ${pen.box()}", pen.minX > -3.5f && pen.minY > -3.5f && pen.maxX < 27.5f && pen.maxY < 27.5f)
             } } }
         }
     }
@@ -34,6 +37,33 @@ class StayIconsTest {
             val end = SvgPen().also { StayIcons.draw(it, kind, 0f, 1f, 0f) }.signature()
             assertTrue("$kind jumps when a tap starts", start == end)
         }
+    }
+
+    /** A tab's arrival plays on top of whatever pose it is in, so it must not jump when it starts or ends. */
+    @Test fun arrivalBeatsRestAtBothEndsInEveryPose() {
+        assertTrue(StayIcons.ARRIVES.all { StayIcons.holdsState(it) })
+        StayIcons.ARRIVES.forEach { kind -> states.forEach { s ->
+            val start = SvgPen().also { StayIcons.draw(it, kind, 0f, 0f, s) }.signature()
+            val end = SvgPen().also { StayIcons.draw(it, kind, 0f, 1f, s) }.signature()
+            assertTrue("$kind s=$s jumps when its arrival starts", start == end)
+            val mid = SvgPen().also { StayIcons.draw(it, kind, 0f, .35f, s) }.signature()
+            assertTrue("$kind s=$s has no arrival", mid != end)
+        } }
+    }
+
+    /** Tabs and toggles hold a pose instead of playing a tap beat, and that pose must be visibly theirs. */
+    @Test fun stateIconsHoldADistinctPoseAndNeverPlayATapBeat() {
+        val held = StayIcons.KINDS.filter { StayIcons.holdsState(it) }
+        assertTrue(held.containsAll(listOf("tab-home", "tab-library", "tab-search", "tab-playlists", "heart", "shuffle", "repeat")))
+        held.forEach { kind ->
+            assertTrue("$kind plays a tap beat", kind !in StayIcons.ANIMATED)
+            // The whole drawn path, curves included: shuffle's lanes keep their ends and change their bends.
+            val off = SvgPen().also { StayIcons.draw(it, kind, 0f, 1f, 0f) }.body()
+            val on = SvgPen().also { StayIcons.draw(it, kind, 0f, 1f, 1f) }.body()
+            assertTrue("$kind looks the same on and off", off != on)
+        }
+        assertTrue("play/pause morphs, it doesn't beat", "play-pause" !in StayIcons.ANIMATED)
+        listOf("next", "previous", "queue", "download", "share", "more").forEach { assertTrue("$it should finish a beat per tap", it in StayIcons.ANIMATED) }
     }
 
     @Test fun writesPreviewSheet() {
@@ -110,7 +140,8 @@ private class SvgPen(private val ink: String = "#fff") : IconPen {
     }
     override fun circle(cx: Float, cy: Float, r: Float) {
         d.append("M${cx + r} $cy A$r $r 0 1 1 ${cx - r} $cy A$r $r 0 1 1 ${cx + r} $cy Z ")
-        points += (cx - r) to (cy - r); points += (cx + r) to (cy + r); points += (cx - r) to (cy + r); points += (cx + r) to (cy - r)
+        // Measured on the rim: a bounding square's corners swing out of the box when the circle is rotated.
+        for (i in 0 until 24) { val a = i * PI / 12; points += (cx + r * cos(a).toFloat()) to (cy + r * sin(a).toFloat()) }
     }
     override fun roundRect(left: Float, top: Float, right: Float, bottom: Float, radius: Float) {
         val r = min(radius, min(right - left, bottom - top) / 2f)

@@ -592,6 +592,10 @@ class AudioEngineClass {
         await TrackPlayerService.removeTracks(indices);
     }
 
+    async replaceAroundCurrent(beforeTracks: Track[], afterTracks: Track[], expectedCurrentId: string): Promise<boolean> {
+        return TrackPlayerService.replaceAroundCurrentQueue(beforeTracks, afterTracks, expectedCurrentId);
+    }
+
     /**
      * Stop playback
      */

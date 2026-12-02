@@ -981,7 +981,7 @@ function LegacyFullPlayer() {
 
   return (
     <>
-      <StatusBar hidden={isVisible} animated style="light" />
+      <StatusBar hidden={isVisible} animated style={isVisible ? "light" : (isDark ? "light" : "dark")} />
       <SharedPlayerShell />
       <Animated.View style={[styles.root, rootAnimatedStyle]}>
         <GestureDetector gesture={Gesture.Exclusive(panGesture, tapGesture)}>

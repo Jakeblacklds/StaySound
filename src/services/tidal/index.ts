@@ -29,5 +29,6 @@ export {
 } from "./catalog";
 export { getTidalTrackManifest } from "./manifest";
 export { downloadTidalTrack } from "./download";
+export { downloadYouTubeTrack, YouTubeNotFoundError } from "./youtubeDownload";
 export { createTidalStreamTrack } from "./stream";
 export { isValidAudioFile } from "../../features/tidal/data/audioFileValidation";

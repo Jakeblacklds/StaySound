@@ -50,7 +50,9 @@ internal class PlayerIcon(context: Context, name: String, val sizeDp: Float) : V
         set(value) { field = value; invalidate() }
     var flourish = 1f
         set(value) { field = value; invalidate() }
-    private var state = 0f
+    /** The icon's own 0..1 (StayIcons "state"): owners animate it to hold a pose, e.g. the loved heart. */
+    var state = 0f
+        set(value) { field = value; invalidate() }
     init {
         if (font == null) font = Typeface.createFromAsset(context.assets, "player/MaterialCommunityIcons.ttf")
         paint.typeface = font; paint.textAlign = Paint.Align.CENTER
@@ -93,6 +95,7 @@ internal class PlayerControl(context: Context, name: String, size: Float, label:
     private val flourish = ChromeMotion(1f) { glyph?.flourish = it; icon.flourish = it }
     /** Catalogue-drawn controls animate themselves instead of scaling/dimming the icon. */
     private val drawn get() = glyph != null || icon.kind != null
+    private val holdsPose get() = StayIcons.holdsState(glyph?.let { StayIcons.resolve(it.kind) } ?: icon.kind)
     var lyricsControl = false
     var pressedScale = .9f
     var toggleControl = false
@@ -123,7 +126,9 @@ internal class PlayerControl(context: Context, name: String, size: Float, label:
                     burst.snap(0f); burst.timing(1f, 400)
                 } else favoriteScale.timing(1f, 100)
             }
-            if (glyph != null || icon.kind in StayIcons.ANIMATED) { flourish.snap(0f); flourish.curve(1f, 720L, LinearInterpolator()) }
+            // Actions finish their beat; toggles and play/pause instead move to the pose their state holds.
+            val kind = glyph?.let { StayIcons.resolve(it.kind) } ?: icon.kind
+            if (kind in StayIcons.ANIMATED) { flourish.snap(0f); flourish.curve(1f, 720L, LinearInterpolator()) }
             action()
         }
     }
@@ -139,10 +144,11 @@ internal class PlayerControl(context: Context, name: String, size: Float, label:
         val becoming = value && !first
         active = value; button.isSelected = value
         if (first) toggle.snap(if (value) 1f else 0f)
+        // Icons that hold a pose (shuffle crossing, repeat closing, the heart filling) spring into it.
+        else if (holdsPose) toggle.spring(if (value) 1f else 0f, if (value) 19f else 31f, 300f, 1f)
         else if(lyricsControl) toggle.spring(if(value)1f else 0f,18f,260f,.6f)
         else toggle.timing(if (value) 1f else 0f, 220, true)
-        if (becoming && toggleControl && !lyricsControl) pop.timing(1f, 130) { pop.spring(0f, 9f, 240f, 0.5f) }
-        if (favoriteControl) icon.name = if (value) "heart" else "heart-outline"
+        if (becoming && toggleControl && !lyricsControl && !holdsPose) pop.timing(1f, 130) { pop.spring(0f, 9f, 240f, 0.5f) }
         first = false
     }
     fun playing(value: Boolean) {
@@ -162,12 +168,14 @@ internal class PlayerControl(context: Context, name: String, size: Float, label:
             icon.alpha = 0f; pause.alpha = 0f
             glyph.ink = if (playControl) baseInk else gammaColor(baseInk, selectedInk, toggle.value)
             glyph.press = press.value; glyph.morph = playState.value
+            if (holdsPose) glyph.state = if (toggleControl) toggle.value else 1f
             // The accent disc gives slightly under the finger; the glyph does the talking.
             if (playControl && !lyricsControl) { scaleX = 1f - .05f * press.value; scaleY = scaleX }
             return
         }
         if (icon.kind != null) {
             icon.press = press.value; pause.alpha = 0f
+            if (holdsPose && (toggleControl || favoriteControl)) icon.state = toggle.value
             icon.scaleX = 1f + pop.value * .28f; icon.scaleY = icon.scaleX
             icon.ink = gammaColor(baseInk, selectedInk, toggle.value)
             return

@@ -68,7 +68,7 @@ fn prune(dir: &Path, keep: &Path) {
     }
 }
 
-fn convert(source: &Path, destination: &Path) -> Result<(), String> {
+pub(crate) fn convert(source: &Path, destination: &Path) -> Result<(), String> {
     // ALAC's format flag is its source depth: 1 = 16, 2 = 20, 3 = 24, 4 = 32 bit.
     let depth_flag = match flac_bits_per_sample(source).unwrap_or(16) {
         0..=16 => 1,

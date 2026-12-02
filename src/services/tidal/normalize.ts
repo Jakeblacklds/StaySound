@@ -42,7 +42,8 @@ export function normalizeSearchItem(item: TidalTrackApiResponse): TidalSearchRes
 
 export function normalizeArtistItem(item: TidalArtistApiResponse): TidalArtist {
   const picture = item.picture || undefined;
-  const artworkUrl = getArtworkUrl(picture);
+  // Without a portrait TIDAL names an album cover to stand in for the artist.
+  const artworkUrl = getArtistPictureUrl(picture) ?? getArtworkUrl(item.selectedAlbumCoverFallback);
 
   return {
     id: item.id,
@@ -125,6 +126,12 @@ export function getArtworkUrl(coverUuid?: string | null): string | undefined {
 
   const normalized = coverUuid.replace(/-/g, "/");
   return `${TIDAL_ARTWORK_BASE}/${normalized}/640x640.jpg`;
+}
+
+/** Artist portraits come in 160, 320, 480 and 750 px; the 640 px album size is a 404 for them. */
+export function getArtistPictureUrl(picture?: string | null): string | undefined {
+  const url = getArtworkUrl(picture);
+  return url?.startsWith(TIDAL_ARTWORK_BASE) ? url.replace(/\/640x640\.jpg$/, "/750x750.jpg") : url;
 }
 
 export function getPlaylistArtworkUrl(

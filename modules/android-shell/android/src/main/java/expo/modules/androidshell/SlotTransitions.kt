@@ -4,7 +4,9 @@ import android.view.View
 import android.view.animation.PathInterpolator
 
 /**
- * Material motion between route slots: shared axis X for push/pop, fade through between tabs.
+ * Material motion between route slots, laid out as one space: the three tabs sit side by side
+ * (Inicio · Buscar · Biblioteca) so switching slides toward where the tab is; pages opened from
+ * a tab (details, Playlists, Ajustes) come forward over it and go back the way they came.
  * The outgoing slot stays drawn (even after React removes it) until its exit finishes, and a
  * committed predictive-Back gesture is continued from wherever the finger left the page.
  */
@@ -29,6 +31,7 @@ internal class SlotTransitions(private val host: NavigationHostView) {
     fun settle(key: String, depth: Int, tab: String, animate: Boolean) {
         if (key == shownKey) return
         val fromDepth = shownDepth
+        val previousTab = shownTab
         val lateral = shownTab != null && shownTab != tab
         val outgoing = host.slot(shownKey)
         shownKey = key; shownDepth = depth; shownTab = tab
@@ -64,14 +67,36 @@ internal class SlotTransitions(private val host: NavigationHostView) {
                 incoming.animate().translationX(0f).setDuration(320).setStartDelay(0).setInterpolator(DECELERATE).start()
             }
             else -> {
-                // Tabs: fade through — out quickly, then the destination settles up from 96%.
-                exitingOnTop = false
-                outgoing.animate().alpha(0f).setDuration(90).setStartDelay(0).setInterpolator(ACCELERATE)
-                    .withLayer().withEndAction { endExit(outgoing) }.start()
-                incoming.animate().cancel()
-                incoming.translationX = 0f; incoming.alpha = 0f; incoming.scaleX = .96f; incoming.scaleY = .96f
-                incoming.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(90).setDuration(230)
-                    .setInterpolator(DECELERATE).withLayer().start()
+                val from = TABS.indexOf(previousTab); val to = TABS.indexOf(tab)
+                if (from >= 0 && to >= 0) {
+                    // Tabs side by side: both pages travel the same way, toward the chosen tab.
+                    val dir = if (to > from) 1f else -1f
+                    exitingOnTop = false
+                    outgoing.animate().alpha(0f).translationX(-dir * width * .12f).setDuration(200).setStartDelay(0)
+                        .setInterpolator(ACCELERATE).withLayer().withEndAction { endExit(outgoing) }.start()
+                    incoming.animate().cancel()
+                    incoming.alpha = 0f; incoming.translationX = dir * width * .12f; incoming.scaleX = 1f; incoming.scaleY = 1f
+                    incoming.animate().alpha(1f).translationX(0f).setStartDelay(60).setDuration(320)
+                        .setInterpolator(DECELERATE).withLayer().start()
+                } else if (to < 0) {
+                    // Playlists / Ajustes come forward over the tab that opened them.
+                    exitingOnTop = false
+                    outgoing.animate().alpha(.0f).scaleX(.96f).scaleY(.96f).setDuration(220).setStartDelay(0)
+                        .setInterpolator(ACCELERATE).withLayer().withEndAction { endExit(outgoing) }.start()
+                    incoming.animate().cancel()
+                    incoming.translationX = 0f; incoming.alpha = 0f; incoming.scaleX = 1.04f; incoming.scaleY = 1.04f
+                    incoming.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(40).setDuration(300)
+                        .setInterpolator(DECELERATE).withLayer().start()
+                } else {
+                    // …and step back into it when a main tab is chosen again.
+                    exitingOnTop = true
+                    outgoing.animate().alpha(0f).scaleX(1.04f).scaleY(1.04f).setDuration(200).setStartDelay(0)
+                        .setInterpolator(ACCELERATE).withLayer().withEndAction { endExit(outgoing) }.start()
+                    incoming.animate().cancel()
+                    incoming.translationX = 0f; incoming.alpha = 0f; incoming.scaleX = .96f; incoming.scaleY = .96f
+                    incoming.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(40).setDuration(300)
+                        .setInterpolator(DECELERATE).withLayer().start()
+                }
             }
         }
     }
@@ -102,6 +127,8 @@ internal class SlotTransitions(private val host: NavigationHostView) {
     }
 
     private companion object {
+        /** Left-to-right order of the tab bar; spatial direction comes from here. */
+        val TABS = listOf("/", "/tidal", "/library")
         val DECELERATE = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
         val ACCELERATE = PathInterpolator(0.3f, 0f, 0.8f, 0.15f)
     }

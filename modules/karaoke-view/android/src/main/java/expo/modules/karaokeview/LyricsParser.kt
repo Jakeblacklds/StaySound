@@ -8,6 +8,7 @@ internal class LyricsParser {
         
         var currentLineTranslatedText: String? = null
         var currentLineRomanizedText: String? = null
+        var currentLineOpposite = false
 
         for (wordMap in data) {
             val text = wordMap["w"] as? String ?: ""
@@ -35,8 +36,35 @@ internal class LyricsParser {
             if (lineRomanized != null) {
                 currentLineRomanizedText = lineRomanized
             }
+            if (wordMap["op"] as? Boolean == true) {
+                currentLineOpposite = true
+            }
 
-            if (hasSourceSpacing) {
+            // A source that marks its own spacing can still hand over a whole line as one fragment (line-timed
+            // LRCLIB does): split it at its spaces, or the layout cannot wrap it and it runs off the screen.
+            val sourceTokens = if (hasSourceSpacing) normalizedText.split(' ').filter { it.isNotEmpty() } else emptyList()
+            if (sourceTokens.size > 1) {
+                val total = (endMs - startMs).coerceAtLeast(1L)
+                val weights = sourceTokens.map { it.length.toLong() }
+                val sum = weights.sum().coerceAtLeast(1L)
+                var before = 0L
+                for (index in sourceTokens.indices) {
+                    val tokenStart = startMs + total * before / sum
+                    before += weights[index]
+                    val tokenEnd = if (index == sourceTokens.lastIndex) endMs else startMs + total * before / sum
+                    targetWords.add(
+                        LyricWord(
+                            text = sourceTokens[index],
+                            startMs = tokenStart,
+                            endMs = tokenEnd,
+                            trailingSpace = if (index == sourceTokens.lastIndex) trailingSpace else true,
+                            isBackground = isBackground,
+                            isPart = isPart && index == 0,
+                            romanizedText = if (index == 0) wordRomanized else null
+                        )
+                    )
+                }
+            } else if (hasSourceSpacing) {
                 if (normalizedText.isNotEmpty()) {
                     targetWords.add(
                         LyricWord(
@@ -95,15 +123,16 @@ internal class LyricsParser {
             }
 
             if (wordMap["n"] as? Boolean == true) {
-                finalizeParsedLine(result, currentMainWords, currentBackgroundWords, currentLineTranslatedText, currentLineRomanizedText)
+                finalizeParsedLine(result, currentMainWords, currentBackgroundWords, currentLineTranslatedText, currentLineRomanizedText, currentLineOpposite)
                 currentMainWords = mutableListOf()
                 currentBackgroundWords = mutableListOf()
                 currentLineTranslatedText = null
                 currentLineRomanizedText = null
+                currentLineOpposite = false
             }
         }
 
-        finalizeParsedLine(result, currentMainWords, currentBackgroundWords, currentLineTranslatedText, currentLineRomanizedText)
+        finalizeParsedLine(result, currentMainWords, currentBackgroundWords, currentLineTranslatedText, currentLineRomanizedText, currentLineOpposite)
         return result
     }
 
@@ -113,6 +142,7 @@ internal class LyricsParser {
         backgroundWords: MutableList<LyricWord>,
         lineTranslatedText: String?,
         lineRomanizedText: String?,
+        lineOpposite: Boolean,
     ) {
         val normalizedMainWords = if (mainWords.isNotEmpty()) {
             mainWords.toMutableList()
@@ -139,6 +169,7 @@ internal class LyricsParser {
             ).apply {
                 translatedText = lineTranslatedText
                 romanizedText = lineRomanizedText
+                oppositeTurn = lineOpposite
             }
         )
     }

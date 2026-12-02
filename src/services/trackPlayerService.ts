@@ -382,6 +382,7 @@ async function buildNativeTrack(
     id: track.id,
     mediaId: track.id,
     url: playbackUrl,
+    ...(track.userAgent ? { userAgent: track.userAgent } : {}),
     type: streamDescriptor.type,
     contentType: streamDescriptor.contentType,
     title: track.title || "Unknown Title",
@@ -434,9 +435,9 @@ export async function initializeTrackPlayer(): Promise<boolean> {
         ],
         // Android specific options
         android: {
-          // Stop playback and remove notification when the app is swiped away
+          // Keep the car session alive when the phone UI is dismissed.
           appKilledPlaybackBehavior:
-            AppKilledPlaybackBehavior.StopPlaybackAndRemoveNotification,
+            AppKilledPlaybackBehavior.ContinuePlayback,
         },
         notificationCapabilities: [
           Capability.Play,
@@ -810,6 +811,56 @@ export async function removeTracks(indices: number[]): Promise<void> {
   if (!isInitialized) return;
   await TrackPlayer.remove(indices);
   console.log("[TrackPlayer] Removed tracks at indices:", indices);
+}
+
+/**
+ * Replace history and upcoming items around the active track without interrupting
+ * or restarting the currently playing song.
+ */
+export async function replaceAroundCurrentQueue(
+  beforeTracks: Track[],
+  afterTracks: Track[],
+  expectedCurrentId: string,
+): Promise<boolean> {
+  const native = getNativeLibraryPlayback();
+  if (native?.replaceAroundCurrent) {
+    return native.replaceAroundCurrent(
+      JSON.stringify(beforeTracks.filter(isTrackPlayable)),
+      JSON.stringify(afterTracks.filter(isTrackPlayable)),
+      expectedCurrentId,
+    );
+  }
+  if (!isInitialized) return false;
+  try {
+    const active = await TrackPlayer.getActiveTrack();
+    if (!active || String(active.id ?? "") !== expectedCurrentId) return false;
+    await TrackPlayer.removeUpcomingTracks();
+    const activeIndex = (await TrackPlayer.getActiveTrackIndex()) ?? 0;
+    if (activeIndex > 0) {
+      const priorIndices = Array.from({ length: activeIndex }, (_, i) => i);
+      await TrackPlayer.remove(priorIndices);
+    }
+    if (beforeTracks.length > 0) {
+      const builtBefore = await Promise.all(
+        beforeTracks
+          .filter(isTrackPlayable)
+          .map((t) => buildNativeTrack(t, { artwork: resolveArtworkForQueue(t) })),
+      );
+      if (builtBefore.length > 0) await TrackPlayer.add(builtBefore, 0);
+    }
+    if (afterTracks.length > 0) {
+      const builtAfter = await Promise.all(
+        afterTracks
+          .filter(isTrackPlayable)
+          .map((t) => buildNativeTrack(t, { artwork: resolveArtworkForQueue(t) })),
+      );
+      if (builtAfter.length > 0) await TrackPlayer.add(builtAfter);
+    }
+    return true;
+  } catch (error) {
+    console.warn("[TrackPlayer] replaceAroundCurrentQueue failed:", error);
+    return false;
+  }
 }
 
 /**

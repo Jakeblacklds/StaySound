@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StaySound · Primera vuelta</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --page: #ECECEE; --panel: #FFFFFF; --text: #111; --muted: #6B6B70; --line: #DCDCDF;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) { --page: #0B0B0C; --panel: #161618; --text: #F2F2F3; --muted: #9A9AA0; --line: #2A2A2D; }
+  }
+  :root[data-theme="dark"] { --page: #0B0B0C; --panel: #161618; --text: #F2F2F3; --muted: #9A9AA0; --line: #2A2A2D; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--page); color: var(--text); font-family: 'Hanken Grotesk', system-ui, sans-serif; }
+  main { min-height: 100vh; display: flex; flex-wrap: wrap; gap: 40px; align-items: center; justify-content: center; padding: 32px 16px; }
+  .phone { width: 360px; max-width: 100%; aspect-ratio: 360/780; border-radius: 46px; padding: 10px; background: #1A1A1C; box-shadow: 0 30px 80px rgba(0,0,0,.25), inset 0 0 0 2px #2C2C2F; }
+  .screen { width: 100%; height: 100%; border-radius: 37px; overflow: hidden; position: relative; cursor: pointer; }
+  svg { display: block; width: 100%; height: 100%; }
+  aside { width: 320px; max-width: 100%; }
+  h1 { font-size: 28px; letter-spacing: -0.02em; margin: 0 0 6px; }
+  p { color: var(--muted); line-height: 1.5; margin: 0 0 18px; font-size: 15px; }
+  .controls { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: grid; gap: 14px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row label { font-size: 13px; color: var(--muted); width: 100%; }
+  button { font: inherit; font-size: 14px; font-weight: 600; border: 1px solid var(--line); background: transparent; color: var(--text); padding: 8px 14px; border-radius: 999px; cursor: pointer; }
+  button.on { background: var(--text); color: var(--panel); border-color: var(--text); }
+  input[type=range] { width: 100%; accent-color: var(--text); }
+  .time { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
+  ol { margin: 16px 0 0; padding-left: 18px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+  ol b { color: var(--text); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <div class="phone"><div class="screen" id="screen" title="Toca para repetir">
+    <svg id="svg" viewBox="0 0 360 780" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <clipPath id="screenClip"><rect width="360" height="780"/></clipPath>
+        <clipPath id="fillClip"><circle id="fillClipCircle" cx="0" cy="0" r="0"/></clipPath>
+        <clipPath id="sClip"><polygon id="sClipPoly" points=""/></clipPath>
+        <linearGradient id="sheenA" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0.30" stop-color="#fff" stop-opacity="0"/>
+          <stop offset="0.47" stop-color="#fff" stop-opacity="0.16"/>
+          <stop offset="0.53" stop-color="#fff" stop-opacity="0.16"/>
+          <stop offset="0.70" stop-color="#fff" stop-opacity="0"/>
+        </linearGradient>
+        <filter id="soft" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="14"/></filter>
+      </defs>
+      <g clip-path="url(#screenClip)">
+        <rect id="bg" width="360" height="780"/>
+
+        <!-- Home (revealed at the end) -->
+        <g id="home"></g>
+
+        <!-- Status bar -->
+        <g id="status" font-family="Hanken Grotesk" font-weight="600" font-size="13">
+          <text x="28" y="30" id="clock">9:41</text>
+          <g id="statusIcons"></g>
+        </g>
+
+        <!-- Sound rings -->
+        <g id="rings"></g>
+
+        <!-- Record -->
+        <g id="record">
+          <circle id="shadow" r="92" cy="14" filter="url(#soft)"/>
+          <g id="inkGrooves" fill="none" stroke-linecap="round"></g>
+          <circle id="outline" r="92" fill="none" stroke-width="1.6" stroke-linecap="round" transform="rotate(-90)"/>
+          <circle id="dot" r="3.2"/>
+          <g clip-path="url(#fillClip)">
+            <circle id="disc" r="92.8"/>
+            <g id="spin">
+              <g id="lightGrooves" fill="none"></g>
+              <path id="notch" fill="none" stroke-width="1.2" stroke-linecap="round"/>
+            </g>
+            <circle r="92" fill="url(#sheenA)" id="sheenCircle"/>
+          </g>
+          <circle id="label" r="0"/>
+          <g id="sWrap" clip-path="url(#sClip)">
+            <path id="sMark" d="M198 510C250 508 280 500 300 490C380 440 430 340 580 320L808 320L715 400C700 412 680 418 660 418L515 418C470 418 452 448 458 470C462 486 478 493 495 493L690 493C715 495 722 515 715 535C700 570 650 640 560 680C520 698 470 702 430 702L232 702L365 592L490 592C540 592 568 565 572 540C574 522 560 512 540 512L198 512Z"/>
+          </g>
+        </g>
+
+        <!-- Wordmark -->
+        <g id="word"><text id="wordText" font-family="Hanken Grotesk" font-weight="700" font-size="34" letter-spacing="-0.6"></text></g>
+        <text id="tag" font-family="Hanken Grotesk" font-weight="500" font-size="13" text-anchor="middle" x="180" y="502" letter-spacing="2.4">TU MÚSICA, SIN PRISA</text>
+      </g>
+    </svg>
+  </div></div>
+
+  <aside>
+    <h1>Primera vuelta</h1>
+    <p>Entrada de la app al abrirla por primera vez. Un punto dibuja el disco, el disco gira, el sonido sale en ondas, la S se corta en su ángulo de 40° y todo viaja a su sitio en la pantalla de inicio. Toca el teléfono para repetir.</p>
+    <div class="controls">
+      <div class="row"><button id="replay" class="on">↻ Repetir</button><button id="pause">Pausa</button></div>
+      <div class="row"><label>Velocidad</label><button data-speed="1" class="on">1×</button><button data-speed="0.5">0.5×</button><button data-speed="0.25">0.25×</button></div>
+      <div class="row"><label>Tema del sistema</label><button data-mode="light" class="on">Claro</button><button data-mode="dark">Oscuro</button></div>
+      <div class="row"><label>Línea de tiempo <span class="time" id="time">0.00 s</span></label><input id="scrub" type="range" min="0" max="2640" value="0"></div>
+    </div>
+    <ol>
+      <li><b>0.1 s</b> aparece un punto de tinta</li>
+      <li><b>0.3 s</b> el punto traza el disco y sus surcos</li>
+      <li><b>0.7 s</b> el disco se llena y empieza a girar</li>
+      <li><b>0.9 s</b> ondas de sonido al ritmo</li>
+      <li><b>1.0 s</b> la S entra cortada a 40°</li>
+      <li><b>1.2 s</b> el nombre sube letra a letra</li>
+      <li><b>1.8 s</b> disco y nombre vuelan al encabezado; el inicio cae en cascada</li>
+    </ol>
+  </aside>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, parent) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); if (parent) parent.appendChild(n); return n; };
+
+// ── easing ────────────────────────────────────────────
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const lerp = (a, b, u) => a + (b - a) * u;
+const outCubic = (u) => 1 - Math.pow(1 - u, 3);
+const outQuint = (u) => 1 - Math.pow(1 - u, 5);
+const inOutCubic = (u) => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+const inOutQuint = (u) => u < .5 ? 16 * u ** 5 : 1 - Math.pow(-2 * u + 2, 5) / 2;
+const outBack = (u, s = 1.6) => 1 + (s + 1) * Math.pow(u - 1, 3) + s * Math.pow(u - 1, 2);
+
+// ── palette ───────────────────────────────────────────
+const PALETTES = {
+  light: { bg: '#FFFFFF', ink: '#0A0A0A', disc: '#0A0A0A', grooveOnDisc: 'rgba(255,255,255,0.14)', label: '#FFFFFF', s: '#0A0A0A', muted: '#8A8A90', card: '#F2F2F3', card2: '#E7E7E9', shadow: 'rgba(0,0,0,0.22)', ring: '#0A0A0A' },
+  dark:  { bg: '#0B0B0C', ink: '#F4F4F5', disc: '#F4F4F5', grooveOnDisc: 'rgba(0,0,0,0.16)', label: '#0B0B0C', s: '#F4F4F5', muted: '#8E8E94', card: '#1A1A1C', card2: '#232326', shadow: 'rgba(0,0,0,0.6)', ring: '#F4F4F5' },
+};
+let P = PALETTES.light;
+
+// ── geometry ──────────────────────────────────────────
+const C0 = { x: 180, y: 336, r: 92 };          // record on the intro stage
+const C1 = { x: 38, y: 78, r: 15 };            // record as the header mark
+const GROOVES = [40, 48, 56, 64, 71, 78, 85];
+const WORD = 'StaySound';
+const END = 4.4;
+// Choreography is authored on a 4.4 s grid; PACE plays it faster without retiming each beat.
+const PACE = 0.6;
+
+// build grooves
+const inkG = $('inkGrooves'), lightG = $('lightGrooves');
+const inkCircles = GROOVES.map((r) => el('circle', { r, 'stroke-width': 0.9, transform: 'rotate(-90)' }, inkG));
+const lightCircles = GROOVES.map((r, i) => el('circle', { r, 'stroke-width': i % 2 ? 0.6 : 1.1 }, lightG));
+// groove imperfection so the spin is visible
+$('notch').setAttribute('d', arc(0, 0, 74, -18, 22) + ' ' + arc(0, 0, 60, 160, 186));
+function arc(cx, cy, r, a0, a1) {
+  const p = (a) => [cx + r * Math.cos(a * Math.PI / 180), cy + r * Math.sin(a * Math.PI / 180)];
+  const [x0, y0] = p(a0), [x1, y1] = p(a1);
+  return `M${x0} ${y0}A${r} ${r} 0 0 1 ${x1} ${y1}`;
+}
+
+// wordmark letters
+const wordText = $('wordText');
+const letters = [...WORD].map((ch) => { const t = el('tspan', {}, wordText); t.textContent = ch; return t; });
+
+// rings
+const rings = [0, 1, 2, 3].map(() => el('circle', { fill: 'none' }, $('rings')));
+
+// status icons
+(function () {
+  const g = $('statusIcons');
+  [0, 1, 2, 3].forEach((i) => el('rect', { x: 268 + i * 5, y: 26 - (i + 1) * 2.6, width: 3.2, height: (i + 1) * 2.6 + 1, rx: 1, class: 'si' }, g));
+  el('rect', { x: 296, y: 19, width: 24, height: 12, rx: 3.5, fill: 'none', 'stroke-width': 1.2, class: 'sis' }, g);
+  el('rect', { x: 298.5, y: 21.5, width: 16, height: 7, rx: 1.6, class: 'si' }, g);
+  el('rect', { x: 321.5, y: 23, width: 1.8, height: 4, rx: .8, class: 'si' }, g);
+})();
+
+// ── home mock ─────────────────────────────────────────
+const home = $('home');
+const sections = [];
+function section(build) { const g = el('g', {}, home); build(g); sections.push(g); return g; }
+let homeTitle;
+function buildHome() {
+  home.innerHTML = ''; sections.length = 0;
+  // header text placeholder (the flying wordmark lands here)
+  section((g) => {
+    el('circle', { cx: 300, cy: 78, r: 16, fill: P.card2 }, g);
+    const t = el('text', { x: 300, y: 82.5, 'text-anchor': 'middle', 'font-family': 'Hanken Grotesk', 'font-weight': 700, 'font-size': 12, fill: P.muted }, g); t.textContent = 'J';
+    el('circle', { cx: 262, cy: 78, r: 16, fill: 'none', stroke: P.card2, 'stroke-width': 1.4 }, g);
+    el('circle', { cx: 260, cy: 76, r: 5.5, fill: 'none', stroke: P.muted, 'stroke-width': 1.6 }, g);
+    el('line', { x1: 264, y1: 80, x2: 268, y2: 84, stroke: P.muted, 'stroke-width': 1.6, 'stroke-linecap': 'round' }, g);
+  });
+  section((g) => {
+    const t = el('text', { x: 24, y: 142, 'font-family': 'Hanken Grotesk', 'font-weight': 800, 'font-size': 30, 'letter-spacing': -0.8, fill: P.ink }, g); t.textContent = 'Buenas noches';
+    const s = el('text', { x: 24, y: 166, 'font-family': 'Hanken Grotesk', 'font-weight': 500, 'font-size': 14, fill: P.muted }, g); s.textContent = 'Tu biblioteca está lista';
+  });
+  section((g) => {
+    // chips
+    ['Todo', 'Álbumes', 'Artistas', 'Playlists'].forEach((c, i) => {
+      const w = [52, 76, 74, 76][i]; const x = 24 + [0, 60, 144, 226][i];
+      el('rect', { x, y: 188, width: w, height: 32, rx: 16, fill: i === 0 ? P.ink : P.card }, g);
+      const t = el('text', { x: x + w / 2, y: 209, 'text-anchor': 'middle', 'font-family': 'Hanken Grotesk', 'font-weight': 600, 'font-size': 13, fill: i === 0 ? P.bg : P.ink }, g); t.textContent = c;
+    });
+  });
+  section((g) => {
+    const t = el('text', { x: 24, y: 260, 'font-family': 'Hanken Grotesk', 'font-weight': 700, 'font-size': 18, fill: P.ink }, g); t.textContent = 'Escuchado hace poco';
+    [0, 1, 2].forEach((i) => {
+      const x = 24 + i * 152;
+      el('rect', { x, y: 276, width: 140, height: 140, rx: 18, fill: i % 2 ? P.card2 : P.card }, g);
+      el('circle', { cx: x + 70, cy: 346, r: 34, fill: 'none', stroke: P.card2, 'stroke-width': 10 }, g);
+      el('rect', { x, y: 428, width: 104, height: 10, rx: 5, fill: P.card2 }, g);
+      el('rect', { x, y: 446, width: 66, height: 8, rx: 4, fill: P.card }, g);
+    });
+  });
+  section((g) => {
+    const t = el('text', { x: 24, y: 500, 'font-family': 'Hanken Grotesk', 'font-weight': 700, 'font-size': 18, fill: P.ink }, g); t.textContent = 'Para ti';
+    [0, 1, 2].forEach((i) => {
+      const y = 518 + i * 62;
+      el('rect', { x: 24, y, width: 50, height: 50, rx: 12, fill: i % 2 ? P.card : P.card2 }, g);
+      el('rect', { x: 88, y: y + 12, width: 150 - i * 22, height: 10, rx: 5, fill: P.card2 }, g);
+      el('rect', { x: 88, y: y + 30, width: 92 + i * 14, height: 8, rx: 4, fill: P.card }, g);
+    });
+  });
+  section((g) => {
+    // nav bar
+    el('rect', { x: 0, y: 712, width: 360, height: 68, fill: P.bg }, g);
+    el('line', { x1: 0, y1: 712, x2: 360, y2: 712, stroke: P.card2, 'stroke-width': 1 }, g);
+    [0, 1, 2, 3].forEach((i) => {
+      const x = 45 + i * 90;
+      el('rect', { x: x - 11, y: 728, width: 22, height: 22, rx: i === 0 ? 7 : 11, fill: i === 0 ? P.ink : 'none', stroke: i === 0 ? 'none' : P.muted, 'stroke-width': 1.6 }, g);
+      el('rect', { x: x - 16, y: 758, width: 32, height: 5, rx: 2.5, fill: i === 0 ? P.ink : P.card2 }, g);
+    });
+  });
+}
+
+function applyPalette() {
+  $('bg').setAttribute('fill', P.bg);
+  $('clock').setAttribute('fill', P.ink);
+  document.querySelectorAll('.si').forEach((n) => n.setAttribute('fill', P.ink));
+  document.querySelectorAll('.sis').forEach((n) => n.setAttribute('stroke', P.ink));
+  inkCircles.forEach((c) => c.setAttribute('stroke', P.ink));
+  lightCircles.forEach((c) => c.setAttribute('stroke', P.grooveOnDisc));
+  $('notch').setAttribute('stroke', P.grooveOnDisc.replace(/0\.1\d/, '0.38'));
+  $('outline').setAttribute('stroke', P.ink);
+  $('dot').setAttribute('fill', P.ink);
+  $('disc').setAttribute('fill', P.disc);
+  $('label').setAttribute('fill', P.label);
+  $('sMark').setAttribute('fill', P.s);
+  $('shadow').setAttribute('fill', P.shadow);
+  $('sheenCircle').setAttribute('fill', P === PALETTES.dark ? 'none' : 'url(#sheenA)');
+  wordText.setAttribute('fill', P.ink);
+  $('tag').setAttribute('fill', P.muted);
+  rings.forEach((r) => r.setAttribute('stroke', P.ring));
+  buildHome();
+}
+
+// measure wordmark once fonts are in
+let wordW = 190;
+function measure() {
+  wordText.setAttribute('letter-spacing', -0.6);
+  try { const b = wordText.getBBox(); if (b.width) wordW = b.width; } catch { /* not laid out yet */ }
+}
+
+// ── spin: closed-form so scrubbing is exact ──────────
+const SPIN_START = 1.15, SPIN_RAMP = 0.9, OMEGA = 300;   // deg/s at speed
+const STOP_START = 3.0, STOP_LEN = 0.9;
+function spinAngle(t) {
+  if (t <= SPIN_START) return 0;
+  const tr = t - SPIN_START;
+  let a = tr < SPIN_RAMP ? OMEGA * tr * tr / (2 * SPIN_RAMP) : OMEGA * (SPIN_RAMP / 2 + (tr - SPIN_RAMP));
+  if (t > STOP_START) {
+    // decelerate linearly to rest at STOP_START + STOP_LEN, keeping the angle continuous
+    const aStop = spinAngle(STOP_START - 1e-6);
+    const ts = Math.min(t - STOP_START, STOP_LEN);
+    a = aStop + OMEGA * (ts - ts * ts / (2 * STOP_LEN));
+  }
+  return a;
+}
+
+// ── frame ────────────────────────────────────────────
+function render(t) {
+  // stage → header flight
+  const fly = inOutQuint(prog(t, 3.0, 3.75));
+  const cx = lerp(C0.x, C1.x, fly), cy = lerp(C0.y, C1.y, fly);
+  // slight arc on the way up so it feels thrown, not slid
+  const arcLift = Math.sin(fly * Math.PI) * 26;
+  const scale = lerp(1, C1.r / C0.r, fly);
+  // breathe: a tiny lift as it starts spinning
+  const lift = 1 + 0.025 * Math.sin(prog(t, 1.2, 2.0) * Math.PI) * (1 - fly);
+  $('record').setAttribute('transform', `translate(${cx - arcLift * 0.4} ${cy - arcLift}) scale(${scale * lift})`);
+
+  // 1 · dot
+  const dotIn = outBack(prog(t, 0.15, 0.45), 2.2);
+  const dotOut = prog(t, 1.05, 1.25);
+  $('dot').setAttribute('r', 3.2 * dotIn * (1 - dotOut));
+
+  // 2 · outline + grooves draw
+  const circ = 2 * Math.PI * 92;
+  const draw = inOutCubic(prog(t, 0.45, 1.15));
+  $('outline').setAttribute('stroke-dasharray', `${circ * draw} ${circ}`);
+  $('outline').setAttribute('opacity', t < 0.45 ? 0 : 1);
+  GROOVES.forEach((r, i) => {
+    const c = 2 * Math.PI * r;
+    const u = outCubic(prog(t, 0.62 + i * 0.055, 1.12 + i * 0.055));
+    inkCircles[i].setAttribute('stroke-dasharray', `${c * u} ${c}`);
+    inkCircles[i].setAttribute('transform', `rotate(${-90 + i * 47})`);
+    inkCircles[i].setAttribute('opacity', u > 0 ? 0.55 : 0);
+  });
+
+  // 3 · fill from the centre (inverts the grooves)
+  const fill = outQuint(prog(t, 1.12, 1.62));
+  $('fillClipCircle').setAttribute('r', 93 * fill);
+  $('spin').setAttribute('transform', `rotate(${spinAngle(t)})`);
+
+  // shadow grows as it lifts off the page
+  $('shadow').setAttribute('opacity', 0.55 * outCubic(prog(t, 1.3, 1.9)) * (1 - fly * 0.85));
+
+  // 4 · label + S
+  const lab = outBack(prog(t, 1.5, 1.9), 1.9);
+  $('label').setAttribute('r', 31 * lab);
+  const sU = outCubic(prog(t, 1.7, 2.15));
+  // S mark: 1024 space, centred on (503,511) → fit ~44 wide
+  const sS = 0.07 * (0.92 + 0.08 * outBack(prog(t, 1.7, 2.2), 2));
+  $('sMark').setAttribute('transform', `scale(${sS}) translate(-503 -511)`);
+  // wipe along the logo's 40° cut, bottom-left → top-right
+  const k = Math.tan(40 * Math.PI / 180);
+  const edge = lerp(-60, 60, sU);           // band position in record space
+  const L = 80;
+  // a line perpendicular to the 40° direction, sweeping across
+  const dx = Math.cos(40 * Math.PI / 180), dy = -Math.sin(40 * Math.PI / 180);
+  const px = -dy, py = dx;
+  const ex = dx * edge, ey = dy * edge;
+  $('sClipPoly').setAttribute('points', [
+    [ex + px * L, ey + py * L], [ex - px * L, ey - py * L],
+    [ex - px * L - dx * 120, ey - py * L - dy * 120], [ex + px * L - dx * 120, ey + py * L - dy * 120],
+  ].map((p) => p.join(',')).join(' '));
+
+  // rings: emitted on a beat while spinning, quieter as it flies away
+  const BEAT = 0.52;
+  rings.forEach((ring, i) => {
+    const born = 1.5 + i * BEAT;
+    const u = prog(t, born, born + 1.25);
+    const alive = t >= born && t <= born + 1.25 && born < 3.0;
+    const r = (92 + 70 * outCubic(u)) * scale;
+    ring.setAttribute('cx', cx - arcLift * 0.4); ring.setAttribute('cy', cy - arcLift);
+    ring.setAttribute('r', r);
+    ring.setAttribute('stroke-width', lerp(1.6, 0.4, u));
+    ring.setAttribute('opacity', alive ? 0.32 * (1 - u) * (1 - u) : 0);
+  });
+
+  // 5 · wordmark letters rise, then fly to the header
+  const wFly = inOutQuint(prog(t, 3.06, 3.8));
+  const wSize = lerp(1, 17 / 34, wFly);
+  // tracking tightens as it settles; keep it optically centred while it does
+  const ls = lerp(6, -0.6, outQuint(prog(t, 2.0, 2.9)));
+  wordText.setAttribute('letter-spacing', ls);
+  const wx0 = 180 - (wordW + (ls + 0.6) * (WORD.length - 1)) / 2, wy0 = 474;
+  const wx1 = 62, wy1 = 84;
+  const wx = lerp(wx0, wx1, wFly), wy = lerp(wy0, wy1, wFly) - Math.sin(wFly * Math.PI) * 10;
+  $('word').setAttribute('transform', `translate(${wx} ${wy}) scale(${wSize})`);
+  letters.forEach((tsp, i) => tsp.setAttribute('opacity', outQuint(prog(t, 2.0 + i * 0.045, 2.55 + i * 0.045))));
+  // dy is relative to the previous glyph, so feed each letter the delta from its neighbour
+  let acc = 0;
+  letters.forEach((tsp, i) => {
+    const u = outQuint(prog(t, 2.0 + i * 0.045, 2.55 + i * 0.045));
+    const y = (1 - u) * 18;
+    tsp.setAttribute('dy', (i === 0 ? y : y - acc));
+    acc = y;
+  });
+
+  const tagU = outCubic(prog(t, 2.45, 2.9));
+  const tagOut = prog(t, 2.95, 3.2);
+  $('tag').setAttribute('opacity', tagU * (1 - tagOut) * 0.9);
+  $('tag').setAttribute('transform', `translate(0 ${(1 - tagU) * 8 - tagOut * 6})`);
+
+  // 6 · home cascades in under the landing mark
+  sections.forEach((g, i) => {
+    const u = outQuint(prog(t, 3.35 + i * 0.065, 3.95 + i * 0.065));
+    g.setAttribute('opacity', u);
+    g.setAttribute('transform', i === sections.length - 1 ? `translate(0 ${(1 - u) * 30})` : `translate(0 ${(1 - u) * 22})`);
+  });
+  // status bar settles in with the home
+  $('status').setAttribute('opacity', 0.35 + 0.65 * outCubic(prog(t, 3.2, 3.8)));
+
+  $('time').textContent = (t * PACE).toFixed(2) + ' s';
+}
+
+// ── clock ────────────────────────────────────────────
+let speed = 1, playing = true, t = 0, last = performance.now();
+const scrub = $('scrub');
+function tick(now) {
+  const dt = (now - last) / 1000; last = now;
+  if (playing) { t += dt * speed; if (t >= END * PACE) { t = END * PACE; playing = false; $('pause').textContent = 'Reproducir'; } scrub.value = Math.round(t * 1000); }
+  render(t / PACE);
+  requestAnimationFrame(tick);
+}
+function replay() { t = 0; playing = true; $('pause').textContent = 'Pausa'; }
+$('replay').onclick = replay;
+$('screen').onclick = replay;
+$('pause').onclick = () => { if (t >= END * PACE) { replay(); return; } playing = !playing; $('pause').textContent = playing ? 'Pausa' : 'Reproducir'; };
+scrub.oninput = () => { playing = false; t = scrub.value / 1000; $('pause').textContent = 'Reproducir'; };
+document.querySelectorAll('[data-speed]').forEach((b) => b.onclick = () => {
+  speed = +b.dataset.speed; document.querySelectorAll('[data-speed]').forEach((x) => x.classList.toggle('on', x === b)); replay();
+});
+document.querySelectorAll('[data-mode]').forEach((b) => b.onclick = () => {
+  P = PALETTES[b.dataset.mode]; document.querySelectorAll('[data-mode]').forEach((x) => x.classList.toggle('on', x === b)); applyPalette(); replay();
+});
+
+applyPalette();
+(document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { measure(); replay(); });
+measure();
+requestAnimationFrame((n) => { last = n; tick(n); });
+</script>
+</body>
+</html>

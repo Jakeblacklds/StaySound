@@ -18,8 +18,39 @@ const mocks = {
   'performanceProfile': 'export const getPerformanceProfile = () => ({ queueContextLimit: 700 });',
   'settingsStore': 'export const useSettingsStore = { getState: () => ({ language: "es" }) };',
   'libraryStore': 'export const useLibraryStore = { getState: () => ({ tracks: new Map(), albums: new Map() }) };',
-  'audioEngine': `import { appendToNativeQueue } from ${JSON.stringify(path.join(root, 'src/services/trackPlayerService.ts'))};
-    export const AudioEngine = { appendToQueue: appendToNativeQueue };`,
+  'audioEngine': `import { appendToNativeQueue, removeTracks } from ${JSON.stringify(path.join(root, 'src/services/trackPlayerService.ts'))};
+    export const AudioEngine = {
+      appendToQueue: appendToNativeQueue,
+      removeTracks,
+      playQueue: async (tracks, startIndex = 0) => {
+        const rig = globalThis.__queueRig;
+        rig.calls.push('playQueue');
+        rig.activeIndex = startIndex;
+        rig.native = tracks.map(item => ({ ...item, url: item.uri }));
+      },
+      skipToTrackById: async trackId => {
+        const rig = globalThis.__queueRig;
+        const idx = rig.native.findIndex(item => String(item.id) === String(trackId));
+        if (idx < 0) return false;
+        rig.calls.push('skipToTrackById');
+        rig.activeIndex = idx;
+        return true;
+      },
+      replaceAroundCurrent: async (beforeTracks, afterTracks, expectedCurrentId) => {
+        const rig = globalThis.__queueRig;
+        const current = rig.native[rig.activeIndex ?? 0];
+        if (!current || String(current.id) !== String(expectedCurrentId)) return false;
+        rig.calls.push('replaceAroundCurrent');
+        rig.native = [
+          ...beforeTracks.map(item => ({ ...item, url: item.uri })),
+          current,
+          ...afterTracks.map(item => ({ ...item, url: item.uri })),
+        ];
+        rig.activeIndex = beforeTracks.length;
+        return true;
+      },
+      resume: async () => { globalThis.__queueRig.calls.push('resume'); },
+    };`,
   'react-native-track-player': `
     export const TrackType = {}, AppKilledPlaybackBehavior = {}, Capability = {}, Event = {}, RepeatMode = {}, State = {};
     export default {
@@ -63,6 +94,7 @@ const seed = (tracks, index = 0) => {
   usePlayerStore.getState().setQueue(tracks, index);
   usePlayerStore.setState({ currentTrack: tracks[index] ?? null, isPlaying: true, position: 42000 });
   globalThis.__queueRig.native = tracks.map(item => ({ ...item, url: item.uri }));
+  globalThis.__queueRig.activeIndex = index;
 };
 beforeEach(() => {
   globalThis.__queueRig = { native: [], calls: [], failAdd: false, failRemove: false };
@@ -111,17 +143,17 @@ test('a replaced native queue rejects stale additions instead of modifying the n
   assert.deepEqual(ids(globalThis.__queueRig.native), ['another-session']);
 });
 test('bounded queues discard played history without losing the active song', async () => {
-  seed(Array.from({ length: 500 }, (_, i) => track(String(i))), 250);
+  seed(Array.from({ length: 100 }, (_, i) => track(String(i))), 50);
   assert.equal(await usePlayerStore.getState().addToQueue(track('added')), true);
   const state = usePlayerStore.getState();
-  assert.equal(state.queue.length, 500);
-  assert.equal(state.queueIndex, 249);
-  assert.equal(state.queue[state.queueIndex].id, '250');
+  assert.equal(state.queue.length, 100);
+  assert.equal(state.queueIndex, 49);
+  assert.equal(state.queue[state.queueIndex].id, '50');
   assert.equal(state.queue.at(-1).id, 'added');
   assert.deepEqual(ids(state.queue), ids(globalThis.__queueRig.native));
 });
 test('failed capacity trimming rolls back the native append', async () => {
-  seed(Array.from({ length: 500 }, (_, i) => track(String(i))), 250);
+  seed(Array.from({ length: 100 }, (_, i) => track(String(i))), 50);
   globalThis.__queueRig.failRemove = true;
   assert.equal(await usePlayerStore.getState().addToQueue(track('added')), false);
   assert.deepEqual(ids(usePlayerStore.getState().queue), ids(globalThis.__queueRig.native));
@@ -131,4 +163,55 @@ test('an empty queue accepts the first song without starting playback', async ()
   assert.equal(await usePlayerStore.getState().addToQueue(track('first')), true);
   assert.deepEqual(ids(globalThis.__queueRig.native), ['first']);
   assert.equal(usePlayerStore.getState().isPlaying, false);
+});
+
+test('changing songs within the same context in shuffle mode keeps the queue intact instead of regenerating 100 items', async () => {
+  const library = Array.from({ length: 250 }, (_, i) => track(`s${i}`));
+  usePlayerStore.setState({ shuffleEnabled: true });
+  await usePlayerStore.getState().play(library[0], library);
+  const initialQueueIds = ids(usePlayerStore.getState().queue);
+  assert.equal(initialQueueIds.length, 100);
+  assert.deepEqual(globalThis.__queueRig.calls, ['playQueue']);
+
+  globalThis.__queueRig.calls = [];
+  const targetId = initialQueueIds[7];
+  const targetTrack = library.find(item => item.id === targetId);
+  await usePlayerStore.getState().play(targetTrack, library);
+
+  assert.deepEqual(ids(usePlayerStore.getState().queue), initialQueueIds);
+  assert.equal(usePlayerStore.getState().currentTrack.id, targetId);
+  assert.deepEqual(globalThis.__queueRig.calls, ['skipToTrackById']);
+});
+
+test('toggling shuffle preserves manually queued songs and syncs native queue so next never rebuilds playQueue', async () => {
+  const library = Array.from({ length: 300 }, (_, i) => track(`t${i}`));
+  usePlayerStore.setState({ shuffleEnabled: false });
+  await usePlayerStore.getState().play(library[0], library);
+  assert.equal(await usePlayerStore.getState().addToQueue(track('manual-1')), true);
+  assert.equal(await usePlayerStore.getState().addToQueue(track('manual-2')), true);
+
+  globalThis.__queueRig.calls = [];
+  usePlayerStore.getState().toggleShuffle();
+  await new Promise(resolve => setImmediate(resolve));
+
+  const shuffled = usePlayerStore.getState();
+  assert.equal(shuffled.shuffleEnabled, true);
+  assert.equal(shuffled.queue[0].id, 't0');
+  assert.equal(shuffled.queue[1].id, 'manual-1');
+  assert.equal(shuffled.queue[2].id, 'manual-2');
+  assert.deepEqual(ids(shuffled.queue), ids(globalThis.__queueRig.native));
+  assert.deepEqual(globalThis.__queueRig.calls, ['replaceAroundCurrent']);
+
+  globalThis.__queueRig.calls = [];
+  await usePlayerStore.getState().next();
+  assert.equal(usePlayerStore.getState().currentTrack.id, 'manual-1');
+  assert.deepEqual(globalThis.__queueRig.calls, ['skipToTrackById']);
+
+  await usePlayerStore.getState().next();
+  assert.equal(usePlayerStore.getState().currentTrack.id, 'manual-2');
+  assert.deepEqual(globalThis.__queueRig.calls, ['skipToTrackById', 'skipToTrackById']);
+
+  await usePlayerStore.getState().next();
+  assert.equal(usePlayerStore.getState().currentTrack.id, shuffled.queue[3].id);
+  assert.deepEqual(globalThis.__queueRig.calls, ['skipToTrackById', 'skipToTrackById', 'skipToTrackById']);
 });

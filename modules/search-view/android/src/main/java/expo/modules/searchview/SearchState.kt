@@ -84,12 +84,18 @@ internal fun parseRecent(value: String): SearchEntity? {
     return SearchEntity("query", trimmed, trimmed, "Búsqueda", key = "query:${trimmed.lowercase()}")
 }
 
-internal data class Transfer(val status: String = "idle", val progress: Int = 0)
+/**
+ * A song's download. `step` (1–6) and `text` tell the listener where a Soulseek download is
+ * ("Pidiéndola… hay 2 antes que tú"); `fresh` marks one finished in this session.
+ */
+internal data class Transfer(val status: String = "idle", val progress: Int = 0,
+    val step: Int = 0, val text: String = "", val fresh: Boolean = false)
 internal fun parseTransfers(array: JSONArray?): Map<String, Transfer> = buildMap {
     if (array != null) for (i in 0 until array.length()) {
         val item = array.optJSONObject(i) ?: continue
         put(item.optString("id"), Transfer(item.optString("status", "idle"),
-            (item.optDouble("progress", 0.0).takeIf { it.isFinite() }?.times(100)?.toInt() ?: 0).coerceIn(0, 100)))
+            (item.optDouble("progress", 0.0).takeIf { it.isFinite() }?.times(100)?.toInt() ?: 0).coerceIn(0, 100),
+            item.optInt("step").coerceIn(0, 6), item.optString("text"), item.optBoolean("fresh")))
     }
 }
 
@@ -104,3 +110,28 @@ internal data class SearchRow(val key: String, val kind: Int, val title: String 
 
 /** Spotify's result filters. "all" mixes the top result, songs and rails. */
 internal val SEARCH_FILTERS = listOf("all" to "Todo", "songs" to "Canciones", "artists" to "Artistas", "albums" to "Álbumes")
+
+/** One Discover section: songs or a rail of artists/albums/playlists/mixes. */
+internal data class DiscoverSection(val key: String, val title: String, val subtitle: String,
+    val tracks: List<SearchTrack> = emptyList(), val entities: List<SearchEntity> = emptyList())
+internal data class DiscoverMix(val id: String, val title: String, val tracks: List<SearchTrack>)
+
+internal fun parseDiscover(array: JSONArray?): List<DiscoverSection> = buildList {
+    if (array != null) for (i in 0 until array.length()) {
+        val item = array.optJSONObject(i) ?: continue
+        val entities = item.optJSONArray("entities")?.let { list ->
+            (0 until list.length()).mapNotNull { parseEntity(list.optJSONObject(it)) }
+        }.orEmpty()
+        val section = DiscoverSection(item.optString("key"), item.optString("title"), item.optString("subtitle"),
+            parseTracks(item.optJSONArray("tracks")), entities)
+        if (section.key.isNotBlank() && (section.tracks.isNotEmpty() || section.entities.isNotEmpty())) add(section)
+    }
+}
+
+internal fun parseMixes(array: JSONArray?): Map<String, DiscoverMix> = buildMap {
+    if (array != null) for (i in 0 until array.length()) {
+        val item = array.optJSONObject(i) ?: continue
+        val id = item.optString("id"); if (id.isBlank()) continue
+        put(id, DiscoverMix(id, item.optString("title"), parseTracks(item.optJSONArray("tracks"))))
+    }
+}

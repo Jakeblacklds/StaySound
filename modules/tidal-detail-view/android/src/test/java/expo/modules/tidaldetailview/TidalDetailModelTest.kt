@@ -126,6 +126,17 @@ class TidalDetailModelTest {
         assertNull(DetailActions.create(m.copy(preparing = "shuffle"), "shuffle"))
         assertNull(DetailActions.create(m.copy(downloadingAll = true), "downloadAll"))
     }
+    @Test fun aboutCardNeedsAnArtistWithABiography() {
+        val about = JSONObject().put("photo", "https://p/a.jpg").put("biography", "  Cantante islandesa.  ")
+        val state = DetailListState()
+        val artist = TidalDetailModel.parse(snapshot().put("about", about).toString())
+        assertEquals("Cantante islandesa.", state.about(artist)?.biography)
+        assertNull(state.about(model()))
+        assertNull(state.about(TidalDetailModel.parse(snapshot("album").put("about", about).toString())))
+        assertNull(state.about(TidalDetailModel.parse(snapshot().put("about", JSONObject().put("photo", "https://p/a.jpg")).toString())))
+        state.accept(artist); state.toggleAbout(); assertTrue(state.aboutExpanded)
+        state.accept(TidalDetailModel.parse(snapshot().put("screenKey", "artist:7:qobuz").toString())); assertFalse(state.aboutExpanded)
+    }
     @Test fun loadingAndErrorsAllowBackOnly() {
         for (m in listOf(model().copy(loading = true), model().copy(error = "Offline"))) {
             assertNotNull(DetailActions.create(m, "back"))

@@ -3,6 +3,7 @@ import { LYRICS_FONT_OPTIONS, type LyricsFontId } from '@/src/components/player/
 import { TIDAL_API_BASES, TIDAL_MIRROR_NAMES, getTidalMirrorOptions } from '@/src/services/tidalService';
 import { applyDownloadedOtaUpdate, checkForAppUpdates, downloadAndInstallBinaryUpdate, getAppUpdateConfig, getInstalledVersionLabel } from '@/src/services/appUpdateService';
 import { getSoulseekCredentials, setSoulseekCredentials } from '@/src/services/soulseekDownloadService';
+import { hasNearbyPermissions, hasNearbyRadio, isNearbyShareAvailable, requestNearbyPermissions } from '@/modules/nearby-share/src';
 import { useAppUpdateStore, useLibraryStore, useNotificationStore, useSettingsStore } from '@/src/stores';
 import { useOnboardingStore } from '@/src/stores/onboardingStore';
 import { useTheme } from '@/src/theme';
@@ -14,8 +15,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Linking, Platform, StyleSheet, type NativeSyntheticEvent, type ViewProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-/** The public repo (releases); the source repo is private. */
-const GITHUB_REPO_URL = 'https://github.com/Jakeblacklds/staysound-releases';
+const GITHUB_REPO_URL = 'https://github.com/Jakeblacklds/StaySound';
 
 type SettingsAction = { action: string; value: string; id: string };
 type NativeProps = ViewProps & {
@@ -32,7 +32,7 @@ const isMissingMetadata = (track: Track) => !track.title?.trim() || !track.artis
     || ['unknown', 'unknown title', 'unknown artist'].includes(track.title?.toLowerCase() ?? '');
 
 export default function NativeSettingsScreen() {
-    const { theme } = useTheme();
+    const { theme, config, isDark } = useTheme();
     const insets = useSafeAreaInsets();
     const settings = useSettingsStore();
     const update = useAppUpdateStore();
@@ -42,6 +42,7 @@ export default function NativeSettingsScreen() {
     const [mirrors, setMirrors] = useState<string[]>(TIDAL_API_BASES);
     const [soulseekUser, setSoulseekUser] = useState('');
     const [busy, setBusy] = useState(false);
+    const [artworkStatus, setArtworkStatus] = useState('');
 
     useEffect(() => {
         let mounted = true;
@@ -52,9 +53,13 @@ export default function NativeSettingsScreen() {
 
     const appearance = useMemo(() => ({
         background: theme.colors.background, surface: theme.colors.surface,
+        surfaceVariant: theme.colors.surfaceVariant,
         onSurface: theme.colors.onSurface, onSurfaceVariant: theme.colors.onSurfaceVariant,
-        primary: theme.colors.primary,
-    }), [theme]);
+        primary: theme.colors.primary, onPrimary: theme.colors.onPrimary,
+        outline: theme.colors.outline, outlineVariant: theme.colors.outlineVariant || '',
+        error: theme.colors.error,
+        dark: String(isDark), motion: config.lightweightMode ? 'off' : 'on',
+    }), [theme, isDark, config.lightweightMode]);
     const tracks = library.getAllTracks();
     const snapshot = JSON.stringify({
         language: settings.language, mode: settings.mode, dynamicColors: settings.dynamicColors,
@@ -66,9 +71,10 @@ export default function NativeSettingsScreen() {
         mirrors: mirrors.map(url => ({ url, label: TIDAL_MIRROR_NAMES[url] ?? url })),
         equalizerSummary: settings.equalizer.mode === 'system' ? 'Sistema' : settings.equalizer.enabled ? 'StaySound DSP' : 'Apagado',
         trackCount: tracks.length, missingMetadataCount: tracks.filter(isMissingMetadata).length,
-        busy: busy || library.isScanning,
+        busy: busy || library.isScanning, artworkStatus,
         lyricsSources: LYRICS_SOURCES.map(source => ({ id: source.id, label: source.label, enabled: settings.lyricsSources.includes(source.id) })),
         lyricsFonts: LYRICS_FONT_OPTIONS, lyricsFont: settings.lyricsFont,
+        nearbyAvailable: isNearbyShareAvailable(), nearbyReceive: settings.nearbyReceive,
         update: {
             enabled: getAppUpdateConfig().binaryUpdatesEnabled,
             status: update.status, otaReady: update.otaReady,
@@ -83,6 +89,14 @@ export default function NativeSettingsScreen() {
                 case 'mode': if (value === 'system' || value === 'light' || value === 'dark') settings.setThemeMode(value); break;
                 case 'dynamicColors': settings.setDynamicColors(value === 'true'); break;
                 case 'lightweightMode': settings.setLightweightMode(value === 'true'); break;
+                case 'nearbyReceive': {
+                    if (value !== 'true') { settings.setNearbyReceive(false); break; }
+                    // The Wi‑Fi path needs no permission; Nearby (phone to phone, no shared network) does.
+                    const nearby = !hasNearbyRadio() || hasNearbyPermissions() || await requestNearbyPermissions();
+                    settings.setNearbyReceive(true);
+                    if (!nearby) notify('Recibirás por tu Wi‑Fi; sin el permiso de dispositivos cercanos, no de teléfonos fuera de él', 'info');
+                    break;
+                }
                 case 'spectrumTheme': if (['columns', 'aurora', 'caustics', 'waveformArc', 'refractionVeil'].includes(value)) settings.setSpectrumTheme(value as typeof settings.spectrumTheme); break;
                 case 'spectrumDelay': if (/^-?\d+$/.test(value.trim())) settings.setSpectrumDelayMs(Number(value)); break;
                 case 'accentColor': if (/^#[\da-fA-F]{6}$/.test(value)) settings.setAccentColor(value.toUpperCase()); break;
@@ -119,8 +133,20 @@ export default function NativeSettingsScreen() {
                 }
                 case 'hydrate': {
                     setBusy(true);
-                    try { const count = await library.hydrateMetadataFromTidalForLibrary(); notify(`TIDAL actualizó ${count} canciones`, 'success'); }
-                    finally { setBusy(false); }
+                    let pending = 0;
+                    let found = 0;
+                    const show = () => setArtworkStatus(pending ? `Buscando… ${found} de ${pending} encontradas` : 'Buscando portadas…');
+                    show();
+                    try {
+                        const count = await library.hydrateMetadataFromTidalForLibrary(message => {
+                            const candidates = message.match(/Candidatas sin portada: (\d+)/);
+                            if (candidates) pending = Number(candidates[1]);
+                            else if (/\bOK\b/.test(message)) found += 1;
+                            else return;
+                            show();
+                        });
+                        notify(count ? `Portadas nuevas en ${count} canciones` : 'No se encontraron portadas nuevas', count ? 'success' : 'info');
+                    } finally { setBusy(false); setArtworkStatus(''); }
                     break;
                 }
                 case 'update': {

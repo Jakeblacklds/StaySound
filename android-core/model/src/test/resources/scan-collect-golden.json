@@ -1,0 +1,1483 @@
+{
+ "now": 1700000000000,
+ "cases": [
+  {
+   "name": "plain tagged file keeps its tags",
+   "row": {
+    "id": "ms_1",
+    "uri": "content://media/external/audio/media/1",
+    "title": "Tagged",
+    "artist": "Band",
+    "album": "Record",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/1",
+    "albumId": "1",
+    "relativePath": "Music/",
+    "displayName": "whatever.mp3"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_1",
+    "uri": "content://media/external/audio/media/1",
+    "title": "Tagged",
+    "artist": "Band",
+    "album": "Record",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/1",
+    "albumId": "1",
+    "dateAdded": 1000,
+    "format": "MP3",
+    "relativePath": "Music/",
+    "_filename": "whatever.mp3"
+   }
+  },
+  {
+   "name": "unknown tags come from the file name",
+   "row": {
+    "id": "ms_2",
+    "uri": "content://media/external/audio/media/2",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/2",
+    "albumId": "2",
+    "relativePath": "Music/",
+    "displayName": "Édith Piaf - La Vie - La vie en rose.flac"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_2",
+    "uri": "content://media/external/audio/media/2",
+    "title": "La vie en rose",
+    "artist": "Édith Piaf",
+    "album": "La Vie",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/2",
+    "albumId": "2",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "Édith Piaf - La Vie - La vie en rose.flac"
+   }
+  },
+  {
+   "name": "title equal to the file name is parsed",
+   "row": {
+    "id": "ms_3",
+    "uri": "content://media/external/audio/media/3",
+    "title": "jay-z - song two ",
+    "artist": "Jay-Z",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/3",
+    "albumId": "3",
+    "relativePath": "Music/",
+    "displayName": "Jay-Z - Song Two.MP3"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_3",
+    "uri": "content://media/external/audio/media/3",
+    "title": "Song Two",
+    "artist": "Jay-Z",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/3",
+    "albumId": "3",
+    "dateAdded": 1000,
+    "format": "MP3",
+    "relativePath": "Music/",
+    "_filename": "Jay-Z - Song Two.MP3"
+   }
+  },
+  {
+   "name": "generic album falls back to the parsed one",
+   "row": {
+    "id": "ms_4",
+    "uri": "content://media/external/audio/media/4",
+    "title": "Real Title",
+    "artist": "Real",
+    "album": "Downloads",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/4",
+    "albumId": "4",
+    "relativePath": "Music/",
+    "displayName": "A - B - C.m4a"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_4",
+    "uri": "content://media/external/audio/media/4",
+    "title": "Real Title",
+    "artist": "Real",
+    "album": "B",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/4",
+    "albumId": "4",
+    "dateAdded": 1000,
+    "format": "M4A",
+    "relativePath": "Music/",
+    "_filename": "A - B - C.m4a"
+   }
+  },
+  {
+   "name": "blank tags count as missing",
+   "row": {
+    "id": "ms_5",
+    "uri": "content://media/external/audio/media/5",
+    "title": "  ",
+    "artist": "",
+    "album": "  ",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/5",
+    "albumId": "5",
+    "relativePath": "Music/",
+    "displayName": "01 Only Title.ogg"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_5",
+    "uri": "content://media/external/audio/media/5",
+    "title": "Only Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/5",
+    "albumId": "5",
+    "dateAdded": 1000,
+    "format": "OGG",
+    "relativePath": "Music/",
+    "_filename": "01 Only Title.ogg"
+   }
+  },
+  {
+   "name": "no display name reads the uri",
+   "row": {
+    "id": "ms_6",
+    "uri": "file:///storage/emulated/0/Music/Solo%20-%20Song.opus",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/6",
+    "albumId": "6",
+    "relativePath": "Music/"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_6",
+    "uri": "file:///storage/emulated/0/Music/Solo%20-%20Song.opus",
+    "title": "file:///storage/emulated/0/Music/Solo%20-%20Song",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/6",
+    "albumId": "6",
+    "dateAdded": 1000,
+    "format": "OPUS",
+    "relativePath": "Music/"
+   }
+  },
+  {
+   "name": "empty display name reads the uri",
+   "row": {
+    "id": "ms_7",
+    "uri": "content://media/external/audio/media/7",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/7",
+    "albumId": "7",
+    "relativePath": "Music/",
+    "displayName": ""
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_7",
+    "uri": "content://media/external/audio/media/7",
+    "title": "content://media/external/audio/media/7",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/7",
+    "albumId": "7",
+    "dateAdded": 1000,
+    "relativePath": "Music/"
+   }
+  },
+  {
+   "name": "undated and timeless rows",
+   "row": {
+    "id": "ms_8",
+    "uri": "content://media/external/audio/media/8",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 0,
+    "dateAddedMs": 0,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/8",
+    "albumId": "8",
+    "relativePath": "Music/",
+    "displayName": "x.wav"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_8",
+    "uri": "content://media/external/audio/media/8",
+    "title": "x",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 0,
+    "artwork": "content://media/external/audio/albumart/8",
+    "albumId": "8",
+    "dateAdded": 1700000000000,
+    "format": "WAV",
+    "relativePath": "Music/",
+    "_filename": "x.wav"
+   }
+  },
+  {
+   "name": "format stops at a query",
+   "row": {
+    "id": "ms_9",
+    "uri": "https://cdn.example/a.b.AAC?sig=1",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/9",
+    "albumId": "9",
+    "relativePath": "Music/",
+    "displayName": ""
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_9",
+    "uri": "https://cdn.example/a.b.AAC?sig=1",
+    "title": "https://cdn.example/a.b",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/9",
+    "albumId": "9",
+    "dateAdded": 1000,
+    "format": "AAC",
+    "relativePath": "Music/"
+   }
+  },
+  {
+   "name": "no extension has no format",
+   "row": {
+    "id": "ms_10",
+    "uri": "content://media/external/audio/media/10",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/10",
+    "albumId": "10",
+    "relativePath": "Music/",
+    "displayName": "noextension"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_10",
+    "uri": "content://media/external/audio/media/10",
+    "title": "noextension",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/10",
+    "albumId": "10",
+    "dateAdded": 1000,
+    "relativePath": "Music/",
+    "_filename": "noextension"
+   }
+  },
+  {
+   "name": "dotted name strips only the last extension",
+   "row": {
+    "id": "ms_11",
+    "uri": "content://media/external/audio/media/11",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/11",
+    "albumId": "11",
+    "relativePath": "Music/",
+    "displayName": "Mr. Big - To Be.With You.mp3"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_11",
+    "uri": "content://media/external/audio/media/11",
+    "title": "To Be.With You",
+    "artist": "Mr. Big",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/11",
+    "albumId": "11",
+    "dateAdded": 1000,
+    "format": "MP3",
+    "relativePath": "Music/",
+    "_filename": "Mr. Big - To Be.With You.mp3"
+   }
+  },
+  {
+   "name": "sidecar wins over tags",
+   "row": {
+    "id": "ms_20",
+    "uri": "content://media/external/audio/media/20",
+    "title": "T",
+    "artist": "X",
+    "album": "Y",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/20",
+    "albumId": "20",
+    "relativePath": "Download/StaySound/",
+    "displayName": "A - B - C.flac"
+   },
+   "sidecar": {
+    "title": "Side Title",
+    "artist": "Side Artist",
+    "album": "Side Album",
+    "artwork": "http://img.example/side.jpg",
+    "trackNumber": 3,
+    "year": 2001,
+    "quality": "LOSSLESS",
+    "codec": "flac",
+    "sampleRate": 96000,
+    "bitDepth": 24,
+    "source": "tidal",
+    "tidalId": 1234567890123,
+    "tidalAlbumId": 99,
+    "isrc": "USABC"
+   },
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_20",
+    "uri": "content://media/external/audio/media/20",
+    "title": "Side Title",
+    "artist": "Side Artist",
+    "album": "Side Album",
+    "duration": 200000,
+    "artwork": "https://img.example/side.jpg",
+    "albumId": "20",
+    "trackNumber": 3,
+    "year": 2001,
+    "quality": "LOSSLESS",
+    "codec": "flac",
+    "sampleRate": 96000,
+    "bitDepth": 24,
+    "source": "tidal",
+    "tidalId": 1234567890123,
+    "tidalAlbumId": 99,
+    "isrc": "USABC",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Download/StaySound/",
+    "_filename": "A - B - C.flac"
+   }
+  },
+  {
+   "name": "empty sidecar fields do not win",
+   "row": {
+    "id": "ms_21",
+    "uri": "content://media/external/audio/media/21",
+    "title": "T",
+    "artist": "X",
+    "album": "Y",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/21",
+    "albumId": "21",
+    "relativePath": "Music/",
+    "displayName": "A - B - C.flac"
+   },
+   "sidecar": {
+    "title": "",
+    "artist": "",
+    "album": "",
+    "artwork": "",
+    "source": ""
+   },
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_21",
+    "uri": "content://media/external/audio/media/21",
+    "title": "T",
+    "artist": "X",
+    "album": "Y",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/21",
+    "albumId": "21",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "A - B - C.flac"
+   }
+  },
+  {
+   "name": "zero sidecar numbers stay",
+   "row": {
+    "id": "ms_22",
+    "uri": "content://media/external/audio/media/22",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/22",
+    "albumId": "22",
+    "relativePath": "Music/",
+    "displayName": "z.flac"
+   },
+   "sidecar": {
+    "trackNumber": 0,
+    "year": 0
+   },
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_22",
+    "uri": "content://media/external/audio/media/22",
+    "title": "z",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/22",
+    "albumId": "22",
+    "trackNumber": 0,
+    "year": 0,
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "z.flac"
+   }
+  },
+  {
+   "name": "blank sidecar artwork clears the cover",
+   "row": {
+    "id": "ms_23",
+    "uri": "content://media/external/audio/media/23",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/23",
+    "albumId": "23",
+    "relativePath": "Music/",
+    "displayName": "z.flac"
+   },
+   "sidecar": {
+    "artwork": "   "
+   },
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_23",
+    "uri": "content://media/external/audio/media/23",
+    "title": "z",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "albumId": "23",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "z.flac"
+   }
+  },
+  {
+   "name": "sidecar source wins over the folder",
+   "row": {
+    "id": "ms_24",
+    "uri": "content://media/external/audio/media/24",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/24",
+    "albumId": "24",
+    "relativePath": "Download/StaySound/",
+    "displayName": "z.flac"
+   },
+   "sidecar": {
+    "source": "spotify"
+   },
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_24",
+    "uri": "content://media/external/audio/media/24",
+    "title": "z",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/24",
+    "albumId": "24",
+    "source": "spotify",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Download/StaySound/",
+    "_filename": "z.flac"
+   }
+  },
+  {
+   "name": "a StaySound folder marks the source",
+   "row": {
+    "id": "ms_25",
+    "uri": "content://media/external/audio/media/25",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/25",
+    "albumId": "25",
+    "relativePath": "Music/staysound/Rock/",
+    "displayName": "z.flac"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_25",
+    "uri": "content://media/external/audio/media/25",
+    "title": "z",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/25",
+    "albumId": "25",
+    "source": "tidal",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/staysound/Rock/",
+    "_filename": "z.flac"
+   }
+  },
+  {
+   "name": "a cover names the missing album",
+   "row": {
+    "id": "ms_30",
+    "uri": "content://media/external/audio/media/30",
+    "title": "Unknown Title",
+    "artist": "AC/DC",
+    "album": "StaySound",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/30",
+    "albumId": "30",
+    "relativePath": "Download/StaySound/",
+    "displayName": "Song.flac"
+   },
+   "sidecar": null,
+   "entries": [
+    {
+     "name": "other.png",
+     "uri": "file:///storage/emulated/0/Download/StaySound/other.png"
+    },
+    {
+     "name": "AC_DC - Back in Black.JPG",
+     "uri": "file:///storage/emulated/0/Download/StaySound/AC_DC%20-%20Back%20in%20Black.JPG"
+    }
+   ],
+   "playable": true,
+   "expected": {
+    "id": "ms_30",
+    "uri": "content://media/external/audio/media/30",
+    "title": "Song",
+    "artist": "AC/DC",
+    "album": "Back in Black",
+    "duration": 200000,
+    "artwork": "file:///storage/emulated/0/Download/StaySound/AC_DC%20-%20Back%20in%20Black.JPG",
+    "albumId": "30",
+    "source": "tidal",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Download/StaySound/",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "raw artist prefix also matches",
+   "row": {
+    "id": "ms_31",
+    "uri": "content://media/external/audio/media/31",
+    "title": "Unknown Title",
+    "artist": "Who?",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/31",
+    "albumId": "31",
+    "relativePath": "Download/StaySound/",
+    "displayName": "Song.flac"
+   },
+   "sidecar": null,
+   "entries": [
+    {
+     "name": "Who? - Tommy.png",
+     "uri": "file:///storage/emulated/0/Download/StaySound/Who%3F%20-%20Tommy.png"
+    }
+   ],
+   "playable": true,
+   "expected": {
+    "id": "ms_31",
+    "uri": "content://media/external/audio/media/31",
+    "title": "Song",
+    "artist": "Who?",
+    "album": "Tommy",
+    "duration": 200000,
+    "artwork": "file:///storage/emulated/0/Download/StaySound/Who%3F%20-%20Tommy.png",
+    "albumId": "31",
+    "source": "tidal",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Download/StaySound/",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "cover name with nothing after the artist",
+   "row": {
+    "id": "ms_32",
+    "uri": "content://media/external/audio/media/32",
+    "title": "Unknown Title",
+    "artist": "Solo",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/32",
+    "albumId": "32",
+    "relativePath": "Download/StaySound/",
+    "displayName": "Song.flac"
+   },
+   "sidecar": null,
+   "entries": [
+    {
+     "name": "Solo - .jpg",
+     "uri": "file:///storage/emulated/0/Download/StaySound/Solo%20-%20.jpg"
+    }
+   ],
+   "playable": true,
+   "expected": {
+    "id": "ms_32",
+    "uri": "content://media/external/audio/media/32",
+    "title": "Song",
+    "artist": "Solo",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/32",
+    "albumId": "32",
+    "source": "tidal",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Download/StaySound/",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "album inferred from the cover also finds it",
+   "row": {
+    "id": "ms_33",
+    "uri": "content://media/external/audio/media/33",
+    "title": "Unknown Title",
+    "artist": "Band",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/33",
+    "albumId": "33",
+    "relativePath": "Download/StaySound/",
+    "displayName": "Song.flac"
+   },
+   "sidecar": null,
+   "entries": [
+    {
+     "name": "Band - Live - Vol. 2.jpeg",
+     "uri": "file:///storage/emulated/0/Download/StaySound/Band%20-%20Live%20-%20Vol.%202.jpeg"
+    }
+   ],
+   "playable": true,
+   "expected": {
+    "id": "ms_33",
+    "uri": "content://media/external/audio/media/33",
+    "title": "Song",
+    "artist": "Band",
+    "album": "Live - Vol. 2",
+    "duration": 200000,
+    "artwork": "file:///storage/emulated/0/Download/StaySound/Band%20-%20Live%20-%20Vol.%202.jpeg",
+    "albumId": "33",
+    "source": "tidal",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Download/StaySound/",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "mediastore covers are the second choice",
+   "row": {
+    "id": "ms_34",
+    "uri": "content://media/external/audio/media/34",
+    "title": "Unknown Title",
+    "artist": "Band",
+    "album": "Live",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/34",
+    "albumId": "34",
+    "relativePath": "Music/",
+    "displayName": "Song.flac",
+    "artworkEntries": [
+     {
+      "name": "Band - Live.jpg",
+      "uri": "content://media/external/images/media/15"
+     }
+    ]
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_34",
+    "uri": "content://media/external/audio/media/34",
+    "title": "Song",
+    "artist": "Band",
+    "album": "Live",
+    "duration": 200000,
+    "artwork": "content://media/external/images/media/15",
+    "albumId": "34",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "folder covers beat mediastore covers",
+   "row": {
+    "id": "ms_35",
+    "uri": "content://media/external/audio/media/35",
+    "title": "Unknown Title",
+    "artist": "Band",
+    "album": "Live",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/35",
+    "albumId": "35",
+    "relativePath": "Music/",
+    "displayName": "Song.flac",
+    "artworkEntries": [
+     {
+      "name": "Band - Live.jpg",
+      "uri": "content://media/external/images/media/15"
+     }
+    ]
+   },
+   "sidecar": null,
+   "entries": [
+    {
+     "name": "band - live.PNG",
+     "uri": "file:///storage/emulated/0/Download/StaySound/band%20-%20live.PNG"
+    }
+   ],
+   "playable": true,
+   "expected": {
+    "id": "ms_35",
+    "uri": "content://media/external/audio/media/35",
+    "title": "Song",
+    "artist": "Band",
+    "album": "Live",
+    "duration": 200000,
+    "artwork": "file:///storage/emulated/0/Download/StaySound/band%20-%20live.PNG",
+    "albumId": "35",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "inference falls through to mediastore images",
+   "row": {
+    "id": "ms_36",
+    "uri": "content://media/external/audio/media/36",
+    "title": "Unknown Title",
+    "artist": "Band",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/36",
+    "albumId": "36",
+    "relativePath": "Music/",
+    "displayName": "Song.flac",
+    "artworkEntries": [
+     {
+      "name": "Band - Unplugged.png",
+      "uri": "content://media/external/images/media/20"
+     }
+    ]
+   },
+   "sidecar": null,
+   "entries": [
+    {
+     "name": "unrelated.jpg",
+     "uri": "file:///storage/emulated/0/Download/StaySound/unrelated.jpg"
+    }
+   ],
+   "playable": true,
+   "expected": {
+    "id": "ms_36",
+    "uri": "content://media/external/audio/media/36",
+    "title": "Song",
+    "artist": "Band",
+    "album": "Unplugged",
+    "duration": 200000,
+    "artwork": "content://media/external/images/media/20",
+    "albumId": "36",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "a known album is never inferred",
+   "row": {
+    "id": "ms_37",
+    "uri": "content://media/external/audio/media/37",
+    "title": "Unknown Title",
+    "artist": "Band",
+    "album": "Kept",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/37",
+    "albumId": "37",
+    "relativePath": "Music/",
+    "displayName": "Song.flac"
+   },
+   "sidecar": null,
+   "entries": [
+    {
+     "name": "Band - Other.jpg",
+     "uri": "file:///storage/emulated/0/Download/StaySound/Band%20-%20Other.jpg"
+    }
+   ],
+   "playable": true,
+   "expected": {
+    "id": "ms_37",
+    "uri": "content://media/external/audio/media/37",
+    "title": "Song",
+    "artist": "Band",
+    "album": "Kept",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/37",
+    "albumId": "37",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "a parsed album is never inferred",
+   "row": {
+    "id": "ms_38",
+    "uri": "content://media/external/audio/media/38",
+    "title": "Unknown Title",
+    "artist": "Band",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/38",
+    "albumId": "38",
+    "relativePath": "Music/",
+    "displayName": "Band - Parsed - Song.flac"
+   },
+   "sidecar": null,
+   "entries": [
+    {
+     "name": "Band - Other.jpg",
+     "uri": "file:///storage/emulated/0/Download/StaySound/Band%20-%20Other.jpg"
+    }
+   ],
+   "playable": true,
+   "expected": {
+    "id": "ms_38",
+    "uri": "content://media/external/audio/media/38",
+    "title": "Song",
+    "artist": "Band",
+    "album": "Parsed",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/38",
+    "albumId": "38",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "Band - Parsed - Song.flac"
+   }
+  },
+  {
+   "name": "a sidecar album blocks inference",
+   "row": {
+    "id": "ms_39",
+    "uri": "content://media/external/audio/media/39",
+    "title": "Unknown Title",
+    "artist": "Band",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/39",
+    "albumId": "39",
+    "relativePath": "Music/",
+    "displayName": "Song.flac"
+   },
+   "sidecar": {
+    "album": "Side"
+   },
+   "entries": [
+    {
+     "name": "Band - Other.jpg",
+     "uri": "file:///storage/emulated/0/Download/StaySound/Band%20-%20Other.jpg"
+    },
+    {
+     "name": "Band - Side.jpg",
+     "uri": "file:///storage/emulated/0/Download/StaySound/Band%20-%20Side.jpg"
+    }
+   ],
+   "playable": true,
+   "expected": {
+    "id": "ms_39",
+    "uri": "content://media/external/audio/media/39",
+    "title": "Song",
+    "artist": "Band",
+    "album": "Side",
+    "duration": 200000,
+    "artwork": "file:///storage/emulated/0/Download/StaySound/Band%20-%20Side.jpg",
+    "albumId": "39",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "folder cover beats sidecar artwork",
+   "row": {
+    "id": "ms_40",
+    "uri": "content://media/external/audio/media/40",
+    "title": "Unknown Title",
+    "artist": "Band",
+    "album": "Live",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/40",
+    "albumId": "40",
+    "relativePath": "Music/",
+    "displayName": "Song.flac"
+   },
+   "sidecar": {
+    "artwork": "https://img.example/side.jpg"
+   },
+   "entries": [
+    {
+     "name": "Band - Live.jpg",
+     "uri": "file:///storage/emulated/0/Download/StaySound/Band%20-%20Live.jpg"
+    }
+   ],
+   "playable": true,
+   "expected": {
+    "id": "ms_40",
+    "uri": "content://media/external/audio/media/40",
+    "title": "Song",
+    "artist": "Band",
+    "album": "Live",
+    "duration": 200000,
+    "artwork": "file:///storage/emulated/0/Download/StaySound/Band%20-%20Live.jpg",
+    "albumId": "40",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "reserved characters in the cover name",
+   "row": {
+    "id": "ms_41",
+    "uri": "content://media/external/audio/media/41",
+    "title": "Unknown Title",
+    "artist": "A:B",
+    "album": "C/D",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/41",
+    "albumId": "41",
+    "relativePath": "Music/",
+    "displayName": "Song.flac"
+   },
+   "sidecar": null,
+   "entries": [
+    {
+     "name": "A_B - C_D.jpg",
+     "uri": "file:///storage/emulated/0/Download/StaySound/A_B%20-%20C_D.jpg"
+    }
+   ],
+   "playable": true,
+   "expected": {
+    "id": "ms_41",
+    "uri": "content://media/external/audio/media/41",
+    "title": "Song",
+    "artist": "A:B",
+    "album": "C/D",
+    "duration": 200000,
+    "artwork": "file:///storage/emulated/0/Download/StaySound/A_B%20-%20C_D.jpg",
+    "albumId": "41",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "artwork is trimmed and upgraded",
+   "row": {
+    "id": "ms_42",
+    "uri": "content://media/external/audio/media/42",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "  http://img.example/x.jpg ",
+    "albumId": "42",
+    "relativePath": "Music/",
+    "displayName": "Song.flac"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_42",
+    "uri": "content://media/external/audio/media/42",
+    "title": "Song",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "https://img.example/x.jpg",
+    "albumId": "42",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Music/",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "a row without artwork",
+   "row": {
+    "id": "ms_43",
+    "uri": "content://media/external/audio/media/43",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "displayName": "Song.flac"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_43",
+    "uri": "content://media/external/audio/media/43",
+    "title": "Song",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "_filename": "Song.flac"
+   }
+  },
+  {
+   "name": "unsupported container",
+   "row": {
+    "id": "ms_50",
+    "uri": "content://media/external/audio/media/50",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/50",
+    "albumId": "50",
+    "relativePath": "Music/",
+    "displayName": "clip.wma"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": false,
+   "expected": {
+    "id": "ms_50",
+    "uri": "content://media/external/audio/media/50",
+    "title": "clip",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/50",
+    "albumId": "50",
+    "dateAdded": 1000,
+    "format": "WMA",
+    "relativePath": "Music/",
+    "_filename": "clip.wma"
+   }
+  },
+  {
+   "name": "unknown extension stays",
+   "row": {
+    "id": "ms_51",
+    "uri": "content://media/external/audio/media/51",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/51",
+    "albumId": "51",
+    "relativePath": "Music/"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_51",
+    "uri": "content://media/external/audio/media/51",
+    "title": "content://media/external/audio/media/51",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/51",
+    "albumId": "51",
+    "dateAdded": 1000,
+    "relativePath": "Music/"
+   }
+  },
+  {
+   "name": "uri decides when the name has no extension",
+   "row": {
+    "id": "ms_52",
+    "uri": "file:///x/clip.amr",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/52",
+    "albumId": "52",
+    "relativePath": "Music/",
+    "displayName": "noext"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": false,
+   "expected": {
+    "id": "ms_52",
+    "uri": "file:///x/clip.amr",
+    "title": "noext",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/52",
+    "albumId": "52",
+    "dateAdded": 1000,
+    "relativePath": "Music/",
+    "_filename": "noext"
+   }
+  },
+  {
+   "name": "cached download is junk",
+   "row": {
+    "id": "ms_53",
+    "uri": "content://media/external/audio/media/53",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/53",
+    "albumId": "53",
+    "relativePath": "Android/data/app.staysound/cache/StaySound/Downloads/",
+    "displayName": "a.flac"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": false,
+   "expected": {
+    "id": "ms_53",
+    "uri": "content://media/external/audio/media/53",
+    "title": "a",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/53",
+    "albumId": "53",
+    "source": "tidal",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Android/data/app.staysound/cache/StaySound/Downloads/",
+    "_filename": "a.flac"
+   }
+  },
+  {
+   "name": "app cache is junk",
+   "row": {
+    "id": "ms_54",
+    "uri": "content://media/external/audio/media/54",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/54",
+    "albumId": "54",
+    "relativePath": "Android\\data\\com.other\\cache\\x",
+    "displayName": "a.flac"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_54",
+    "uri": "content://media/external/audio/media/54",
+    "title": "a",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/54",
+    "albumId": "54",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Android\\data\\com.other\\cache\\x",
+    "_filename": "a.flac"
+   }
+  },
+  {
+   "name": "tiny StaySound file is junk",
+   "row": {
+    "id": "ms_55",
+    "uri": "content://media/external/audio/media/55",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 16383,
+    "artwork": "content://media/external/audio/albumart/55",
+    "albumId": "55",
+    "relativePath": "Download/StaySound/",
+    "displayName": "a.FLAC"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": false,
+   "expected": {
+    "id": "ms_55",
+    "uri": "content://media/external/audio/media/55",
+    "title": "a",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/55",
+    "albumId": "55",
+    "source": "tidal",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Download/StaySound/",
+    "_filename": "a.FLAC"
+   }
+  },
+  {
+   "name": "a 16 KiB StaySound file is kept",
+   "row": {
+    "id": "ms_56",
+    "uri": "content://media/external/audio/media/56",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 200000,
+    "dateAddedMs": 1000,
+    "size": 16384,
+    "artwork": "content://media/external/audio/albumart/56",
+    "albumId": "56",
+    "relativePath": "Download/StaySound/",
+    "displayName": "a.flac"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_56",
+    "uri": "content://media/external/audio/media/56",
+    "title": "a",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 200000,
+    "artwork": "content://media/external/audio/albumart/56",
+    "albumId": "56",
+    "source": "tidal",
+    "dateAdded": 1000,
+    "format": "FLAC",
+    "relativePath": "Download/StaySound/",
+    "_filename": "a.flac"
+   }
+  },
+  {
+   "name": "silent StaySound file is junk",
+   "row": {
+    "id": "ms_57",
+    "uri": "content://media/external/audio/media/57",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 0,
+    "dateAddedMs": 1000,
+    "size": 4000000,
+    "artwork": "content://media/external/audio/albumart/57",
+    "albumId": "57",
+    "relativePath": "Download/StaySound/",
+    "displayName": "a.mp3"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": false,
+   "expected": {
+    "id": "ms_57",
+    "uri": "content://media/external/audio/media/57",
+    "title": "a",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 0,
+    "artwork": "content://media/external/audio/albumart/57",
+    "albumId": "57",
+    "source": "tidal",
+    "dateAdded": 1000,
+    "format": "MP3",
+    "relativePath": "Download/StaySound/",
+    "_filename": "a.mp3"
+   }
+  },
+  {
+   "name": "tiny file elsewhere is kept",
+   "row": {
+    "id": "ms_58",
+    "uri": "content://media/external/audio/media/58",
+    "title": "Unknown Title",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "durationMs": 0,
+    "dateAddedMs": 1000,
+    "size": 10,
+    "artwork": "content://media/external/audio/albumart/58",
+    "albumId": "58",
+    "relativePath": "Music/",
+    "displayName": "a.mp3"
+   },
+   "sidecar": null,
+   "entries": [],
+   "playable": true,
+   "expected": {
+    "id": "ms_58",
+    "uri": "content://media/external/audio/media/58",
+    "title": "a",
+    "artist": "Unknown Artist",
+    "album": "Unknown Album",
+    "duration": 0,
+    "artwork": "content://media/external/audio/albumart/58",
+    "albumId": "58",
+    "dateAdded": 1000,
+    "format": "MP3",
+    "relativePath": "Music/",
+    "_filename": "a.mp3"
+   }
+  }
+ ]
+}

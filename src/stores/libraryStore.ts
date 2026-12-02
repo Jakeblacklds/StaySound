@@ -202,6 +202,8 @@ interface LibraryActions {
     updatePlaylist: (id: string, updates: { name?: string; description?: string; artwork?: string }) => void;
     deletePlaylist: (id: string) => void;
     addToPlaylist: (playlistId: string, trackId: string) => void;
+    /** Adds a catalogue song that is not in the library yet; it stays cloud-only until downloaded. */
+    addCloudTrackToPlaylist: (playlistId: string, track: Track) => void;
     removeFromPlaylist: (playlistId: string, trackId: string) => void;
     getPlaylist: (id: string) => Playlist | undefined;
     getAllPlaylists: () => Playlist[];
@@ -327,7 +329,10 @@ export const useLibraryStore = create<LibraryStore>()(
                                     ...currentTrack,
                                     ...updatedTrack,
                                     artwork: updatedTrack.artwork || currentTrack.artwork,
-                                    artworkThumb: currentTrack.artworkThumb,
+                                    // The thumb belongs to the old cover; list views show it before the artwork.
+                                    artworkThumb: !updatedTrack.artwork || updatedTrack.artwork === currentTrack.artwork
+                                        ? currentTrack.artworkThumb
+                                        : undefined,
                                 });
                                 changed = true;
                             }
@@ -365,6 +370,7 @@ export const useLibraryStore = create<LibraryStore>()(
                                 nextTracks.set(updatedTrack.id, {
                                     ...currentTrack,
                                     artwork: updatedTrack.artwork,
+                                    artworkThumb: undefined,
                                 });
                                 changed = true;
                             }
@@ -707,6 +713,7 @@ export const useLibraryStore = create<LibraryStore>()(
                                 nextTracks.set(track.id, {
                                     ...currentTrack,
                                     artwork: embeddedArtwork,
+                                    artworkThumb: undefined,
                                 });
                                 const { albums, artists } = rebuildDerivedLibraryCollections(nextTracks, currentState.artists);
                                 changedTrackIds.add(track.id);
@@ -746,6 +753,7 @@ export const useLibraryStore = create<LibraryStore>()(
                                 nextTracks.set(updatedTrack.id, {
                                     ...currentTrack,
                                     artwork: updatedTrack.artwork,
+                                    artworkThumb: undefined,
                                 });
                                 onLog?.(`[Artwork] OK ${currentTrack.artist} - ${currentTrack.title}`);
                                 changedTrackIds.add(updatedTrack.id);
@@ -762,7 +770,7 @@ export const useLibraryStore = create<LibraryStore>()(
                                 catalogRevision: currentState.catalogRevision + 1,
                             };
                         });
-                    });
+                    }, { maxCandidates: staySoundCandidates.length });
                 }
 
                 await hydrateArtworkForLocalTracks(localCandidates, (updates) => {
@@ -787,6 +795,7 @@ export const useLibraryStore = create<LibraryStore>()(
                             nextTracks.set(updatedTrack.id, {
                                 ...currentTrack,
                                 artwork: updatedTrack.artwork,
+                                artworkThumb: undefined,
                             });
                             onLog?.(`[Artwork] OK ${currentTrack.artist} - ${currentTrack.title}`);
                             changedTrackIds.add(updatedTrack.id);
@@ -1075,8 +1084,28 @@ export const useLibraryStore = create<LibraryStore>()(
                 }
             },
 
+            addCloudTrackToPlaylist: (playlistId: string, track: Track) => {
+                const { playlists, cloudPlaylistTracks } = get();
+                const playlist = playlists.get(playlistId);
+                if (!playlist || playlist.readonly || playlist.trackIds.includes(track.id)) return;
+                const newPlaylists = new Map(playlists);
+                newPlaylists.set(playlistId, {
+                    ...playlist,
+                    trackIds: [...playlist.trackIds, track.id],
+                    updatedAt: Date.now(),
+                });
+                const newCloudTracks = new Map(cloudPlaylistTracks);
+                newCloudTracks.set(playlistId, new Map(cloudPlaylistTracks.get(playlistId)).set(track.id, { ...track, cloudOnly: true }));
+                set(state => ({
+                    playlists: newPlaylists,
+                    cloudPlaylistTracks: newCloudTracks,
+                    catalogRevision: state.catalogRevision + 1,
+                }));
+                queuePlaylistSync();
+            },
+
             removeFromPlaylist: (playlistId: string, trackId: string) => {
-                const { playlists } = get();
+                const { playlists, cloudPlaylistTracks } = get();
                 const playlist = playlists.get(playlistId);
                 if (playlist && !playlist.readonly) {
                     const newPlaylists = new Map(playlists);
@@ -1085,8 +1114,16 @@ export const useLibraryStore = create<LibraryStore>()(
                         trackIds: playlist.trackIds.filter(id => id !== trackId),
                         updatedAt: Date.now(),
                     });
+                    // A cloud-only member leaves with its metadata; nothing else references it.
+                    let newCloudTracks = cloudPlaylistTracks;
+                    if (cloudPlaylistTracks.get(playlistId)?.has(trackId)) {
+                        const remaining = new Map(cloudPlaylistTracks.get(playlistId));
+                        remaining.delete(trackId);
+                        newCloudTracks = new Map(cloudPlaylistTracks).set(playlistId, remaining);
+                    }
                     set(state => ({
                         playlists: newPlaylists,
+                        cloudPlaylistTracks: newCloudTracks,
                         catalogRevision: state.catalogRevision + 1,
                     }));
                     queuePlaylistSync();

@@ -6,6 +6,7 @@ import {
   getKaraokeCapabilities,
   getKaraokeTrackPath,
   installDemucsRuntime,
+  karaokeStemUrl,
   listenToKaraokeProgress,
   prepareKaraokeStems,
   saveGeminiApiKey,
@@ -22,9 +23,15 @@ import {
 import { KaraokeMixer, type KaraokePlaybackMode } from '../karaoke/KaraokeMixer';
 import { webAudioEngine } from '../audio/webAudioEngine';
 import {
-  resolveKaraokeStageEffect,
+  KARAOKE_SCENE_LABELS,
+  getStoredKaraokeScene,
+  nextKaraokeScene,
+  pickKaraokeScene,
+  setStoredKaraokeScene,
+  type KaraokeScene,
   type KaraokeStageMoment,
-} from '../karaoke/karaokeStageDirection';
+} from '../karaoke/karaokeScenes';
+import { liftAt, loadSongShape, type SongShape } from '../karaoke/songShape';
 import {
   annotateStep,
   applyStageProgress,
@@ -38,6 +45,8 @@ import { KaraokeCanvasUiStage } from './KaraokeCanvasUiStage';
 import { KaraokeInterludeField } from './KaraokeInterludeField';
 import { KaraokePreparingStage } from './KaraokePreparingStage';
 import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
   CloseIcon,
   MicrophoneIcon,
   PlayPauseIcon,
@@ -84,6 +93,10 @@ const INTERLUDE_HANDOFF_MS = 2_000;
 const ENTRY_APPROACH_MS = 1_100;
 /** Fade the OriginKit field out before unmounting its WebGL context. */
 const INTERLUDE_FIELD_FADE_MS = 900;
+/** Longest the stage waits for the song analysis before picking by genre. */
+const SONG_SHAPE_WAIT_MS = 4_000;
+/** How long the scene name stays readable after a swap. */
+const SCENE_NAME_HOLD_MS = 1_800;
 
 function clamp(value: number, min = 0, max = 1): number {
   return Math.max(min, Math.min(max, value));
@@ -291,6 +304,12 @@ export function KaraokeExperience({
     () => getStoredLyricsTimingOffset(track),
   );
   const [interludeFieldMounted, setInterludeFieldMounted] = useState(false);
+  const songShapeRef = useRef<SongShape | null>(null);
+  const [autoScene, setAutoScene] = useState<KaraokeScene>('liquid');
+  const [sceneOverride, setSceneOverride] = useState<KaraokeScene | null>(
+    () => getStoredKaraokeScene(track),
+  );
+  const [sceneNameVisible, setSceneNameVisible] = useState(false);
 
   const prepare = useCallback(async () => {
     const preparationToken = ++preparationTokenRef.current;
@@ -389,12 +408,30 @@ export function KaraokeExperience({
         detail: 'Cargando las dos pistas…',
         note: 'Sincronizando audio, letra y color',
       }));
+      // The song is read from the instrumental while the mixer buffers. A
+      // slow read never holds the stage: past the wait it picks by genre and
+      // the analysis still drives the room's intensity once it lands.
+      const shapePromise = loadSongShape(karaokeStemUrl(stems.instrumentalPath));
+      void shapePromise.then(shape => {
+        if (!isCancelled() && shape) songShapeRef.current = shape;
+      });
       const mixer = new KaraokeMixer();
-      await mixer.load(stems, initialPosition);
+      const [, shape] = await Promise.all([
+        mixer.load(stems, initialPosition),
+        Promise.race([
+          shapePromise,
+          new Promise<null>(resolve => window.setTimeout(() => resolve(null), SONG_SHAPE_WAIT_MS)),
+        ]),
+      ]);
       if (isCancelled()) {
         mixer.destroy();
         return;
       }
+      setAutoScene(pickKaraokeScene({
+        profile: shape?.profile ?? null,
+        genre: nextGenre.genre,
+        visualPlan: nextGenre.visualPlan,
+      }));
       mixer.setMasterVolume(volume);
       mixer.onPosition((nextPosition, nextDuration) => {
         if (playbackModeRef.current !== 'instrumental') return;
@@ -552,19 +589,51 @@ export function KaraokeExperience({
     () => findDisplayState(lyricLines, lyricsPosition),
     [lyricLines, lyricsPosition],
   );
-  const stageEffect = useMemo(() => resolveKaraokeStageEffect({
-    stanzas,
-    moment: displayState.moment,
-    position,
-    duration: karaokeDuration,
-    visualPlan: genreResult.visualPlan,
-  }), [
-    displayState.moment,
-    genreResult.visualPlan,
-    karaokeDuration,
-    position,
-    stanzas,
-  ]);
+  // One world per song. It never changes on its own mid-song; only the
+  // singer swaps it, and that pick is remembered for this song.
+  const stageEffect: KaraokeScene = sceneOverride ?? autoScene;
+  const positionRef = useRef(position);
+  positionRef.current = position;
+  const readLift = useCallback(() => {
+    const shape = songShapeRef.current;
+    if (!shape) return null;
+    const mixer = mixerRef.current;
+    const now = playbackModeRef.current === 'instrumental' && mixer
+      ? mixer.getPosition()
+      : positionRef.current;
+    return liftAt(shape, now);
+  }, []);
+
+  const changeScene = useCallback((step: 1 | -1) => {
+    const next = nextKaraokeScene(stageEffect, step);
+    // Landing back on the automatic pick forgets the override, so a better
+    // analysis later can still choose for this song.
+    const override = next === autoScene ? null : next;
+    setSceneOverride(override);
+    setStoredKaraokeScene(track, override);
+    setSceneNameVisible(true);
+  }, [autoScene, stageEffect, track]);
+
+  useEffect(() => {
+    if (!sceneNameVisible) return;
+    const timer = window.setTimeout(() => setSceneNameVisible(false), SCENE_NAME_HOLD_MS);
+    return () => window.clearTimeout(timer);
+  }, [sceneNameVisible, stageEffect]);
+
+  useEffect(() => {
+    if (phase !== 'ready') return;
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const target = event.target as HTMLElement | null;
+      // The timeline slider owns the arrows while it has focus.
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      event.preventDefault();
+      changeScene(event.key === 'ArrowRight' ? 1 : -1);
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [changeScene, phase]);
   const paletteStyle = paletteToCssVars(palette) as CSSProperties;
   const timelineProgress = karaokeDuration > 0 ? clamp(position / karaokeDuration) : 0;
   // A breath between two phrases is part of the song, not a loading screen: it
@@ -636,6 +705,7 @@ export function KaraokeExperience({
             mixer={mixerRef.current}
             isPlaying={isPlaying}
             targetRef={rootRef}
+            readLift={readLift}
           />
         ) : null}
         {phase === 'ready' && interludeFieldMounted && mixerRef.current ? (
@@ -709,7 +779,30 @@ export function KaraokeExperience({
           <header className="karaoke-stage-header">
             <div>
               <span className="karaoke-live-dot" />
-              <span>Karaoke · {GENRE_LABELS[genreResult.genre]}</span>
+              <span>Karaoke</span>
+              <div
+                className={`karaoke-scene-switch${sceneNameVisible ? ' is-announcing' : ''}`}
+                role="group"
+                aria-label="Escenario"
+              >
+                <button
+                  type="button"
+                  onClick={() => changeScene(-1)}
+                  aria-label="Escenario anterior"
+                  title="Escenario anterior (←)"
+                >
+                  <ChevronLeftIcon size={14} />
+                </button>
+                <span aria-live="polite">{KARAOKE_SCENE_LABELS[stageEffect]}</span>
+                <button
+                  type="button"
+                  onClick={() => changeScene(1)}
+                  aria-label="Escenario siguiente"
+                  title="Escenario siguiente (→)"
+                >
+                  <ChevronRightIcon size={14} />
+                </button>
+              </div>
             </div>
             <p>{track.title} · {track.artist}</p>
           </header>

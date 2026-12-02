@@ -4,8 +4,8 @@ import * as ImageManipulator from 'expo-image-manipulator';
 const ARTWORK_THUMB_DIR = `${FileSystem.cacheDirectory}artwork_thumbs/`;
 const THUMB_SIZE = 128;
 const THUMB_QUALITY = 0.72;
-const NOTIFICATION_SIZE = 512;
-const NOTIFICATION_QUALITY = 0.86;
+const NOTIFICATION_SIZE = 320;
+const NOTIFICATION_QUALITY = 0.84;
 
 const inFlight = new Map<string, Promise<string | undefined>>();
 

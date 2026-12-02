@@ -1,5 +1,5 @@
 import type { KaraokeLyricsJSON, KaraokeWordRaw } from '../types/karaokeTypes';
-import { fetchLyricsFromLrclib, type LrclibLine } from './lrclibLookup';
+import { lookupLyricsFromLrclib, type LrclibLine } from './lrclibLookup';
 
 /** Convert shared millisecond timings to the native karaoke document (seconds). */
 export function lrclibLinesToKaraoke(lines: LrclibLine[], title: string, artist: string, duration = 0): KaraokeLyricsJSON | null {
@@ -36,9 +36,9 @@ export function lrclibLinesToKaraoke(lines: LrclibLine[], title: string, artist:
 }
 
 class LrcLibService {
-    async fetchLyrics(title: string, artist: string, duration?: number, album?: string): Promise<KaraokeLyricsJSON | null> {
-        const source = await fetchLyricsFromLrclib({ title, artist, album, durationMs: duration ? duration * 1000 : undefined });
-        return source ? lrclibLinesToKaraoke(source.lines, title, artist, duration) : null;
+    async lookup(title: string, artist: string, duration?: number, album?: string): Promise<{ payload: KaraokeLyricsJSON | null; complete: boolean }> {
+        const { source, complete } = await lookupLyricsFromLrclib({ title, artist, album, durationMs: duration ? duration * 1000 : undefined });
+        return { payload: source ? lrclibLinesToKaraoke(source.lines, title, artist, duration) : null, complete };
     }
 }
 

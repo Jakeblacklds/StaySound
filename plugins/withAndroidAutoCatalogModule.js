@@ -50,6 +50,7 @@ function buildModuleSource(packageName) {
   return `package ${packageName}
 
 import android.content.Context
+import com.doublesymmetry.trackplayer.auto.StaySoundAutoState
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -64,16 +65,31 @@ class StaySoundAndroidAutoCatalogModule(
   @ReactMethod
   fun updateCatalog(catalogJson: String, promise: Promise) {
     try {
-      reactApplicationContext
+      val saved = reactApplicationContext
         .getSharedPreferences(AUTO_CATALOG_PREFS_NAME, Context.MODE_PRIVATE)
         .edit()
         .putString(AUTO_CATALOG_KEY, catalogJson)
-        .apply()
-
+        .commit()
+      if (!saved) throw java.io.IOException("No se pudo guardar el catálogo de Android Auto")
       promise.resolve(null)
     } catch (error: Exception) {
       promise.reject("ANDROID_AUTO_CATALOG_WRITE_FAILED", error)
     }
+  }
+
+  @ReactMethod
+  fun getAutoState(promise: Promise) {
+    try {
+      promise.resolve(StaySoundAutoState.pending(reactApplicationContext).toString())
+    } catch (error: Exception) {
+      promise.reject("ANDROID_AUTO_STATE_READ_FAILED", error)
+    }
+  }
+
+  @ReactMethod
+  fun acknowledgeAutoState(revision: Double, promise: Promise) {
+    StaySoundAutoState.acknowledge(reactApplicationContext, revision.toLong())
+    promise.resolve(null)
   }
 
   companion object {

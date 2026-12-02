@@ -2,6 +2,20 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { EventSubscription } from 'expo-modules-core';
 import { Platform } from 'react-native';
 import { TidalSearchResult, Track } from '../types/audio';
+import {
+    collectScannedTrack,
+    isKnownAlbumValue,
+    isLikelyTidalDownload,
+    isPlayableScanRow,
+    normalizeArtworkUri,
+    normalizeValue,
+    stripExtension,
+    UNKNOWN_ARTISTS,
+    UNKNOWN_TITLES,
+    type NativeScanTrack,
+    type ScanDirectoryEntry,
+    type TidalMetadataSidecar,
+} from './scanCollect';
 import { FileSystemStorage } from './storage';
 
 // Lazy accessor to avoid potential circular module init in Hermes release builds.
@@ -16,27 +30,11 @@ function getSearchTidal(): (query: string) => Promise<TidalSearchResult[]> {
     return _searchTidal;
 }
 
-type NativeScanTrack = {
-    id: string;
-    uri: string;
-    title: string;
-    artist: string;
-    album: string;
-    durationMs: number;
-    dateAddedMs: number;
-    artwork?: string;
-    albumId?: string;
-    relativePath?: string;
-    displayName?: string;
-    size?: number;
-    artworkEntries?: DirectoryEntryRef[];
-};
-
-type TidalMetadataSidecar = Partial<Pick<Track, 'title' | 'artist' | 'album' | 'artwork' | 'trackNumber' | 'year' | 'quality' | 'codec' | 'sampleRate' | 'bitDepth' | 'source' | 'tidalId' | 'tidalAlbumId' | 'isrc'>>;
-
 type NativeLibraryIndexerApi = {
     isLibraryIndexerAvailable: () => boolean;
     scanTracksNative: (folderPattern?: string) => Promise<NativeScanTrack[]>;
+    isNativeCollectionEnabled?: () => boolean;
+    collectTracksNative?: (folderPattern?: string, safDirectoryUri?: string | null) => Promise<unknown[]>;
     resolveContentUriToFileUri?: (contentUri: string) => Promise<string | null>;
     addAudioLibraryChangedListener?: (listener: (event: AudioLibraryChangedEvent) => void) => EventSubscription;
 };
@@ -46,10 +44,7 @@ export type AudioLibraryChangedEvent = {
     changedAt: number;
 };
 
-type DirectoryEntryRef = {
-    name: string;
-    uri: string;
-};
+type DirectoryEntryRef = ScanDirectoryEntry;
 
 type PersistedPublicDownloadsPermission = {
     directoryUri: string;
@@ -62,6 +57,9 @@ let nativeApi: NativeLibraryIndexerApi | null = null;
 const directoryEntriesCache = new Map<string, Promise<DirectoryEntryRef[]>>();
 const metadataSidecarCache = new Map<string, Promise<TidalMetadataSidecar | null>>();
 const tidalHydrationCache = new Map<string, Promise<TidalMetadataSidecar | null>>();
+// Tracks Tidal had no match for this session, so the next batch reaches tracks not tried yet.
+const tidalArtworkMisses = new Set<string>();
+const tidalHydrationMisses = new Set<string>();
 let activeHydrationCount = 0;
 const pendingHydrationResolvers: Array<() => void> = [];
 const MAX_BACKGROUND_HYDRATION_BATCH = 48;
@@ -113,18 +111,6 @@ export function addAudioLibraryChangedListenerNative(
     }
 }
 
-import { parseFilename, sanitizeFilename } from './audioUtils';
-
-const UNKNOWN_TITLES = new Set(['unknown', 'unknown title']);
-const UNKNOWN_ARTISTS = new Set(['unknown', 'unknown artist']);
-const GENERIC_ALBUMS = new Set(['unknown', 'unknown album', 'staysound', 'download', 'downloads', 'music']);
-const IMAGE_EXTENSIONS = ['.jpg', '.jpeg', '.png'];
-const SUPPORTED_AUDIO_EXTENSIONS = new Set(['mp3', 'm4a', 'aac', 'flac', 'wav', 'ogg', 'opus']);
-
-function normalizeValue(value?: string): string {
-    return (value ?? '').trim().toLowerCase();
-}
-
 function normalizeMatchValue(value?: string): string {
     return (value ?? '')
         .normalize('NFD')
@@ -134,58 +120,8 @@ function normalizeMatchValue(value?: string): string {
         .trim();
 }
 
-function normalizeArtworkUri(value?: string | null): string | undefined {
-    if (typeof value !== 'string') return undefined;
-    const trimmed = value.trim();
-    if (!trimmed) return undefined;
-    if (trimmed.startsWith('http://')) {
-        return `https://${trimmed.slice('http://'.length)}`;
-    }
-    return trimmed;
-}
-
 function ensureTrailingSlash(value: string): string {
     return value.endsWith('/') ? value : `${value}/`;
-}
-
-function stripExtension(value: string): string {
-    return value.replace(/\.[^/.]+$/, '').trim();
-}
-
-function getAudioExtension(value?: string): string | null {
-    if (!value) return null;
-
-    const normalized = value.toLowerCase().split('?')[0];
-    const extensionMatch = normalized.match(/\.([a-z0-9]+)$/);
-    return extensionMatch?.[1] ?? null;
-}
-
-function isSupportedAudioContainer(displayName?: string, uri?: string): boolean {
-    const extension = getAudioExtension(displayName) ?? getAudioExtension(uri);
-    if (!extension) {
-        // Keep unknown-extension entries; some MediaStore rows expose content:// URIs without visible extension.
-        return true;
-    }
-    return SUPPORTED_AUDIO_EXTENSIONS.has(extension);
-}
-
-function isJunkScannedAudio(track: NativeScanTrack): boolean {
-    const relativePath = normalizeValue(track.relativePath).replace(/\\/g, '/');
-    const uri = normalizeValue(track.uri).replace(/\\/g, '/');
-    const displayName = normalizeValue(track.displayName);
-    const combined = `${relativePath}/${uri}/${displayName}`;
-
-    if (combined.includes('/cache/staysound/downloads/')) return true;
-    if (combined.includes('/android/data/') && combined.includes('/cache/')) return true;
-
-    const size = typeof track.size === 'number' ? track.size : undefined;
-    const duration = typeof track.durationMs === 'number' ? track.durationMs : undefined;
-    const isStaySoundDownload = relativePath.includes('staysound');
-    const looksLikeAudio = /\.(flac|mp3|m4a|aac|wav|ogg|opus)$/i.test(track.displayName ?? track.uri);
-    return Boolean(isStaySoundDownload && looksLikeAudio && (
-        (size !== undefined && size < 16 * 1024)
-        || (duration !== undefined && duration <= 0)
-    ));
 }
 
 function getSafEntityName(uri: string): string {
@@ -196,24 +132,6 @@ function getSafEntityName(uri: string): string {
     const withoutProvider = colonIndex >= 0 ? lastSegment.slice(colonIndex + 1) : lastSegment;
     const pathParts = withoutProvider.split('/').filter(Boolean);
     return pathParts[pathParts.length - 1] ?? withoutProvider;
-}
-
-function shouldUseParsedTitle(rawTitle: string | undefined, displayName: string): boolean {
-    const normalizedTitle = normalizeValue(rawTitle);
-    if (!normalizedTitle || UNKNOWN_TITLES.has(normalizedTitle)) return true;
-
-    const normalizedDisplayName = normalizeValue(stripExtension(displayName));
-    return !!normalizedDisplayName && normalizedTitle === normalizedDisplayName;
-}
-
-function shouldUseParsedAlbum(rawAlbum: string | undefined): boolean {
-    const normalizedAlbum = normalizeValue(rawAlbum);
-    return !normalizedAlbum || GENERIC_ALBUMS.has(normalizedAlbum);
-}
-
-function isKnownAlbumValue(album?: string): boolean {
-    const normalizedAlbum = normalizeValue(album);
-    return !!normalizedAlbum && !GENERIC_ALBUMS.has(normalizedAlbum);
 }
 
 function isWeakTitleValue(title?: string, displayName?: string): boolean {
@@ -229,8 +147,9 @@ function isWeakArtistValue(artist?: string): boolean {
     return !normalizedArtist || UNKNOWN_ARTISTS.has(normalizedArtist);
 }
 
-function isLikelyTidalDownload(relativePath?: string): boolean {
-    return normalizeValue(relativePath).includes('staysound');
+// MediaStore hands every track with an album id this URI, whether or not the album has art behind it.
+function isMediaStoreAlbumArtUri(uri?: string): boolean {
+    return typeof uri === 'string' && uri.startsWith('content://media/external/audio/albumart');
 }
 
 function getRelativeFolderUri(relativePath?: string): string | null {
@@ -314,92 +233,6 @@ async function readMetadataSidecar(relativePath: string | undefined, displayName
     return await metadataSidecarCache.get(cacheKey)!;
 }
 
-async function inferAlbumFromSidecar(relativePath: string | undefined, artist: string | undefined): Promise<string | undefined> {
-    const safeArtist = artist?.trim();
-    if (!safeArtist) return undefined;
-
-    const entries = await getDirectoryEntries(relativePath);
-    if (entries.length === 0) return undefined;
-
-    const sanitizedArtistPrefix = `${sanitizeFilename(safeArtist)} - `.toLowerCase();
-    const rawArtistPrefix = `${safeArtist} - `.toLowerCase();
-
-    const match = entries.find((entry) => {
-        const lower = entry.name.toLowerCase();
-        return IMAGE_EXTENSIONS.some(ext => lower.endsWith(ext))
-            && (lower.startsWith(sanitizedArtistPrefix) || lower.startsWith(rawArtistPrefix));
-    });
-
-    if (!match) return undefined;
-
-    const withoutExt = stripExtension(match.name);
-    if (withoutExt.length <= safeArtist.length + 3) return undefined;
-
-    const inferredAlbum = withoutExt.slice(withoutExt.indexOf(' - ') + 3).trim();
-    return inferredAlbum || undefined;
-}
-
-function inferAlbumFromEntries(entries: DirectoryEntryRef[], artist: string | undefined): string | undefined {
-    const safeArtist = artist?.trim();
-    if (!safeArtist || entries.length === 0) return undefined;
-
-    const sanitizedArtistPrefix = `${sanitizeFilename(safeArtist)} - `.toLowerCase();
-    const rawArtistPrefix = `${safeArtist} - `.toLowerCase();
-
-    const match = entries.find((entry) => {
-        const lower = entry.name.toLowerCase();
-        return IMAGE_EXTENSIONS.some(ext => lower.endsWith(ext))
-            && (lower.startsWith(sanitizedArtistPrefix) || lower.startsWith(rawArtistPrefix));
-    });
-
-    if (!match) return undefined;
-
-    const withoutExt = stripExtension(match.name);
-    if (withoutExt.length <= safeArtist.length + 3) return undefined;
-
-    const inferredAlbum = withoutExt.slice(withoutExt.indexOf(' - ') + 3).trim();
-    return inferredAlbum || undefined;
-}
-
-async function findSidecarArtwork(relativePath?: string, artist?: string, album?: string): Promise<string | undefined> {
-    const safeArtist = artist?.trim();
-    const safeAlbum = album?.trim();
-    if (!safeArtist || !safeAlbum) return undefined;
-
-    const entries = await getDirectoryEntries(relativePath);
-    if (entries.length === 0) return undefined;
-
-    const normalizedCandidates = new Set([
-        `${sanitizeFilename(`${safeArtist} - ${safeAlbum}`)}.jpg`.toLowerCase(),
-        `${sanitizeFilename(`${safeArtist} - ${safeAlbum}`)}.jpeg`.toLowerCase(),
-        `${sanitizeFilename(`${safeArtist} - ${safeAlbum}`)}.png`.toLowerCase(),
-        `${safeArtist} - ${safeAlbum}.jpg`.toLowerCase(),
-        `${safeArtist} - ${safeAlbum}.jpeg`.toLowerCase(),
-        `${safeArtist} - ${safeAlbum}.png`.toLowerCase(),
-    ]);
-
-    const match = entries.find(entry => normalizedCandidates.has(entry.name.toLowerCase()));
-    return match?.uri;
-}
-
-function findArtworkInEntries(entries: DirectoryEntryRef[], artist?: string, album?: string): string | undefined {
-    const safeArtist = artist?.trim();
-    const safeAlbum = album?.trim();
-    if (!safeArtist || !safeAlbum || entries.length === 0) return undefined;
-
-    const normalizedCandidates = new Set([
-        `${sanitizeFilename(`${safeArtist} - ${safeAlbum}`)}.jpg`.toLowerCase(),
-        `${sanitizeFilename(`${safeArtist} - ${safeAlbum}`)}.jpeg`.toLowerCase(),
-        `${sanitizeFilename(`${safeArtist} - ${safeAlbum}`)}.png`.toLowerCase(),
-        `${safeArtist} - ${safeAlbum}.jpg`.toLowerCase(),
-        `${safeArtist} - ${safeAlbum}.jpeg`.toLowerCase(),
-        `${safeArtist} - ${safeAlbum}.png`.toLowerCase(),
-    ]);
-
-    const match = entries.find(entry => normalizedCandidates.has(entry.name.toLowerCase()));
-    return match?.uri;
-}
-
 async function withTidalHydrationSlot<T>(task: () => Promise<T>): Promise<T> {
     if (activeHydrationCount >= MAX_CONCURRENT_TIDAL_HYDRATIONS) {
         await new Promise<void>(resolve => pendingHydrationResolvers.push(resolve));
@@ -460,7 +293,7 @@ async function hydrateMetadataFromTidal(title: string, artist: string, album: st
     if (!title || UNKNOWN_TITLES.has(normalizeValue(title))) return null;
     if (!artist || UNKNOWN_ARTISTS.has(normalizeValue(artist))) return null;
 
-    const cacheKey = `${normalizeMatchValue(artist)}|${normalizeMatchValue(title)}|${normalizeMatchValue(album)}`;
+    const cacheKey = hydrationCacheKey(title, artist, album);
     if (!tidalHydrationCache.has(cacheKey)) {
         tidalHydrationCache.set(cacheKey, withTidalHydrationSlot(async () => {
             console.log(`[NativeLibraryIndexer] hydrateMetadataFromTidal: searching for "${artist} - ${title}" (Tidal download path)`);
@@ -469,6 +302,7 @@ async function hydrateMetadataFromTidal(title: string, artist: string, album: st
             const match = findBestTidalMatch(results, title, artist, album);
             if (!match) {
                 console.log(`[NativeLibraryIndexer] hydrateMetadataFromTidal: NO match for "${artist} - ${title}"`);
+                tidalHydrationMisses.add(cacheKey);
                 return null;
             }
 
@@ -488,11 +322,20 @@ async function hydrateMetadataFromTidal(title: string, artist: string, album: st
             } satisfies TidalMetadataSidecar;
         }).catch((err) => {
             console.warn(`[NativeLibraryIndexer] hydrateMetadataFromTidal error for "${artist} - ${title}": ${err}`);
+            tidalHydrationCache.delete(cacheKey);
             return null;
         }));
     }
 
     return await tidalHydrationCache.get(cacheKey)!;
+}
+
+function hydrationCacheKey(title: string, artist: string, album?: string): string {
+    return `${normalizeMatchValue(artist)}|${normalizeMatchValue(title)}|${normalizeMatchValue(album)}`;
+}
+
+function artworkCacheKey(title: string, artist: string): string {
+    return `artwork:${normalizeMatchValue(artist)}|${normalizeMatchValue(title)}`;
 }
 
 /**
@@ -503,7 +346,7 @@ async function fetchArtworkFromTidal(title: string, artist: string, album?: stri
     if (!title || UNKNOWN_TITLES.has(normalizeValue(title))) return null;
     if (!artist || UNKNOWN_ARTISTS.has(normalizeValue(artist))) return null;
 
-    const cacheKey = `artwork:${normalizeMatchValue(artist)}|${normalizeMatchValue(title)}`;
+    const cacheKey = artworkCacheKey(title, artist);
     if (!tidalHydrationCache.has(cacheKey)) {
         tidalHydrationCache.set(cacheKey, withTidalHydrationSlot(async () => {
             console.log(`[NativeLibraryIndexer] fetchArtworkFromTidal: searching artwork for "${artist} - ${title}"`);
@@ -513,6 +356,7 @@ async function fetchArtworkFromTidal(title: string, artist: string, album?: stri
             const match = findBestTidalMatch(results, title, artist, album, 10);
             if (!match?.artworkUrl) {
                 console.log(`[NativeLibraryIndexer] fetchArtworkFromTidal: NO artwork match for "${artist} - ${title}"`);
+                tidalArtworkMisses.add(cacheKey);
                 return null;
             }
             console.log(`[NativeLibraryIndexer] fetchArtworkFromTidal: artwork found for "${artist} - ${title}" → ${match.artworkUrl}`);
@@ -520,6 +364,8 @@ async function fetchArtworkFromTidal(title: string, artist: string, album?: stri
             return { artwork: normalizeArtworkUri(match.artworkUrl) } as TidalMetadataSidecar;
         }).catch((err) => {
             console.warn(`[NativeLibraryIndexer] fetchArtworkFromTidal error for "${artist} - ${title}": ${err}`);
+            // A failed search is retried on the next pass instead of reading as "no cover".
+            tidalHydrationCache.delete(cacheKey);
             return null;
         }));
     }
@@ -540,7 +386,9 @@ function shouldHydrateTrackFromApi(track: Pick<Track, 'title' | 'artist' | 'albu
             || isWeakArtistValue(track.artist)
             || !isKnownAlbumValue(track.album)
             || !track.artwork
-        );
+            || isMediaStoreAlbumArtUri(track.artwork)
+        )
+        && !tidalHydrationMisses.has(hydrationCacheKey(track.title, track.artist, track.album));
 }
 
 function mergeHydratedTrack(track: Track, apiMetadata: TidalMetadataSidecar | null): Track {
@@ -590,75 +438,38 @@ export async function scanMusicNative(folderPattern?: string): Promise<Track[]> 
     const api = getNativeApi();
     if (!api) return [];
 
+    if (api.isNativeCollectionEnabled?.() && api.collectTracksNative) {
+        try {
+            const safDirectoryUri = await getPersistedPublicDownloadsDirectoryUri();
+            return await api.collectTracksNative(normalizeFolderPattern(folderPattern), safDirectoryUri) as Track[];
+        } catch (error) {
+            // Collecting only reads, so the JS path below can always take over.
+            console.warn('[NativeLibraryIndexer] Native collection failed, collecting in JS:', error);
+        }
+    }
+
     const nativeTracks = await api.scanTracksNative(normalizeFolderPattern(folderPattern));
-    const playableTracks = nativeTracks.filter(track => isSupportedAudioContainer(track.displayName, track.uri) && !isJunkScannedAudio(track));
+    const playableTracks = nativeTracks.filter(isPlayableScanRow);
 
     if (playableTracks.length !== nativeTracks.length) {
         console.log('[NativeLibraryIndexer] Skipping unsupported audio containers:', nativeTracks.length - playableTracks.length);
     }
 
     return await Promise.all(playableTracks.map(async (track) => {
-        const sidecarMetadata = await readMetadataSidecar(track.relativePath, track.displayName);
-        const nativeArtworkEntries = Array.isArray(track.artworkEntries) ? track.artworkEntries : [];
-        const parsed = parseFilename(track.displayName || track.uri);
-        const resolvedArtist = sidecarMetadata?.artist
-            || ((!track.artist || UNKNOWN_ARTISTS.has(normalizeValue(track.artist))) ? parsed.artist : track.artist);
-        const inferredAlbum = !sidecarMetadata?.album && shouldUseParsedAlbum(track.album) && parsed.album === 'Unknown Album'
-            ? ((await inferAlbumFromSidecar(track.relativePath, resolvedArtist)) || inferAlbumFromEntries(nativeArtworkEntries, resolvedArtist))
-            : undefined;
-        const resolvedAlbum = sidecarMetadata?.album
-            || (shouldUseParsedAlbum(track.album)
-                ? (parsed.album !== 'Unknown Album' ? parsed.album : (inferredAlbum || 'Unknown Album'))
-                : track.album);
-        const resolvedTitle = sidecarMetadata?.title
-            || (shouldUseParsedTitle(track.title, track.displayName || track.uri) ? parsed.title : track.title);
-        const sidecarArtwork = await findSidecarArtwork(track.relativePath, resolvedArtist, resolvedAlbum);
-        const nativeSidecarArtwork = findArtworkInEntries(nativeArtworkEntries, resolvedArtist, resolvedAlbum);
-
-        const finalTitle = sidecarMetadata?.title || resolvedTitle;
-        const finalArtist = sidecarMetadata?.artist || resolvedArtist;
-        const finalAlbum = isKnownAlbumValue(resolvedAlbum)
-            ? resolvedAlbum
-            : (sidecarMetadata?.album || resolvedAlbum);
-        const finalArtwork = sidecarArtwork
-            || nativeSidecarArtwork
-            || sidecarMetadata?.artwork
-            || track.artwork;
-
-        return {
-            id: track.id,
-            uri: track.uri,
-            title: finalTitle,
-            artist: finalArtist,
-            album: finalAlbum,
-            duration: track.durationMs || 0,
-            artwork: normalizeArtworkUri(finalArtwork),
-            albumId: track.albumId,
-            trackNumber: sidecarMetadata?.trackNumber,
-            year: sidecarMetadata?.year,
-            quality: sidecarMetadata?.quality,
-            codec: sidecarMetadata?.codec,
-            sampleRate: sidecarMetadata?.sampleRate,
-            bitDepth: sidecarMetadata?.bitDepth,
-            source: sidecarMetadata?.source || (isLikelyTidalDownload(track.relativePath) ? 'tidal' : undefined),
-            tidalId: sidecarMetadata?.tidalId,
-            tidalAlbumId: sidecarMetadata?.tidalAlbumId,
-            isrc: sidecarMetadata?.isrc,
-            dateAdded: track.dateAddedMs || Date.now(),
-            format: getFormatFromValue(track.displayName || track.uri),
-            relativePath: track.relativePath,
-            _filename: track.displayName || undefined,
-        };
+        const sidecar = await readMetadataSidecar(track.relativePath, track.displayName);
+        const entries = await getDirectoryEntries(track.relativePath);
+        return collectScannedTrack(track, sidecar, entries, Date.now());
     }));
 }
 
 export async function hydrateDeferredTidalMetadata(
     tracks: Track[],
-    onBatchResolved: (updates: Track[]) => void
+    onBatchResolved: (updates: Track[]) => void,
+    options?: { maxCandidates?: number }
 ): Promise<void> {
     const candidates = tracks
         .filter(track => shouldHydrateTrackFromApi(track))
-        .slice(0, MAX_BACKGROUND_HYDRATION_BATCH);
+        .slice(0, options?.maxCandidates ?? MAX_BACKGROUND_HYDRATION_BATCH);
 
     console.log(`[NativeLibraryIndexer] hydrateDeferredTidalMetadata: ${candidates.length} StaySound tracks need hydration out of ${tracks.length} total`);
 
@@ -718,13 +529,14 @@ export async function hydrateArtworkForLocalTracks(
         // Must have a meaningful title and artist for searching
         if (isWeakTitleValue(track.title, track._filename)) return false;
         if (isWeakArtistValue(track.artist)) return false;
+        if (tidalArtworkMisses.has(artworkCacheKey(track.title, track.artist))) return false;
         // Target tracks with NO artwork OR tracks with only a low-quality
         // MediaStore albumart URI (content://media/external/audio/albumart/...).
         // These URIs often point to empty/missing album art; Tidal provides
         // a much higher-quality cover image.
         const hasRealArtwork = typeof track.artwork === 'string'
             && track.artwork.length > 0
-            && !track.artwork.startsWith('content://media/external/audio/albumart');
+            && !isMediaStoreAlbumArtUri(track.artwork);
         return !hasRealArtwork;
     }).slice(0, maxCandidates);
 
@@ -749,10 +561,4 @@ export async function hydrateArtworkForLocalTracks(
         console.log(`[NativeLibraryIndexer] hydrateArtworkForLocalTracks: resolved artwork for ${updates.length} local track(s)`);
         onBatchResolved(updates);
     }
-}
-
-function getFormatFromValue(value: string): string | undefined {
-    const match = value.toLowerCase().match(/\.([a-z0-9]+)(\?|$)/);
-    if (!match) return undefined;
-    return match[1].toUpperCase();
 }

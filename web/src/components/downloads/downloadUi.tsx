@@ -1,5 +1,6 @@
 import { formatDuration } from '@staysound/services/metadataService';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
+import { flyDiscTo } from '../../motion/motionSystem';
 import type { TidalTrack } from '@staysound/types/audio';
 import type { CatalogAlbum, CatalogArtist } from '../../downloads/monochromeCatalog';
 import { CheckIcon, DownloadIcon, SpinnerIcon } from '../icons';
@@ -98,12 +99,28 @@ export function DownloadStateButton({
   onDownload,
   compact = false,
   label = 'Descargar',
+  flightKey,
 }: {
   state?: DownloadItemState;
   onDownload: () => void;
   compact?: boolean;
   label?: string;
+  /** Catalogue id, so the row's disc can fly to its download card. */
+  flightKey?: number;
 }) {
+  const start = (event: MouseEvent<HTMLButtonElement>) => {
+    const disc = event.currentTarget.closest('.dl-track-row')?.querySelector('.dl-art') ?? null;
+    onDownload();
+    if (!disc || flightKey === undefined) return;
+    // The card appears once the destination folder is confirmed.
+    const deadline = performance.now() + 900;
+    const seek = () => {
+      const target = document.querySelector(`[data-job-tidal="${flightKey}"] .dl-art`);
+      if (target) void flyDiscTo(disc, target);
+      else if (performance.now() < deadline) window.requestAnimationFrame(seek);
+    };
+    window.requestAnimationFrame(seek);
+  };
   const status = state?.status;
   const percent = Math.round((state?.progress ?? 0) * 100);
 
@@ -120,7 +137,7 @@ export function DownloadStateButton({
     return (
       <button
         className={`dl-btn is-error ${compact ? 'compact' : ''}`.trim()}
-        onClick={onDownload}
+        onClick={start}
         title="Reintentar con otra fuente"
       >
         <DownloadIcon size={15} />
@@ -133,7 +150,7 @@ export function DownloadStateButton({
     return (
       <span className={`dl-btn is-active ${compact ? 'compact' : ''}`.trim()} title={`${percent}%`}>
         <ProgressRing value={state?.progress ?? 0} />
-        {!compact && <span>{status === 'resolving' ? 'Buscando' : `${percent}%`}</span>}
+        {compact ? <em>{percent}</em> : <span>{status === 'resolving' ? 'Buscando' : `${percent}%`}</span>}
       </span>
     );
   }
@@ -150,7 +167,7 @@ export function DownloadStateButton({
   return (
     <button
       className={`dl-btn ${compact ? 'compact' : ''}`.trim()}
-      onClick={onDownload}
+      onClick={start}
       title={label}
       aria-label={label}
     >
@@ -233,7 +250,7 @@ export function CatalogTrackRow({
       </span>
       {quality && <span className="dl-track-quality">{quality}</span>}
       <span className="dl-track-time">{track.durationMs ? formatDuration(track.durationMs) : ''}</span>
-      <DownloadStateButton state={state} onDownload={() => api.downloadTracks([track])} compact />
+      <DownloadStateButton state={state} flightKey={track.id} onDownload={() => api.downloadTracks([track])} compact />
     </article>
   );
 }

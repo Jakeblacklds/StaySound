@@ -12,7 +12,6 @@ import {
   saveSoulseekCredentials,
   soulseekDownloadProvider,
   warmSoulseekBridge,
-  type DownloadActivity,
   type DownloadSearchResult,
   type DownloadSource,
   type SoulseekShareStatus,
@@ -45,7 +44,6 @@ import {
 import { DesktopRequiredNotice } from '../DesktopRequiredNotice';
 import {
   ChevronLeftIcon,
-  ChevronRightIcon,
   CloseIcon,
   DownloadIcon,
   FolderIcon,
@@ -57,11 +55,12 @@ import {
   DownloadBrowseView,
   type DownloadCatalogFilter,
 } from './DownloadBrowseView';
+import { DownloadQueue, type DownloadQueueItem } from './DownloadQueue';
+import { useDownloadsStatus } from './downloadsStatus';
+import { flyDiscTo } from '../../motion/motionSystem';
 import { DownloadAlbumView } from './DownloadAlbumView';
 import { DownloadArtistView } from './DownloadArtistView';
 import {
-  ProgressRing,
-  formatBytes,
   type DownloadItemState,
   type DownloadsCatalogApi,
 } from './downloadUi';
@@ -82,23 +81,6 @@ import {
 /** Lo justo para no disparar una búsqueda por cada tecla, sin que se sienta lento. */
 const SEARCH_AS_YOU_TYPE_DELAY_MS = 260;
 const SEARCH_AS_YOU_TYPE_MIN_CHARS = 2;
-
-type DownloadQueueStatus = 'queued' | 'resolving' | 'downloading' | 'done' | 'error';
-
-type DownloadQueueItem = {
-  queueId: string;
-  source: DownloadSource;
-  result: DownloadSearchResult;
-  tidalId?: number;
-  status: DownloadQueueStatus;
-  progress: number;
-  message?: string;
-  activity?: DownloadActivity;
-  history: Array<{ at: number; message: string; detail?: string }>;
-  startedAt?: number;
-  updatedAt: number;
-  rawError?: string;
-};
 
 type DownloadRoute =
   | { kind: 'browse' }
@@ -131,43 +113,6 @@ function scrollParentOf(element: HTMLElement | null): HTMLElement | null {
   return (document.scrollingElement as HTMLElement | null) ?? null;
 }
 
-const DOWNLOAD_STAGE_LABELS: Record<DownloadActivity['stage'], string> = {
-  connecting: 'Conectando',
-  peer: 'Buscando fuente',
-  transfer: 'Transfiriendo',
-  reading: 'Leyendo archivo',
-  importing: 'Validando audio',
-  metadata: 'Guardando metadatos',
-  saving: 'Guardando',
-};
-
-function downloadFailureExplanation(item: DownloadQueueItem): string {
-  const raw = item.rawError || item.message || '';
-  const stage = item.activity?.stage;
-  if (/load failed|failed to fetch|fetch is aborted/i.test(raw)) {
-    if (stage === 'reading' || stage === 'importing') {
-      return 'Soulseek sí entregó el archivo, pero StaySound falló al abrirlo o importarlo en la biblioteca local.';
-    }
-    return 'StaySound perdió comunicación con el bridge local antes de recibir una respuesta completa.';
-  }
-  if (/econnreset|connection reset|socket.*closed/i.test(raw)) {
-    return 'El peer remoto cerró su conexión. No es un bloqueo global de Soulseek; conviene intentar otra fuente.';
-  }
-  if (/peer unavailable after address refresh|user not exist/i.test(raw)) {
-    return 'Soulseek actualizó la dirección del usuario, pero ese peer ya no estaba conectado. El reintento hará una búsqueda nueva.';
-  }
-  if (/banned/i.test(raw)) return 'Ese usuario de Soulseek rechazó esta cuenta. Otro peer todavía puede tener el archivo.';
-  if (/timeout|tardó demasiado|timed out/i.test(raw)) return 'La fuente no respondió dentro del límite; puede estar offline, en cola o ser muy lenta.';
-  if (stage === 'peer' || stage === 'transfer') return 'La fuente P2P seleccionada no pudo completar la transferencia.';
-  return `La operación falló durante “${stage ? DOWNLOAD_STAGE_LABELS[stage] : 'resolución'}”.`;
-}
-
-function formatDownloadElapsed(item: DownloadQueueItem): string {
-  if (!item.startedAt) return 'sin iniciar';
-  const seconds = Math.max(1, Math.round((item.updatedAt - item.startedAt) / 1000));
-  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
-}
-
 function getDownloadProvider(source: DownloadSource) {
   return source === 'soulseek' ? soulseekDownloadProvider : monochromeDownloadProvider;
 }
@@ -176,9 +121,12 @@ function getDownloadProvider(source: DownloadSource) {
 export function DownloadsPanel({
   onDownloaded,
   onGetApp,
+  active = true,
 }: {
   onDownloaded: (track: Track) => Promise<void>;
   onGetApp: () => void;
+  /** The desktop shell keeps the panel mounted so the queue survives leaving the page. */
+  active?: boolean;
 }) {
   const source: DownloadSource = 'soulseek';
   const [history, setHistory] = useState<DownloadHistory>({ entries: [{ route: { kind: 'browse' }, scrollTop: 0 }], index: 0 });
@@ -193,7 +141,6 @@ export function DownloadsPanel({
   const [downloadFolder, setDownloadFolder] = useState<FileSystemDirectoryHandle | null>(null);
   const [needsFolderPermission, setNeedsFolderPermission] = useState(false);
   const [downloadQueue, setDownloadQueue] = useState<DownloadQueueItem[]>([]);
-  const [showActivity, setShowActivity] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [soulseekBridgeReady, setSoulseekBridgeReady] = useState<boolean | null>(null);
@@ -214,6 +161,10 @@ export function DownloadsPanel({
   const panelRef = useRef<HTMLElement | null>(null);
   const pendingScrollRef = useRef<number | null>(null);
   const activeQueryRef = useRef('');
+  const sentinelRef = useRef<HTMLDivElement | null>(null);
+  const [stuck, setStuck] = useState(false);
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   const route = history.entries[history.index].route;
   const canGoBack = history.index > 0;
@@ -231,6 +182,23 @@ export function DownloadsPanel({
   const inFlightCount = downloadQueue.filter(item => (
     item.status === 'queued' || item.status === 'resolving' || item.status === 'downloading'
   )).length;
+
+  useEffect(() => {
+    const working = downloadQueue.filter(item => item.status === 'queued' || item.status === 'resolving' || item.status === 'downloading');
+    useDownloadsStatus.setState({
+      active: working.length,
+      progress: working.length ? working.reduce((sum, item) => sum + item.progress, 0) / working.length : 0,
+    });
+  }, [downloadQueue]);
+
+  // The search bar is clear over the open page and turns solid once results scroll under it.
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return undefined;
+    const observer = new IntersectionObserver(([entry]) => setStuck(!entry.isIntersecting), { root: sentinel.closest('.circ-content') });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, []);
 
   const trackStates = useMemo(() => {
     const map = new Map<number, DownloadItemState>();
@@ -335,12 +303,13 @@ export function DownloadsPanel({
   // del ratón, y "/" o ⌘K para ir al buscador. Las flechas solas (incluso con
   // Alt) ya son del reproductor, y con un diálogo abierto el teclado es suyo.
   useEffect(() => {
-    if (showActivity || showSettings) return undefined;
+    if (showSettings) return undefined;
     function isTyping(target: EventTarget | null) {
       const element = target as HTMLElement | null;
       return Boolean(element && (/^(INPUT|TEXTAREA|SELECT)$/.test(element.tagName) || element.isContentEditable));
     }
     function handleKey(event: KeyboardEvent) {
+      if (!activeRef.current) return;
       if (event.defaultPrevented) return;
       const meta = event.metaKey || event.ctrlKey;
       if ((meta && event.key.toLowerCase() === 'k') || (event.key === '/' && !isTyping(event.target))) {
@@ -359,6 +328,7 @@ export function DownloadsPanel({
       }
     }
     function handleMouse(event: MouseEvent) {
+      if (!activeRef.current) return;
       if (event.button === 3) { event.preventDefault(); goBack(); }
       if (event.button === 4) { event.preventDefault(); goForward(); }
     }
@@ -368,7 +338,7 @@ export function DownloadsPanel({
       window.removeEventListener('keydown', handleKey);
       window.removeEventListener('mouseup', handleMouse);
     };
-  }, [goBack, goForward, showActivity, showSettings]);
+  }, [goBack, goForward, showSettings]);
 
   const rememberItem = useCallback((item: RecentCatalogItem) => {
     setRecentItems(previous => {
@@ -452,6 +422,15 @@ export function DownloadsPanel({
   }, [queryDraft]);
 
   function updateQueueItem(queueId: string, patch: Partial<DownloadQueueItem>) {
+    // A finished song leaves its card for the library, before the card goes away.
+    if (patch.status === 'done') {
+      const songs = document.querySelector('.lib-column [data-section="songs"]');
+      void flyDiscTo(document.querySelector(`[data-job="${CSS.escape(queueId)}"] .dl-art`), songs?.querySelector('svg') ?? null)
+        .then(() => {
+          songs?.classList.add('received');
+          window.setTimeout(() => songs?.classList.remove('received'), 700);
+        });
+    }
     queueRef.current = queueRef.current.map(item => (
       item.queueId === queueId ? { ...item, ...patch } : item
     ));
@@ -540,7 +519,6 @@ export function DownloadsPanel({
     }));
     queueRef.current = [...queueRef.current, ...queuedItems];
     setDownloadQueue(queue => [...queue, ...queuedItems]);
-    setMessage(`${tracks.length} descarga${tracks.length === 1 ? '' : 's'} en cola.`);
   }
 
   async function processDownloadQueue() {
@@ -595,7 +573,6 @@ export function DownloadsPanel({
             // portada y handle/ruta nativa quedaron guardados en la biblioteca.
             await onDownloadedRef.current(track);
             updateQueueItem(next.queueId, { status: 'done', progress: 1, message: 'Guardada en tu biblioteca', updatedAt: Date.now() });
-            setMessage(`Descargado: ${track.title}.`);
           } catch (error) {
             updateQueueItem(next.queueId, {
               status: 'error',
@@ -757,6 +734,13 @@ export function DownloadsPanel({
     }
   }
 
+  /** Only what has not started, or already failed: a transfer in flight cannot be recalled. */
+  function removeQueueItem(queueId: string) {
+    const keep = (item: DownloadQueueItem) => item.queueId !== queueId || !(item.status === 'queued' || item.status === 'error');
+    queueRef.current = queueRef.current.filter(keep);
+    setDownloadQueue(queue => queue.filter(keep));
+  }
+
   function handleClearFinishedDownloads() {
     const nextQueue = queueRef.current.filter(item => item.status !== 'done' && item.status !== 'error');
     queueRef.current = nextQueue;
@@ -772,7 +756,7 @@ export function DownloadsPanel({
   }
 
   const bridgeLabel = soulseekBridgeReady === null
-    ? 'Conectando con Soulseek…'
+    ? 'Conectando…'
     : soulseekBridgeReady
       ? 'Soulseek conectado'
       : 'Soulseek no disponible';
@@ -781,28 +765,34 @@ export function DownloadsPanel({
     ? desktopMusicFolder?.split(/[\\/]/).filter(Boolean).slice(-1)[0]
     : downloadFolder?.name;
 
-  const routeLabel = (item: DownloadRoute) => (
-    item.kind === 'browse'
-      ? (activeQuery ? `“${activeQuery}”` : 'Búsqueda')
-      : item.kind === 'album' ? item.seed?.title ?? 'Álbum' : item.seed?.name ?? 'Artista'
-  );
-  // Solo el tramo hasta la entrada actual: lo que quedó "adelante" vive en la flecha ›.
-  const trail = history.entries.slice(0, history.index + 1)
-    .map((entry, index) => ({ index, label: routeLabel(entry.route) }))
-    .slice(-3);
-
   return (
     <section className="downloads-panel dl-panel" ref={panelRef}>
-      <header className="dl-header">
+      <div className="dl-title">
+        <h1>Descargas</h1>
+        <div className="dl-chips">
+          <span className="dl-chip-status"><span className={`dl-dot ${bridgeTone}`} aria-hidden="true" />{bridgeTone === 'ok' ? 'Soulseek' : bridgeLabel}</span>
+          <button type="button" className="dl-chip-button" onClick={handlePickDownloadFolder}>
+            <FolderIcon size={16} />
+            {needsFolderPermission ? 'Reconectar carpeta' : folderLabel ?? 'Elegir carpeta'}
+          </button>
+          <button className="dl-icon-btn" onClick={() => setShowSettings(true)} aria-label="Opciones de descargas" title="Opciones de descargas">
+            <GearIcon size={18} />
+          </button>
+        </div>
+      </div>
+      <div ref={sentinelRef} className="dl-sentinel" aria-hidden="true" />
+      <header className={`dl-header ${stuck ? 'stuck' : ''}`}>
         <div className="dl-header-row">
-          <div className="dl-history" role="group" aria-label="Historial">
-            <button className="dl-nav-arrow" onClick={goBack} disabled={!canGoBack} aria-label="Atrás" title="Atrás (Esc · ⌘[)">
-              <ChevronLeftIcon size={18} />
-            </button>
-            <button className="dl-nav-arrow" onClick={goForward} disabled={!canGoForward} aria-label="Adelante" title="Adelante (⌘])">
-              <ChevronRightIcon size={18} />
-            </button>
-          </div>
+          {history.entries.length > 1 ? (
+            <div className="dl-history" role="group" aria-label="Historial">
+              <button className="dl-nav-arrow" onClick={goBack} disabled={!canGoBack} aria-label="Atrás" title="Atrás (Esc · ⌘[)">
+                <ChevronLeftIcon size={20} />
+              </button>
+              <button className="dl-nav-arrow forward" onClick={goForward} disabled={!canGoForward} aria-label="Adelante" title="Adelante (⌘])">
+                <ChevronLeftIcon size={20} />
+              </button>
+            </div>
+          ) : null}
           <form className="dl-search-field" role="search" onSubmit={event => {
             event.preventDefault();
             const trimmed = queryDraft.trim();
@@ -822,7 +812,7 @@ export function DownloadsPanel({
                   else event.currentTarget.blur();
                 }
               }}
-              placeholder="¿Qué quieres descargar?"
+              placeholder="Canción, artista o álbum"
               aria-label="Buscar música para descargar"
               spellCheck={false}
               autoComplete="off"
@@ -837,64 +827,15 @@ export function DownloadsPanel({
                 )
                 : <kbd className="dl-search-kbd" aria-hidden="true">⌘K</kbd>}
           </form>
-          <div className="dl-header-actions">
-            <button
-              className={`dl-activity-btn ${inFlightCount > 0 ? 'busy' : ''} ${failedCount > 0 ? 'has-error' : ''}`.trim()}
-              onClick={() => setShowActivity(true)}
-              title="Actividad de descargas"
-            >
-              {activeDownload ? <ProgressRing value={activeDownload.progress} /> : <DownloadIcon size={16} />}
-              <span>Actividad</span>
-              {downloadQueue.length > 0 && (
-                <span className={`dl-badge ${failedCount > 0 ? 'error' : ''}`.trim()}>
-                  {inFlightCount > 0 ? inFlightCount : downloadQueue.length}
-                </span>
-              )}
-            </button>
-            <button
-              className="dl-icon-btn"
-              onClick={() => setShowSettings(true)}
-              aria-label="Opciones de descargas"
-              title="Opciones de descargas"
-            >
-              <GearIcon size={18} />
-            </button>
-          </div>
         </div>
-
-        <div className="dl-status-line">
-          {trail.length > 1 && (
-            <>
-              <nav className="dl-trail" aria-label="Ruta de navegación">
-                {trail.map((crumb, position) => (
-                  <span className="dl-trail-crumb" key={crumb.index}>
-                    {position > 0 && <ChevronRightIcon size={11} />}
-                    {crumb.index === history.index
-                      ? <strong>{crumb.label}</strong>
-                      : <button onClick={() => jumpTo(() => crumb.index)}>{crumb.label}</button>}
-                  </span>
-                ))}
-              </nav>
-              <span className="dl-status-sep" aria-hidden="true">·</span>
-            </>
-          )}
-          <span className={`dl-dot ${bridgeTone}`} aria-hidden="true" />
-          <span>{bridgeLabel}</span>
-          <span className="dl-status-sep" aria-hidden="true">·</span>
-          {folderLabel
-            ? <span>Guardando en <strong>{folderLabel}</strong></span>
-            : <button className="dl-text-btn" onClick={handlePickDownloadFolder}>Elegir carpeta de destino</button>}
-          {needsFolderPermission && (
-            <button className="dl-text-btn warn" onClick={handlePickDownloadFolder}>Reconectar carpeta</button>
-          )}
-        </div>
-
-        {inFlightCount > 0 && (
-          <div className="dl-header-progress" aria-hidden="true">
-            <span style={{ width: `${Math.max(4, Math.round((activeDownload?.progress ?? 0) * 100))}%` }} />
-          </div>
-        )}
       </header>
+
+      <DownloadQueue
+        queue={downloadQueue}
+        onRetry={retryQueueItem}
+        onRemove={removeQueueItem}
+        onClear={handleClearFinishedDownloads}
+      />
 
       {message && (
         <div className="dl-message" role="status">
@@ -928,18 +869,6 @@ export function DownloadsPanel({
         )}
       </div>
 
-      {showActivity && (
-        <DownloadActivityDrawer
-          queue={downloadQueue}
-          finishedCount={finishedCount}
-          failedCount={failedCount}
-          queuedCount={queuedCount}
-          onRetry={retryQueueItem}
-          onClear={handleClearFinishedDownloads}
-          onClose={() => setShowActivity(false)}
-        />
-      )}
-
       {showSettings && (
         <DownloadSettingsModal
           onClose={() => setShowSettings(false)}
@@ -963,150 +892,6 @@ export function DownloadsPanel({
         />
       )}
     </section>
-  );
-}
-
-/**
- * Cajón de Actividad: todo el detalle por descarga (etapa, peer, intentos,
- * bitácora y explicación del fallo) vive aquí en vez de empujar el catálogo
- * hacia abajo.
- */
-function DownloadActivityDrawer({
-  queue,
-  finishedCount,
-  failedCount,
-  queuedCount,
-  onRetry,
-  onClear,
-  onClose,
-}: {
-  queue: DownloadQueueItem[];
-  finishedCount: number;
-  failedCount: number;
-  queuedCount: number;
-  onRetry: (queueId: string) => void;
-  onClear: () => void;
-  onClose: () => void;
-}) {
-  const [closing, setClosing] = useState(false);
-  const handleClose = useCallback(() => {
-    if (closing) return;
-    setClosing(true);
-    window.setTimeout(onClose, 200);
-  }, [closing, onClose]);
-
-  useEffect(() => {
-    function handleKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') handleClose();
-    }
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [handleClose]);
-
-  const ordered = [...queue].reverse();
-
-  return (
-    <div className={`dl-drawer-overlay ${closing ? 'closing' : ''}`.trim()} role="presentation" onClick={handleClose}>
-      <aside
-        className={`dl-drawer ${closing ? 'closing' : ''}`.trim()}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Actividad de descargas"
-        onClick={event => event.stopPropagation()}
-      >
-        <header className="dl-drawer-head">
-          <div>
-            <h3>Actividad</h3>
-            <small>
-              {queue.length === 0
-                ? 'Sin descargas todavía'
-                : [
-                  queuedCount > 0 ? `${queuedCount} en espera` : null,
-                  finishedCount > 0 ? `${finishedCount} listas` : null,
-                  failedCount > 0 ? `${failedCount} con error` : null,
-                ].filter(Boolean).join(' · ') || 'Trabajando…'}
-            </small>
-          </div>
-          <button className="dl-icon-btn" onClick={handleClose} aria-label="Cerrar actividad">
-            <CloseIcon size={18} />
-          </button>
-        </header>
-
-        <div className="dl-drawer-body">
-          {ordered.length === 0 && (
-            <p className="dl-inline-empty">Cuando descargues algo, aquí verás cada paso: fuente, velocidad e importación.</p>
-          )}
-          {ordered.map(item => {
-            const isFailed = item.status === 'error';
-            const activity = item.activity;
-            const percent = Math.round(item.progress * 100);
-            return (
-              <article className={`dl-activity-item is-${item.status}`} key={item.queueId}>
-                <div className="dl-activity-head">
-                  <div className="dl-activity-copy">
-                    <strong>{item.result.title}</strong>
-                    <small>{item.result.artist} · {item.source === 'soulseek' ? 'Soulseek P2P' : 'Monochrome'}</small>
-                  </div>
-                  <span className={`dl-activity-state ${item.status}`}>
-                    {isFailed
-                      ? 'Falló'
-                      : item.status === 'done'
-                        ? 'Lista'
-                        : item.status === 'queued'
-                          ? 'En cola'
-                          : activity
-                            ? DOWNLOAD_STAGE_LABELS[activity.stage]
-                            : `${percent}%`}
-                  </span>
-                </div>
-
-                {(item.status === 'downloading' || item.status === 'resolving') && (
-                  <span className="dl-activity-bar" aria-hidden="true">
-                    <span style={{ width: `${Math.max(3, percent)}%` }} />
-                  </span>
-                )}
-
-                <div className="dl-activity-detail">
-                  <span>{isFailed ? downloadFailureExplanation(item) : (activity?.message || item.message)}</span>
-                  {activity?.detail && <span className="muted">{activity.detail}</span>}
-                  <span className="muted">
-                    {activity?.peer ? `Peer: ${activity.peer} · ` : ''}
-                    {activity?.attempt ? `intento ${activity.attempt} · ` : ''}
-                    {activity?.total ? `${formatBytes(activity.received)} de ${formatBytes(activity.total)} · ` : ''}
-                    tiempo: {formatDownloadElapsed(item)}
-                  </span>
-                  {isFailed && item.rawError && <code>{item.rawError}</code>}
-                </div>
-
-                <details className="dl-activity-log">
-                  <summary>Ver bitácora ({item.history.length})</summary>
-                  <ol>
-                    {item.history.map((entry, index) => (
-                      <li key={`${entry.at}-${index}`}>
-                        <time>{new Date(entry.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</time>
-                        <span>{entry.message}{entry.detail ? ` — ${entry.detail}` : ''}</span>
-                      </li>
-                    ))}
-                  </ol>
-                </details>
-
-                {isFailed && (
-                  <button className="dl-btn ghost" onClick={() => onRetry(item.queueId)}>
-                    Reintentar buscando fuentes
-                  </button>
-                )}
-              </article>
-            );
-          })}
-        </div>
-
-        <footer className="dl-drawer-foot">
-          <button className="dl-btn ghost" onClick={onClear} disabled={!finishedCount && !failedCount}>
-            Limpiar terminadas
-          </button>
-        </footer>
-      </aside>
-    </div>
   );
 }
 
@@ -1223,10 +1008,8 @@ function DownloadSettingsModal({
                 </small>
               </div>
               <p className="dl-settings-note">
-                {shareStatus
-                  ? `${shareStatus.files} archivos de audio · ${shareStatus.folders} carpetas anunciadas.`
-                  : 'Soulseek podrá comprobar que también contribuyes a la red.'}
-                {' '}Se anuncian únicamente archivos de audio; comparte solo material que tengas permiso de distribuir.
+                {shareStatus ? `${shareStatus.files} archivos · ${shareStatus.folders} carpetas. ` : ''}
+                Comparte solo material que puedas distribuir.
               </p>
               <div className="dl-settings-fields">
                 <button className="dl-btn primary" onClick={onToggleSharing} disabled={shareBusy || !hasSoulseekCredentials}>

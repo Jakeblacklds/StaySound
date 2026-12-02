@@ -85,7 +85,6 @@ export function DownloadAlbumView({
       <header className="dl-hero">
         <DlArtwork src={album?.artworkUrl} label={album?.title ?? 'Álbum'} className="dl-hero-art" />
         <div className="dl-hero-copy">
-          <p className="dl-eyebrow">Álbum</p>
           <h1>{album?.title ?? 'Cargando…'}</h1>
           {album?.artist && (
             album.artistId

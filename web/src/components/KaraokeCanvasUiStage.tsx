@@ -6,6 +6,7 @@ import {
   type CanvasUiEffectName,
 } from '../karaoke/CanvasUiEffectStage';
 import type { KaraokeMixer, KaraokeSpectrumFrame } from '../karaoke/KaraokeMixer';
+import { karaokeSceneOptions } from '../karaoke/karaokeSceneTuning';
 import '../styles/canvasui-karaoke.css';
 
 interface KaraokeCanvasUiStageProps {
@@ -14,6 +15,8 @@ interface KaraokeCanvasUiStageProps {
   mixer: KaraokeMixer;
   isPlaying: boolean;
   targetRef: RefObject<HTMLElement | null>;
+  /** Section intensity at the current position, or null before the analysis lands. */
+  readLift: () => number | null;
 }
 
 const IDLE_FRAME: KaraokeSpectrumFrame = {
@@ -34,14 +37,23 @@ export function KaraokeCanvasUiStage({
   mixer,
   isPlaying,
   targetRef,
+  readLift,
 }: KaraokeCanvasUiStageProps) {
   const playingRef = useRef(isPlaying);
   playingRef.current = isPlaying;
+  const readLiftRef = useRef(readLift);
+  readLiftRef.current = readLift;
+  // Until the song has been read, the room follows the live level instead,
+  // slowly enough that it still reads as a section and not as a beat.
+  const fallbackLiftRef = useRef(0.35);
 
   const sampleAudio = useCallback((): CanvasUiAudioFrame => {
     const frame = playingRef.current ? mixer.sampleSpectrum() : IDLE_FRAME;
+    fallbackLiftRef.current += (frame.level * 1.4 - fallbackLiftRef.current) * 0.004;
+    const lift = Math.max(0, Math.min(1, readLiftRef.current() ?? fallbackLiftRef.current));
     const target = targetRef.current;
     if (target) {
+      target.style.setProperty('--karaoke-lift', lift.toFixed(3));
       target.style.setProperty('--karaoke-bass', frame.bass.toFixed(3));
       target.style.setProperty('--karaoke-mid', frame.mid.toFixed(3));
       target.style.setProperty('--karaoke-treble', frame.treble.toFixed(3));
@@ -65,6 +77,7 @@ export function KaraokeCanvasUiStage({
       kick: frame.kick,
       hit: frame.midHit,
       glow: frame.sparkle,
+      lift,
     };
   }, [mixer, targetRef]);
 
@@ -80,6 +93,17 @@ export function KaraokeCanvasUiStage({
         accent: palette.accent,
       }}
       sampleAudio={sampleAudio}
+      pointerPath="rim"
+      tuneOptions={karaokeSceneOptions}
+      contentStyle={{
+        // A dark room with a trace of the artwork's colour: enough for the
+        // refracting scenes to bend something, never enough to wash the stage.
+        background: `
+          radial-gradient(circle at 18% 14%, ${palette.primary}26, transparent 42%),
+          radial-gradient(circle at 82% 86%, ${palette.secondary}22, transparent 46%),
+          #030305
+        `,
+      }}
     />
   );
 }

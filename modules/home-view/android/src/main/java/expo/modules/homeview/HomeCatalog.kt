@@ -50,7 +50,7 @@ internal class HomeCatalog(raw: String, seed: Long) {
     private val added = songs.sortedByDescending { it.dateAdded }.take(15)
     private val downloads = songs.filter { it.downloadedAt != null }.sortedByDescending { it.downloadedAt }.take(12)
     private val albums = HomeItem.parseList(json.optJSONArray("albums") ?: JSONArray())
-        .sortedByDescending { album -> album.trackIds.maxOfOrNull { byId[it]?.dateAdded ?: 0 } ?: 0 }.take(6)
+        .sortedByDescending { album -> album.trackIds.maxOfOrNull { byId[it]?.dateAdded ?: 0 } ?: 0 }.take(8)
     val playlists = (json.optJSONArray("playlists") ?: JSONArray()).let { items ->
         (0 until items.length()).map { index -> items.getJSONObject(index).let {
             HomePlaylist(it.getString("id"), it.optString("name"), it.optLong("updatedAt"))

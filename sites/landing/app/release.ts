@@ -1,12 +1,7 @@
-/**
- * Latest public build. Binaries live in the public `staysound-releases` repo (the app repo is
- * private, so its own release assets aren't downloadable); the web app's "Consigue la app"
- * page reads the same release — see web/src/appDownload.ts.
- */
-const RELEASES_REPO = process.env.NEXT_PUBLIC_RELEASES_REPO || 'Jakeblacklds/staysound-releases';
+/** Public installers for the StaySound landing page and web app. */
+const RELEASES_REPO = process.env.NEXT_PUBLIC_RELEASES_REPO || 'Jakeblacklds/StaySound';
 
 export const RELEASES_URL = `https://github.com/${RELEASES_REPO}/releases`;
-/** Where "star us" points: the public repo. The source repo is private. */
 export const REPO_URL = `https://github.com/${RELEASES_REPO}`;
 
 export interface Download {
@@ -24,17 +19,17 @@ export interface Release {
 
 /** Shown when GitHub is unreachable or rate-limited at render time. */
 const FALLBACK: Release = {
-  version: '1.0.0',
-  publishedAt: '2026-08-04T04:53:02Z',
+  version: '1.1.1',
+  publishedAt: '',
   android: {
-    fileName: 'StaySound-1.0.0-android.apk',
-    url: `${RELEASES_URL}/download/v1.0.0/StaySound-1.0.0-android.apk`,
-    sizeBytes: 73852753,
+    fileName: 'StaySound-1.1.1-android-arm64-v8a.apk',
+    url: `${RELEASES_URL}/download/v1.1.1/StaySound-1.1.1-android-arm64-v8a.apk`,
+    sizeBytes: 74729476,
   },
   macos: {
-    fileName: 'StaySound-1.0.0-macos-aarch64.dmg',
-    url: `${RELEASES_URL}/download/v1.0.0/StaySound-1.0.0-macos-aarch64.dmg`,
-    sizeBytes: 29926716,
+    fileName: 'StaySound-1.1.1-macos-aarch64.dmg',
+    url: `${RELEASES_URL}/download/v1.1.1/StaySound-1.1.1-macos-aarch64.dmg`,
+    sizeBytes: 35318803,
   },
 };
 

@@ -31,6 +31,9 @@ internal data class PlaybackTrack(
 
 internal data class PlaybackPlan(val queue: List<PlaybackTrack>, val index: Int, val linear: List<PlaybackTrack>) {
     companion object {
+        const val MAX_NATIVE_QUEUE = 100
+        private const val HISTORY_BUFFER = 20
+
         fun create(source: List<PlaybackTrack>, id: String, shuffle: Boolean = false,
                    contextLimit: Int = 700, recent: List<String> = emptyList(), random: Random = Random.Default): PlaybackPlan {
             val playable = source.filter { it.playable }.distinctBy { it.id }
@@ -40,8 +43,8 @@ internal data class PlaybackPlan(val queue: List<PlaybackTrack>, val index: Int,
             val linear = playable.drop(contextStart).take(contextLimit.coerceIn(1, 5000))
             val focus = selected - contextStart
             if (!shuffle) {
-                val start = (focus - 50).coerceAtLeast(0).coerceAtMost((linear.size - 500).coerceAtLeast(0))
-                return PlaybackPlan(linear.drop(start).take(500), focus - start, linear)
+                val start = (focus - HISTORY_BUFFER).coerceAtLeast(0).coerceAtMost((linear.size - MAX_NATIVE_QUEUE).coerceAtLeast(0))
+                return PlaybackPlan(linear.drop(start).take(MAX_NATIVE_QUEUE), focus - start, linear)
             }
             // Same artist dispersion and soft recency penalty as the existing shuffle.
             val penalties = recent.mapIndexed { i, trackId -> trackId to (recent.size - i).toDouble() / recent.size }.toMap()
@@ -53,7 +56,7 @@ internal data class PlaybackPlan(val queue: List<PlaybackTrack>, val index: Int,
                         track to (offset + i * spacing + (random.nextDouble() - 0.5) * spacing * 0.5 + (penalties[track.id] ?: 0.0) * 0.6)
                     }
                 }.sortedBy { it.second }.map { it.first }
-            return PlaybackPlan((listOf(linear[focus]) + ranked).take(500), 0, linear)
+            return PlaybackPlan((listOf(linear[focus]) + ranked).take(MAX_NATIVE_QUEUE), 0, linear)
         }
     }
 }

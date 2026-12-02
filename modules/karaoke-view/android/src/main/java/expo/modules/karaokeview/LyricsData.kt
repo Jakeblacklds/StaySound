@@ -41,6 +41,7 @@ data class LyricLine(
     var startMs: Long = 0,
     var endMs: Long = 0,
     var y: Float = 0f,          // Pre-computed Y position
+    var stanzaGapBefore: Float = 0f, // Extra space above the first line of a stanza (line-timed lyrics)
     var totalWidth: Float = 0f, // Pre-computed total width
     var totalHeight: Float = 0f,
     var mainTopOffset: Float = 0f,
@@ -50,6 +51,8 @@ data class LyricLine(
     var focusCenterYOffset: Float = 0f,
     var backgroundPlacement: BackgroundPlacement = BackgroundPlacement.AFTER,
     var isGap: Boolean = false,
+    /** Sung by a duet's second voice: laid out against the right edge, like am-lyrics' singer-right. */
+    var oppositeTurn: Boolean = false,
     var translatedText: String? = null,
     var romanizedText: String? = null,
     var translationRows: List<String> = emptyList(),
@@ -62,7 +65,6 @@ data class LyricLine(
 
 internal object LyricsVisualWords {
     private val punctuationRegex = Regex("^[,.;:!?)]")
-    private val rtlRegex = Regex("[\\u0600-\\u06FF\\u0750-\\u077F\\u08A0-\\u08FF\\u0590-\\u05FF]")
 
     fun shouldInsertSpacing(previous: LyricWord?, current: LyricWord): Boolean {
         if (previous == null) return false
@@ -101,48 +103,23 @@ internal object LyricsVisualWords {
     }
 
     fun isGrowableVisualWord(text: String, startMs: Long, endMs: Long): Boolean {
-        val combinedText = text.replace(Regex("\\s+"), "").trim()
-        if (combinedText.isEmpty()) return false
-
         val durationMs = (endMs - startMs).coerceAtLeast(0L)
-        val isRtl = rtlRegex.containsMatchIn(combinedText)
-        val graphemeCount = countGraphemes(combinedText)
-
-        // am-lyrics / desktop only promotes compact, held visual words. Keeping this
-        // gate identical matters: growable words switch to per-grapheme scale, delay
-        // and glow, so a broader Android heuristic changes the whole line's rhythm.
-        return !isRtl && graphemeCount in 1..7 && durationMs >= 1_000L
+        return LyricsWordMotion.classify(text, durationMs) == WordMotionKind.GROW
     }
 
-    private fun countGraphemes(text: String): Int {
+    /** Visible grapheme clusters, ignoring whitespace. */
+    fun graphemeCount(text: String): Int {
         val iterator = BreakIterator.getCharacterInstance()
         iterator.setText(text)
         var count = 0
+        var start = iterator.first()
         var end = iterator.next()
         while (end != BreakIterator.DONE) {
-            count += 1
+            if (!text.substring(start, end).all { it.isWhitespace() }) count += 1
+            start = end
             end = iterator.next()
         }
         return count
-    }
-}
-
-internal object LyricsSweepPhysics {
-    /** Desktop pre-wipe distance: exactly 0.375em at the source fragment's velocity. */
-    fun preHighlightProgress(
-        sourceWidthPx: Float,
-        fontSizePx: Float,
-        sourceStartMs: Long,
-        sourceEndMs: Long,
-        currentTimeMs: Long,
-        preWipeDistanceEm: Float = 0.375f,
-    ): Float {
-        val durationMs = (sourceEndMs - sourceStartMs).coerceAtLeast(1L).toFloat()
-        if (sourceWidthPx <= 0.1f || fontSizePx <= 0f) return 0f
-        val preDurationMs = (durationMs * (preWipeDistanceEm * fontSizePx) / sourceWidthPx)
-            .coerceIn(1f, durationMs)
-        val preStartMs = sourceEndMs.toFloat() - preDurationMs
-        return ((currentTimeMs.toFloat() - preStartMs) / preDurationMs).coerceIn(0f, 1f)
     }
 }
 

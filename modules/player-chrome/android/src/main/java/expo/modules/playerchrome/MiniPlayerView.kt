@@ -52,15 +52,17 @@ class MiniPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     private var skipDirection = 1f
     private var trackShift = 0f
     private var swapping = false
+    /** First-entrance reveal of the title and controls (MiniIntro.content); 1 at rest. */
+    private var intro = 1f
 
     init {
-        content.setPadding(px(10), 0, px(4), 0)
+        content.setPadding(px(9), 0, px(8), 0)
         addView(content, LayoutParams(-1, -1))
         metadata.addView(title, LinearLayout.LayoutParams(-1, -2))
         metadata.addView(artist, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(3) })
-        // Reserve the same 48dp cover and 12dp gap as the expanding shared artwork.
+        // Reserve the 48dp concentric disc (at x=9dp) plus a 12dp gap before the title.
         open.addView(metadata, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER_VERTICAL).apply {
-            leftMargin = px(60); rightMargin = px(8)
+            leftMargin = px(60); rightMargin = px(6)
         })
         open.setOnClickListener { emit("open") }
         content.addView(open, LinearLayout.LayoutParams(0, -1, 1f))
@@ -168,12 +170,15 @@ class MiniPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         pressMotion.snap(0f); playFlourish.snap(1f); morphMotion.snap(if (paused) 0f else 1f)
         skipPresses.forEach { it.snap(0f) }; skipDashes.forEach { it.snap(1f) }
     }
+    fun setIntro(value: Float) { intro = value.coerceIn(0f, 1f); updateExpansion() }
     fun setExpansion(value: Float) { progress = value.coerceIn(0f, 1f); updateExpansion() }
     private fun updateExpansion() {
         val contentP = ChromeProgress.ramp(progress, 0f, 0.3f)
-        content.alpha = ChromeProgress.contentAlpha(progress)
+        content.alpha = ChromeProgress.contentAlpha(progress) * intro
         content.scaleX = 1f - contentP * 0.015f; content.scaleY = content.scaleX
         content.translationY = -dp(2f) * contentP
+        // Arriving, the words follow the cover in from the side it came from.
+        content.translationX = dp(14f) * (1f - intro)
         val controlsP = ChromeProgress.ramp(progress, 0f, 0.34f)
         metadata.alpha = ChromeProgress.controlsAlpha(progress) * trackMotion.value
         metadata.translationY = -dp(1f) * controlsP

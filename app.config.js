@@ -1,6 +1,6 @@
 const IS_DEV = process.env.APP_VARIANT === 'development';
-const APP_VERSION = '1.0.2';
-const ANDROID_VERSION_CODE = 3;
+const APP_VERSION = '1.1.1';
+const ANDROID_VERSION_CODE = 5;
 const EAS_PROJECT_ID = '14ef09db-f61a-4de2-a6be-b58717ac2494';
 const OTA_CHANNEL = IS_DEV ? 'development' : 'production';
 const RUNTIME_VERSION = `staysound-${IS_DEV ? 'dev' : 'prod'}-${APP_VERSION}-${ANDROID_VERSION_CODE}`;
@@ -123,7 +123,9 @@ module.exports = {
                 'expo-splash-screen',
                 {
                     android: {
-                        backgroundColor: '#080B12',
+                        // Matches the neutral default theme so the first-spin intro starts seamlessly.
+                        backgroundColor: '#FFFFFF',
+                        dark: { backgroundColor: '#131313' },
                         drawable: {
                             icon: './assets/splashscreen-transparent.xml',
                         },
@@ -139,7 +141,9 @@ module.exports = {
             './plugins/withAndroidAutoCatalogModule',
             './plugins/withKaraokeFonts',
             './plugins/withAndroidNavigation',
+            './plugins/withAndroidLargeScreens',
             './plugins/withAndroidCore',
+            './plugins/withCoreLibraryDesugaring',
             'expo-sqlite',
             [
                 'expo-media-library',

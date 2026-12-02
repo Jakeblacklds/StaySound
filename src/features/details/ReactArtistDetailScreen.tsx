@@ -62,14 +62,14 @@ export default function ArtistDetailScreen() {
 
     return (
         <View style={styles.container}>
-            <StatusBar barStyle={artistColors.isDark ? 'light-content' : 'dark-content'} />
+            <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
             <TidalAtmosphere sourceUri={artworkUri} mode={artworkUri ? 'artwork' : 'tint'} />
 
             {/* Back Button */}
             <View style={[styles.backButton, { top: insets.top + BACK_BUTTON_TOP_OFFSET }]}>
                 <BlurView intensity={40} tint={isDark ? 'dark' : 'light'} style={styles.blurButton}>
                     <IconButton
-                        icon={() => <CustomIcon name="Previous" size={24} color={artistColors.text} />}
+                        icon={() => <CustomIcon name="Previous" size={24} color={theme.colors.onBackground} />}
                         size={24}
                         onPress={() => router.back()}
                     />
@@ -93,11 +93,11 @@ export default function ArtistDetailScreen() {
                         )}
                     </View>
                     <View style={styles.artistInfo}>
-                        <Text style={[styles.artistKicker, { color: artistColors.primary }]}>ARTISTA</Text>
-                        <Text style={[styles.artistName, { color: artistColors.text }]} numberOfLines={3}>
+                        <Text style={[styles.artistKicker, { color: isDark ? artistColors.primary : theme.colors.primary }]}>ARTISTA</Text>
+                        <Text style={[styles.artistName, { color: isDark ? artistColors.text : theme.colors.onBackground }]} numberOfLines={3}>
                             {artist.name}
                         </Text>
-                        <Text style={[styles.artistMeta, { color: artistColors.isDark ? 'rgba(255,255,255,0.68)' : 'rgba(0,0,0,0.56)' }]}>
+                        <Text style={[styles.artistMeta, { color: isDark ? 'rgba(255,255,255,0.68)' : theme.colors.onSurfaceVariant }]}>
                             {tracks.length} canciones · {albums.length} álbumes
                         </Text>
                         {topTracks[0] ? (

@@ -1,7 +1,7 @@
 {
   "name": "staysound",
   "main": "./index.js",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
@@ -9,6 +9,7 @@
     "android:build:debug": "node ./scripts/build-android.mjs --variant development --task app:assembleDevDebug",
     "android:build:release": "node ./scripts/build-android.mjs --variant production --arch arm64-v8a --task app:assembleProdRelease",
     "android:build:release:legacy": "node ./scripts/build-android.mjs --variant production --arch armeabi-v7a --task app:assembleProdRelease",
+    "version:bump": "node ./scripts/version-bump.mjs",
     "android:publish:release": "node ./scripts/publish-android-release.mjs",
     "ios": "expo run:ios",
     "ota:publish:development": "npx eas update --channel development",
@@ -88,6 +89,7 @@
     "remotion": "^4.0.173",
     "slsk-client": "^1.1.0",
     "soulseek-native": "file:./modules/soulseek-native",
+    "youtube-audio": "file:./modules/youtube-audio",
     "yaml": "^2.9.1",
     "zustand": "^5.0.11"
   },
@@ -118,7 +120,8 @@
           "react-native-track-player",
           "karaoke-view",
           "library-indexer",
-          "soulseek-native"
+          "soulseek-native",
+          "youtube-audio"
         ],
         "listUnknownPackages": false
       }

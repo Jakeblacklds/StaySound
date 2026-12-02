@@ -10,7 +10,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 export function NativeGlobalOverlays() {
     const ui = useUIStore();
     const notifications = useNotificationStore(s => s.queue);
-    const { theme } = useTheme();
+    const { theme, isDark } = useTheme();
     const insets = useSafeAreaInsets();
     const snapshot = useMemo(() => JSON.stringify({
         confirmation: ui.confirmModalVisible && ui.confirmModalConfig ? {
@@ -26,8 +26,8 @@ export function NativeGlobalOverlays() {
             actions: ui.actionSheetActions.map(({ label, destructive }) => ({ label, destructive })),
         } : null,
         notifications: notifications.map(n => ({ ...n, id: String(n.id) })),
-        colors: theme.colors, bottomInset: insets.bottom, leftInset: insets.left, rightInset: insets.right,
-    }), [ui, notifications, theme.colors, insets.bottom, insets.left, insets.right]);
+        colors: theme.colors, dark: isDark, bottomInset: insets.bottom, leftInset: insets.left, rightInset: insets.right,
+    }), [ui, notifications, theme.colors, isDark, insets.bottom, insets.left, insets.right]);
     return NativeOverlayHost ? <NativeOverlayHost style={styles.host} pointerEvents="box-none"
         snapshot={snapshot} onAction={({ nativeEvent }) => dispatchShellAction(nativeEvent)} /> : null;
 }

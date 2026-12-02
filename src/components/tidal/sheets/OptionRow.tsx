@@ -34,12 +34,12 @@ export const OptionRow: React.FC<OptionRowProps> = ({
     disabled = false,
     onPress,
 }) => {
-    const { theme } = useTheme();
+    const { theme, isDark } = useTheme();
 
     const statusColor =
-        statusTone === 'warning' ? '#F59E0B'
+        statusTone === 'warning' ? (isDark ? '#F59E0B' : '#B45309')
         : statusTone === 'error' ? theme.colors.error
-        : statusTone === 'success' ? '#10B981'
+        : statusTone === 'success' ? (isDark ? '#10B981' : '#047857')
         : withAlpha(theme.colors.onSurfaceVariant, 'B0');
 
     const handlePress = () => {

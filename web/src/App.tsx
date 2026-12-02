@@ -45,11 +45,21 @@ import { checkDesktopUpdate, relaunchDesktop, type DesktopUpdate } from './deskt
 import { Sidebar } from './components/Sidebar';
 import { GetAppPanel } from './components/GetAppPanel';
 import { DownloadsPanel } from './components/downloads/DownloadsPanel';
-import { TopNav } from './components/circulo/TopNav';
+import { RadioView, moodCover, seedCover, type Station } from './components/circulo/RadioView';
+import { LibraryColumn } from './components/circulo/LibraryColumn';
+import { AndroidPanel } from './components/circulo/AndroidPanel';
+import { countSongs, LibraryTitle, LibraryToolbar, totalTime, type LibrarySort } from './components/circulo/library/LibraryChrome';
+import { PlaylistView } from './components/circulo/library/PlaylistView';
+import { TrackMenuHost } from './components/circulo/library/TrackMenuHost';
+import { TrackRows } from './components/circulo/library/TrackRows';
+import { useTrackMenu } from './components/circulo/library/trackMenuStore';
+import { balancedShuffle } from '@staysound/services/shuffle';
 import { PlayerBarCirculo } from './components/circulo/PlayerBarCirculo';
+import { LanReceiveLayer, LanSendSheet, useLanReceivePreference } from './components/LanShareSheets';
+import { lanSendablePath } from './library/lanShareTransfer';
+import { StayIcon } from './icons/StayIcon';
 import { CircleArt, hueFromId } from './components/circulo/CircleArt';
 import { CircleTile } from './components/circulo/CircleTile';
-import { SegmentedTabs } from './components/circulo/SegmentedTabs';
 import { SearchPanel } from './components/circulo/SearchPanel';
 import { QualityChip } from './components/circulo/QualityChip';
 import { formatQualitySpecs } from './library/formatQuality';
@@ -142,16 +152,6 @@ function shuffleForHome<T>(items: T[], seedText: string): T[] {
 
 const TAB_ORDER: Tab[] = ['home', 'songs', 'artists', 'albums', 'radio', 'playlists', 'downloads', 'get-app'];
 
-// The Círculo desktop nav merges these four into one "Biblioteca" destination — see TopNav's
-// navDestinationForTab — surfaced here as an underline sub-nav (SegmentedTabs).
-const LIBRARY_TABS: Tab[] = ['songs', 'artists', 'albums', 'radio'];
-const LIBRARY_SEGMENTS: { id: 'albums' | 'songs' | 'artists' | 'radio'; label: string }[] = [
-  { id: 'songs', label: 'Canciones' },
-  { id: 'artists', label: 'Artistas' },
-  { id: 'albums', label: 'Álbumes' },
-  { id: 'radio', label: 'Radio' },
-];
-
 const DYNAMIC_VARS = ['--dyn-primary', '--dyn-secondary', '--dyn-accent', '--dyn-bg', '--dyn-bg-alt'] as const;
 const ONBOARDING_KEY = 'staysound.web.onboarding.v1';
 
@@ -204,10 +204,9 @@ export function App() {
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const isDesktopViewport = useIsDesktopViewport();
   const [tab, setTab] = useState<Tab>('home');
-  // The Círculo desktop nav merges songs/albums/artists/radio into one "Biblioteca" entry;
-  // clicking it should return to whichever of those the user was last looking at.
-  const lastLibraryTabRef = useRef<Tab>('songs');
-  const [librarySort, setLibrarySort] = useState<'recent' | 'az'>('recent');
+  const [librarySort, setLibrarySort] = useState<LibrarySort>('recent');
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [downloadsVisited, setDownloadsVisited] = useState(false);
   const [showFullPlayer, setShowFullPlayer] = useState(false);
   const [ambientPalette, setAmbientPalette] = useState<WebDynamicPalette | null>(null);
   const [showQueue, setShowQueue] = useState(false);
@@ -329,6 +328,8 @@ export function App() {
     audioError,
   ]);
 
+  useEffect(() => { if (tab === 'downloads') setDownloadsVisited(true); }, [tab]);
+
   useEffect(() => {
     async function restoreLibrary() {
       // The IndexedDB library is authoritative. Opening the PWA hydrates this
@@ -391,12 +392,6 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentTrackId, currentTrackArtwork]);
 
-  useEffect(() => {
-    if (tab === 'songs' || tab === 'albums' || tab === 'artists' || tab === 'radio') {
-      lastLibraryTabRef.current = tab;
-    }
-  }, [tab]);
-
   // --- Derived data ---
   const trackList = useMemo(
     () => Array.from(tracks.values()).sort((a, b) => a.title.localeCompare(b.title)),
@@ -418,7 +413,9 @@ export function App() {
     );
     return [...matches].sort((a, b) => librarySort === 'recent'
       ? b.dateAdded - a.dateAdded
-      : a.title.localeCompare(b.title));
+      : librarySort === 'artist'
+        ? a.artist.localeCompare(b.artist) || a.title.localeCompare(b.title)
+        : a.title.localeCompare(b.title));
   }, [librarySort, normalizedQuery, trackList]);
 
   const filteredAlbums = useMemo(() => {
@@ -427,6 +424,7 @@ export function App() {
     );
     return [...matches].sort((a, b) => {
       if (librarySort === 'az') return a.name.localeCompare(b.name);
+      if (librarySort === 'artist') return a.artist.localeCompare(b.artist) || a.name.localeCompare(b.name);
       const newest = (album: Album) => album.tracks.reduce(
         (value, id) => Math.max(value, tracks.get(id)?.dateAdded ?? 0),
         0,
@@ -989,6 +987,148 @@ export function App() {
           ? `${playlists.length} ${playlists.length === 1 ? 'playlist' : 'playlists'}`
           : tabCopy.subtitle;
 
+  // --- Desktop library ---
+  const activePlaylist = playlists.find(playlist => playlist.id === selectedPlaylistId) ?? playlists[0] ?? null;
+
+  // The column is vertical, so pages move vertically: further down it, they rise from below.
+  function columnIndex(destination: Tab, playlistId?: string | null): number {
+    const order: Tab[] = ['home', 'downloads', 'songs', 'albums', 'artists', 'radio', 'playlists', 'get-app'];
+    if (destination === 'get-app') return 1000;
+    if (destination !== 'playlists') return order.indexOf(destination);
+    return order.indexOf('playlists') + Math.max(0, playlists.findIndex(item => item.id === playlistId));
+  }
+
+  function moveTo(destination: Tab, playlistId?: string) {
+    const from = columnIndex(tab, activePlaylist?.id);
+    const to = columnIndex(destination, playlistId ?? activePlaylist?.id);
+    const leavingDetail = isDetailView && destination === tab;
+    if (from === to && !leavingDetail) return;
+    runMotionTransition(() => {
+      // A new page starts at its top, not wherever the last one was left.
+      document.querySelector('.circ-content')?.scrollTo(0, 0);
+      setQuery('');
+      if (playlistId) setSelectedPlaylistId(playlistId);
+      setTab(destination);
+      setSelectedAlbum(null);
+      setSelectedArtist(null);
+    }, { direction: leavingDetail ? 'backward' : to < from ? 'up' : 'down' });
+  }
+
+  function openPlaylist(playlistId: string) {
+    moveTo('playlists', playlistId);
+  }
+
+  function navigate(destination: Tab) {
+    moveTo(destination);
+  }
+
+  const openTrackAlbum = useCallback((track: Track) => {
+    const album = albumList.find(item => item.tracks.includes(track.id));
+    if (!album) return;
+    setShowFullPlayer(false);
+    setQuery('');
+    setTab('albums');
+    setSelectedAlbum(album);
+    setSelectedArtist(null);
+  }, [albumList, setQuery]);
+
+  const openTrackArtist = useCallback((track: Track) => {
+    const artist = artists.get(track.artistId ?? track.artist)
+      ?? artistList.find(item => item.name.localeCompare(track.artist, undefined, { sensitivity: 'accent' }) === 0);
+    if (!artist) return;
+    setShowFullPlayer(false);
+    setQuery('');
+    setTab('artists');
+    setSelectedArtist(artist);
+    setSelectedAlbum(null);
+  }, [artistList, artists, setQuery]);
+
+  function tracksOf(ids: string[]): Track[] {
+    return ids.map(id => tracks.get(id)).filter((track): track is Track => Boolean(track));
+  }
+
+  function shufflePlay(list: Track[]) {
+    const shuffled = balancedShuffle(list);
+    if (shuffled[0]) playFromList(shuffled[0], shuffled);
+  }
+
+  function libraryToolbar(songs: () => Track[], available: boolean, sorts?: LibrarySort[]) {
+    return (
+      <LibraryToolbar
+        title={tab === 'songs' ? 'Canciones' : tab === 'albums' ? 'Álbumes' : 'Artistas'}
+        query={query}
+        onQuery={setQuery}
+        sorts={sorts}
+        sort={librarySort}
+        onSort={setLibrarySort}
+        onPlay={available ? () => { const list = songs(); if (list[0]) playFromList(list[0], list); } : undefined}
+        onShuffle={available ? () => shufflePlay(songs()) : undefined}
+      />
+    );
+  }
+
+  function renderDesktopLibrary(): ReactNode | null {
+    if (isDetailView) return null;
+    if (tab === 'playlists') {
+      return (
+        <PlaylistView
+          playlist={activePlaylist}
+          activeTrackId={audio.currentTrack?.id}
+          isPlaying={audio.isPlaying}
+          onPlay={(track, queue) => playFromList(track, queue)}
+          onSelectArtist={openTrackArtist}
+          onDeleted={() => setSelectedPlaylistId(null)}
+        />
+      );
+    }
+    if (tab === 'songs' && trackList.length > 0) {
+      return (
+        <>
+          <LibraryTitle
+            title="Canciones"
+            stats={`${countSongs(filteredTracks.length)} · ${totalTime(filteredTracks.reduce((sum, track) => sum + (track.duration || 0), 0))}`}
+          />
+          {libraryToolbar(() => filteredTracks, filteredTracks.length > 0, ['recent', 'az', 'artist'])}
+          {filteredTracks.length ? (
+            <TrackRows
+              tracks={filteredTracks}
+              grouped={librarySort === 'recent'}
+              activeTrackId={audio.currentTrack?.id}
+              isPlaying={audio.isPlaying}
+              onPlay={(track, queue) => playFromList(track, queue)}
+              onSelectArtist={openTrackArtist}
+            />
+          ) : <div className="lib-empty"><h2>Sin resultados</h2></div>}
+        </>
+      );
+    }
+    if (tab === 'albums' && albumList.length > 0) {
+      return (
+        <>
+          <LibraryTitle title="Álbumes" stats={`${filteredAlbums.length} ${filteredAlbums.length === 1 ? 'disco' : 'discos'}`} />
+          {libraryToolbar(() => filteredAlbums.flatMap(album => tracksOf(album.tracks)), filteredAlbums.length > 0, ['recent', 'az', 'artist'])}
+          {filteredAlbums.length ? renderContent() : <div className="lib-empty"><h2>Sin resultados</h2></div>}
+        </>
+      );
+    }
+    if (tab === 'artists' && artistList.length > 0) {
+      return (
+        <>
+          <LibraryTitle title="Artistas" stats={`${filteredArtists.length} ${filteredArtists.length === 1 ? 'artista' : 'artistas'}`} />
+          {libraryToolbar(() => {
+            const names = new Set(filteredArtists.map(artist => artist.id));
+            return trackList.filter(track => names.has(track.artistId ?? track.artist));
+          }, filteredArtists.length > 0)}
+          {filteredArtists.length ? renderContent() : <div className="lib-empty"><h2>Sin resultados</h2></div>}
+        </>
+      );
+    }
+    // Downloads stays mounted below, outside the keyed page, so its queue survives.
+    if (tab === 'downloads') return <></>;
+    if (tab === 'get-app' && isTauriDesktop()) return <AndroidPanel />;
+    return null;
+  }
+
   // --- Determine content ---
   function renderContent() {
     // Album detail view
@@ -1068,6 +1208,10 @@ export function App() {
             albums={filteredAlbums}
             tracks={trackList}
             onSelectAlbum={handleSelectAlbum}
+            onPlayAlbum={(album, origin) => {
+              if (origin) flyArtwork(origin, '.circ-pb-art', () => playAlbum(album));
+              else playAlbum(album);
+            }}
           />
         );
       case 'artists':
@@ -1076,6 +1220,10 @@ export function App() {
             artists={filteredArtists}
             tracks={trackList}
             onSelectArtist={handleSelectArtist}
+            onPlayArtist={artist => {
+              const list = trackList.filter(track => (track.artistId ?? track.artist) === artist.id);
+              if (list[0]) playFromList(list[0], list);
+            }}
           />
         );
       case 'playlists':
@@ -1143,97 +1291,57 @@ export function App() {
     <>
       {titlebarDragRegion}
       <div className={`circ-app-shell ${audio.currentTrack ? 'has-active-track' : ''}`}>
-        <TopNav
+        <LibraryColumn
           tab={tab}
-          onSelectHome={() => handleTabChange('home')}
-          onSelectLibrary={() => handleTabChange(lastLibraryTabRef.current)}
-          onSelectPlaylists={() => handleTabChange('playlists')}
-          onSelectDownloads={() => handleTabChange('downloads')}
-          onSelectGetApp={() => handleTabChange('get-app')}
-          trailing={
+          selectedPlaylistId={activePlaylist?.id ?? null}
+          playlists={playlists}
+          tracks={tracks}
+          counts={{ songs: tracks.size, albums: albums.size, artists: artists.size }}
+          desktopApp={isTauriDesktop()}
+          onNavigate={navigate}
+          onOpenPlaylist={openPlaylist}
+          onSettings={() => setShowLibrarySettings(true)}
+          footer={
             <>
               {availableUpdate && (
                 <button
-                  className="btn btn-ghost install-app-button"
+                  type="button"
+                  className="lib-foot-action"
                   onClick={() => { void handleInstallUpdate(); }}
                   disabled={isInstallingUpdate}
-                  aria-label={`Instalar actualización ${availableUpdate.version}`}
-                  title={`Instalar actualización ${availableUpdate.version}`}
                 >
                   <DownloadIcon size={16} />
                   {isInstallingUpdate ? 'Actualizando…' : `Actualizar (${availableUpdate.version})`}
                 </button>
               )}
               {installPrompt && !isInstalledApp && (
-                <button
-                  className="btn btn-ghost install-app-button"
-                  onClick={handleInstallApp}
-                  aria-label="Instalar StaySound"
-                  title="Instalar StaySound"
-                >
+                <button type="button" className="lib-foot-action" onClick={handleInstallApp}>
                   <DownloadIcon size={16} />
                   Instalar app
                 </button>
               )}
-              <a
-                href={GITHUB_REPO_URL}
-                target="_blank"
-                rel="noreferrer noopener"
-                aria-label="Dale una estrella a StaySound en GitHub"
-                title="Dale una estrella en GitHub"
-              >
-                <GitHubIcon size={18} />
-              </a>
-              <button
-                onClick={() => setShowLibrarySettings(true)}
-                aria-label="Ajustes de biblioteca"
-                title="Ajustes de biblioteca"
-              >
-                <GearIcon size={18} />
-              </button>
             </>
           }
         />
         <section className="circ-content">
-          {(LIBRARY_TABS.includes(tab) || tab === 'playlists') && !isDetailView && (
-            <header className="collection-header">
-              <div>
-                <h1>{tab === 'playlists' ? 'Playlists' : 'Biblioteca'}</h1>
-                <p>{sectionCount}</p>
-              </div>
-              {LIBRARY_TABS.includes(tab) && (
-                <div className="collection-tools">
-                  <label className="collection-search">
-                    <SearchIcon size={18} />
-                    <input value={query} onChange={event => setQuery(event.target.value)}
-                      placeholder="Buscar en tu biblioteca" aria-label="Buscar en biblioteca" />
-                  </label>
-                  <select value={librarySort}
-                    onChange={event => setLibrarySort(event.target.value as 'recent' | 'az')}
-                    aria-label="Ordenar biblioteca">
-                    <option value="recent">Más recientes</option>
-                    <option value="az">Nombre A–Z</option>
-                  </select>
-                </div>
-              )}
-            </header>
-          )}
-          {LIBRARY_TABS.includes(tab) && !isDetailView && (
-            <SegmentedTabs
-              items={LIBRARY_SEGMENTS}
-              active={tab as typeof LIBRARY_SEGMENTS[number]['id']}
-              onSelect={handleTabChange}
-              ariaLabel="Vistas de biblioteca"
-            />
-          )}
           <div
-            key={`${tab}:${selectedAlbum?.id ?? ''}:${selectedArtist?.id ?? ''}`}
+            key={`${tab}:${selectedAlbum?.id ?? ''}:${selectedArtist?.id ?? ''}:${tab === 'playlists' ? activePlaylist?.id ?? '' : ''}`}
             className="view"
           >
-            {renderContent()}
+            {renderDesktopLibrary() ?? renderContent()}
           </div>
+          {downloadsVisited || tab === 'downloads' ? (
+            <div className="view" hidden={tab !== 'downloads'}>
+              <DownloadsPanel
+                active={tab === 'downloads'}
+                onDownloaded={track => addTrack(track)}
+                onGetApp={() => handleTabChange('get-app')}
+              />
+            </div>
+          ) : null}
         </section>
       </div>
+      <TrackMenuHost onOpenAlbum={openTrackAlbum} onOpenArtist={openTrackArtist} />
     </>
   ) : (
     <>
@@ -1440,6 +1548,8 @@ export function App() {
         />
       )}
 
+      {isTauriDesktop() ? <LanReceiveLayer /> : null}
+
       {showOnboarding && (
         <OnboardingModal
           onClose={closeOnboarding}
@@ -1477,6 +1587,7 @@ function PlaybackSurface({
   onAddToPlaylist: (playlistId: string, trackId: string) => void;
 }) {
   const [showKaraoke, setShowKaraoke] = useState(false);
+  const [lanSend, setLanSend] = useState<{ track: Track; accent: string } | null>(null);
   const karaokeWasPlayingRef = useRef(false);
   const isDesktopViewport = useIsDesktopViewport();
   const {
@@ -1536,9 +1647,12 @@ function PlaybackSurface({
           onStartRadio={() => void onStartRadio(audio.currentTrack)}
           isRadioLoading={radioBusy}
           queueOpen={showQueue}
-          playlists={playlists}
-          onAddToPlaylist={onAddToPlaylist}
+          onMore={(x, y, anchor, disc) => useTrackMenu.getState().open({ track: audio.currentTrack!, x, y, anchor, disc })}
           fullPlayerOpen={showFullPlayer}
+          onSendNearby={isTauriDesktop() && lanSendablePath(audio.currentTrack) ? () => {
+            const accent = getComputedStyle(document.documentElement).getPropertyValue('--dyn-accent').trim();
+            setLanSend({ track: audio.currentTrack!, accent: /^#[0-9a-f]{6}$/i.test(accent) ? accent : '#8b7cf6' });
+          } : undefined}
         />
       ) : (
         <PlayerBar
@@ -1601,6 +1715,7 @@ function PlaybackSurface({
         />
       ) : null}
 
+      {lanSend ? <LanSendSheet track={lanSend.track} accent={lanSend.accent} onClose={() => setLanSend(null)} /> : null}
       {showQueue && (
         <QueueDrawer
           queue={audio.queue}
@@ -1645,26 +1760,7 @@ function OnboardingModal({
         </header>
 
         <div className="onboarding-copy">
-          <span className="eyebrow">Guía rápida</span>
           <h2 id="onboarding-title">StaySound</h2>
-        </div>
-
-        <div className="onboarding-steps">
-          <article>
-            <FolderIcon size={20} />
-            <strong>Importa</strong>
-            <p>Elige una carpeta o archivos de música.</p>
-          </article>
-          <article>
-            <SearchIcon size={20} />
-            <strong>Encuentra</strong>
-            <p>La lupa busca solo dentro de tu biblioteca.</p>
-          </article>
-          <article>
-            <DownloadIcon size={20} />
-            <strong>Descarga</strong>
-            <p>Descargas es opcional y queda separado.</p>
-          </article>
         </div>
 
         <footer className="onboarding-actions">
@@ -1781,6 +1877,7 @@ function LibrarySettingsModal({
 }) {
   const [closing, setClosing] = useState(false);
   const [confirmAlac, setConfirmAlac] = useState(false);
+  const [lanReceive, setLanReceive] = useLanReceivePreference();
   const handleClose = useCallback(() => {
     if (closing || isMigratingAlac) return;
     setClosing(true);
@@ -1892,15 +1989,15 @@ function LibrarySettingsModal({
                 </strong>
                 <small>
                   {isMigratingAlac
-                    ? 'Cada copia se verifica antes de mandar el FLAC a la Papelera.'
+                    ? 'Verificando cada copia'
                     : alacDone
                       ? [
                         alacProgress!.removedEmpty ? `${alacProgress!.removedEmpty} vacías a la Papelera` : '',
                         alacProgress!.failed.length ? `${alacProgress!.failed.length} sin convertir` : 'sin errores',
                       ].filter(Boolean).join(' · ')
                       : confirmAlac
-                        ? 'Mismo audio, sin pérdida. Los FLAC irán a la Papelera. Toca otra vez para empezar.'
-                        : `${flacCount} canción${flacCount === 1 ? '' : 'es'} en FLAC · saltos exactos en la letra`}
+                        ? 'Los FLAC irán a la Papelera. Toca otra vez.'
+                        : `${flacCount} canción${flacCount === 1 ? '' : 'es'} en FLAC`}
                 </small>
                 {isMigratingAlac && alacProgress && alacProgress.total > 0 && (
                   <span className="artwork-progress" aria-hidden="true">
@@ -1912,6 +2009,22 @@ function LibrarySettingsModal({
                     {alacProgress!.failed.slice(0, 4).map(item => `${item.name}: ${item.reason}`).join(' · ')}
                   </small>
                 ) : null}
+              </span>
+            </button>
+          ) : null}
+          {isTauriDesktop() ? (
+            <button
+              className="settings-action"
+              role="switch"
+              aria-checked={lanReceive}
+              onClick={() => setLanReceive(!lanReceive)}
+            >
+              <StayIcon name="phone" size={18} />
+              <span className="settings-action-copy">
+                <strong>Recibir de cerca: {lanReceive ? 'activado' : 'desactivado'}</strong>
+                <small>
+                  {lanReceive ? 'Visible en tu Wi‑Fi' : 'Oculta'}
+                </small>
               </span>
             </button>
           ) : null}
@@ -2000,21 +2113,14 @@ function HomeRecommendations({
     <section className="home-section home-recommendations">
       <div className="recommendation-heading">
         <div>
-          <span className="eyebrow">Monochrome para ti</span>
-          <h2>Hecho para lo que escuchas</h2>
-          <p>
-            {mix?.seeds.length
-              ? `Afinado con ${mix.seeds.slice(0, 3).map(seed => seed.title).join(', ')}. Descarga directa por Soulseek P2P.`
-              : 'Buscando conexiones entre tu biblioteca y el catálogo Monochrome.'}
-          </p>
+          <h2>Recomendadas</h2>
         </div>
-        <span className="recommendation-download-note"><DownloadIcon size={15} /> Solo descarga</span>
       </div>
 
       {loading && !mix && (
         <div className="recommendation-state">
           <SpinnerIcon size={20} />
-          <span>Conectando tus gustos con TIDAL…</span>
+          <span>Cargando…</span>
         </div>
       )}
 
@@ -2181,7 +2287,6 @@ function HomePanel({
 
     const playingAlbum = albumOf(currentTrack);
     let album: Album | null;
-    let reason: string | null = null;
     if (currentTrack && playingAlbum) {
       const others = albums.filter(item => item.id !== playingAlbum.id);
       const sameArtist = others.filter(item => item.artist && item.artist === playingAlbum.artist);
@@ -2195,17 +2300,11 @@ function HomePanel({
       const day = new Date().toISOString().slice(0, 10);
       const picked = shuffleForHome(pool.length > 0 ? pool : others, `${day}|hero|${playingAlbum.id}`)[0] ?? null;
       album = picked ?? playingAlbum;
-      if (picked) {
-        reason = sameArtist.includes(picked)
-          ? `Más de ${picked.artist}`
-          : recent.includes(picked) ? 'Vuelve a escucharlo' : 'Para descubrir';
-      }
     } else {
       const seedTrack = recentlyPlayedTracks[0] ?? recentTracks[0] ?? null;
       album = albumOf(seedTrack) || albums[0] || null;
-      if (album && recentlyPlayedTracks.length > 0) reason = 'Sigue donde lo dejaste';
     }
-    return { album, track: firstTrackOf(album), reason };
+    return { album, track: firstTrackOf(album) };
   }, [albums, currentTrack, getTrack, recentlyPlayedTracks, recentTracks]);
 
   /* The accent used to come from --dyn-accent, which is extracted from whatever is
@@ -2250,17 +2349,13 @@ function HomePanel({
       <section className={isDesktopViewport ? 'circ-home-empty' : 'home-empty'}>
         <div className="home-empty-icon"><HomeIcon size={56} /></div>
         <h2>Tu biblioteca está vacía</h2>
-        <p>
-          Importa una carpeta de música y aquí aparecerán tus canciones recientes,
-          tus álbumes y recomendaciones basadas en lo que escuchas.
-        </p>
         <button className="btn btn-primary" onClick={onImport}>Importar música</button>
       </section>
     );
   }
 
   if (isDesktopViewport) {
-    const { album: pickAlbum, track: pickTrack, reason: heroReason } = heroPick;
+    const { album: pickAlbum, track: pickTrack } = heroPick;
     const heroHue = hueFromId(pickAlbum?.id ?? 'staysound');
     const hero = pickAlbum ? heroCopy(pickAlbum, pickTrack) : null;
     // Keep the featured album out of the rail immediately below it.
@@ -2293,7 +2388,6 @@ function HomePanel({
             <>
               <p className="circ-home-greeting">
                 <span className="circ-home-greeting-text">{timeOfDayGreeting()}</span>
-                {heroReason ? <span className="circ-home-reason" key={heroReason}>{heroReason}</span> : null}
               </p>
               <div className="circ-home-welcome-body" key={pickAlbum.id}>
                 <h1>{hero.title}</h1>
@@ -2568,7 +2662,6 @@ function PlaylistsPanel({
         <div className="empty-state compact">
           <div className="empty-state-icon"><PlaylistIcon size={48} /></div>
           <h2>Crea tu primera playlist</h2>
-          <p>Reúne tus canciones favoritas de la biblioteca en una lista.</p>
         </div>
       </section>
     );
@@ -2690,7 +2783,7 @@ function PlaylistsPanel({
               <section className="empty-state compact">
                 <div className="empty-state-icon"><MusicNoteIcon size={44} /></div>
                 <h2>Playlist vacía</h2>
-                <p>Agrega canciones de tu biblioteca para armar esta lista.</p>
+                
               </section>
             )}
           </>
@@ -2718,7 +2811,9 @@ function TidalDiscoveryPanel({
   const [radioTracks, setRadioTracks] = useState<TidalTrack[]>([]);
   const [seedTrack, setSeedTrack] = useState<TidalTrack | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [message, setMessage] = useState<string | null>('Elige una vibra o busca una canción para arrancar una radio.');
+  const [message, setMessage] = useState<string | null>(null);
+  const [station, setStation] = useState<Station | null>(null);
+  const isDesktopViewport = useIsDesktopViewport();
 
   const seedCandidates = useMemo(() => {
     const richTracks = tracks.filter(track => track.tidalId || track.artist !== 'Unknown Artist');
@@ -2742,7 +2837,7 @@ function TidalDiscoveryPanel({
       setResults(found);
       setRadioTracks([]);
       setSeedTrack(null);
-      setMessage(found.length ? `${found.length} resultado${found.length === 1 ? '' : 's'} para explorar.` : 'No encontré resultados con esa búsqueda.');
+      setMessage(found.length ? null : 'Sin resultados');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Falló la búsqueda TIDAL.');
     } finally {
@@ -2763,7 +2858,7 @@ function TidalDiscoveryPanel({
       setSeedTrack(track);
       setRadioTracks(radio);
       setResults([]);
-      setMessage(`Radio lista: ${radio.length} canciones conectadas por TIDAL.`);
+      setMessage(null);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'No pude armar la radio.');
     } finally {
@@ -2796,7 +2891,7 @@ function TidalDiscoveryPanel({
       setSeedTrack(track);
       setRadioTracks(recs);
       setResults([]);
-      setMessage(recs.length ? `${recs.length} recomendaciones listas.` : 'No encontré recomendaciones para esa canción.');
+      setMessage(recs.length ? null : 'Sin recomendaciones');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'No pude cargar recomendaciones.');
     } finally {
@@ -2810,7 +2905,7 @@ function TidalDiscoveryPanel({
     try {
       const resolved = await resolveDiscoveryTrack(track);
       onPlay(resolved);
-      setMessage(`Reproduciendo ${resolved.title}.`);
+      setMessage(null);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'No se pudo reproducir.');
     } finally {
@@ -2828,7 +2923,7 @@ function TidalDiscoveryPanel({
       const queue = settled.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
       if (!queue[0]) throw new Error('No encontré streams reproducibles para esta radio.');
       onPlayQueue(queue[0], queue);
-      setMessage(`Radio sonando con ${queue.length} canciones en cola.`);
+      setMessage(null);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'No se pudo reproducir la radio.');
     } finally {
@@ -2842,7 +2937,7 @@ function TidalDiscoveryPanel({
     try {
       const resolved = await resolveDiscoveryTrack(track);
       onAddToLibrary(resolved);
-      setMessage(`${resolved.title} quedó en tu biblioteca web.`);
+      setMessage('Agregada a la biblioteca');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'No se pudo agregar a biblioteca.');
     } finally {
@@ -2852,27 +2947,75 @@ function TidalDiscoveryPanel({
 
   const activeTracks = radioTracks.length > 0 ? radioTracks : results;
 
+  async function playList(list: TidalTrack[]) {
+    setBusyKey('play-radio');
+    setMessage('Preparando…');
+    try {
+      const settled = await Promise.allSettled(list.slice(0, 12).map(resolveDiscoveryTrack));
+      const queue = settled.flatMap(result => result.status === 'fulfilled' ? [result.value] : []);
+      if (!queue[0]) throw new Error('No encontré streams reproducibles para esta radio.');
+      onPlayQueue(queue[0], queue);
+      setMessage(null);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'No se pudo reproducir la radio.');
+    } finally {
+      setBusyKey(null);
+    }
+  }
+
+  // Tuning a disc builds the station and starts it in one go.
+  async function tune(next: Station, build: () => Promise<TidalTrack[]>) {
+    setStation(next);
+    setResults([]);
+    setRadioTracks([]);
+    setSeedTrack(null);
+    setBusyKey('station');
+    setMessage('Armando la radio…');
+    try {
+      const list = await build();
+      if (!list.length) throw new Error('No encontré canciones para esta radio.');
+      setRadioTracks(list);
+      await playList(list);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'No pude armar la radio.');
+      setBusyKey(null);
+    }
+  }
+
+  if (isDesktopViewport) {
+    return (
+      <RadioView
+        seeds={seedCandidates}
+        tracks={activeTracks}
+        station={station}
+        busyKey={busyKey}
+        message={message}
+        onSearch={query => { setStation(null); void handleSearch(query); }}
+        onMood={mood => void tune({ name: mood.label, artwork: moodCover(mood) }, () => searchTidalTracks(mood.query, 30))}
+        onSeed={track => void tune({ name: track.title, artwork: seedCover(track) }, async () => {
+          const seed = await findTidalSeedForTrack(track);
+          if (!seed) throw new Error('No encontré esa canción en TIDAL.');
+          return buildTidalRadio(seed, 36);
+        })}
+        onRadioFrom={track => void tune({ name: track.title, artwork: track.artworkUrl ?? '' }, () => buildTidalRadio(track, 36))}
+        onSimilar={track => void tune({ name: `Parecidas a ${track.title}`, artwork: track.artworkUrl ?? '' }, () => getTidalRecommendations(track.id, 30))}
+        onPlayStation={() => void playList(activeTracks)}
+        onCloseStation={() => { setStation(null); setRadioTracks([]); setSeedTrack(null); setMessage(null); }}
+        onPlay={track => void handlePlayTidal(track)}
+        onAdd={track => void handleAddTidalToLibrary(track)}
+      />
+    );
+  }
+
   return (
     <section className="discovery-panel">
-      <section className="discovery-hero">
-        <div>
-          <span className="eyebrow">TIDAL discovery</span>
-          <h2>Radio viva para seguir el hilo</h2>
-          <p>Busca una canción, usa una de tu biblioteca como semilla o elige una vibra. StaySound arma recomendaciones y las convierte en una cola reproducible.</p>
-        </div>
-        <button className="btn btn-primary" onClick={handlePlayRadio} disabled={activeTracks.length === 0 || Boolean(busyKey)}>
-          {busyKey === 'play-radio' ? <SpinnerIcon size={16} /> : <PlayIcon size={15} />}
-          Tocar radio
-        </button>
-      </section>
-
       <div className="discovery-search-row">
         <div className="download-search">
           <input
             value={query}
             onChange={event => setQuery(event.target.value)}
             onKeyDown={event => { if (event.key === 'Enter') void handleSearch(); }}
-            placeholder="Busca canción, artista o mood"
+            placeholder="Canción o artista"
           />
           <button className="btn btn-primary" onClick={() => handleSearch()} disabled={busyKey === 'search'}>
             {busyKey === 'search' ? <SpinnerIcon size={16} /> : <SearchIcon size={16} />}
@@ -2885,6 +3028,12 @@ function TidalDiscoveryPanel({
               {mood.label}
             </button>
           ))}
+          {activeTracks.length > 0 ? (
+            <button className="btn btn-primary" onClick={handlePlayRadio} disabled={Boolean(busyKey)}>
+              {busyKey === 'play-radio' ? <SpinnerIcon size={16} /> : <PlayIcon size={15} />}
+              Tocar radio
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -2893,8 +3042,7 @@ function TidalDiscoveryPanel({
       {seedCandidates.length > 0 && (
         <section className="discovery-section">
           <div className="section-heading">
-            <h2>Semillas de tu biblioteca</h2>
-            <small>Radio desde lo que ya escuchas</small>
+            <h2>De tu biblioteca</h2>
           </div>
           <div className="seed-strip">
             {seedCandidates.map(track => (
@@ -2916,7 +3064,7 @@ function TidalDiscoveryPanel({
             {seedTrack.artworkUrl ? <img src={seedTrack.artworkUrl} alt="" loading="lazy" /> : <span className="track-thumb-letter">{seedTrack.title.slice(0, 1).toUpperCase()}</span>}
           </span>
           <div>
-            <span className="eyebrow">Radio basada en</span>
+            <span className="eyebrow">Radio de</span>
             <strong>{seedTrack.title}</strong>
             <small>{seedTrack.artist} · {seedTrack.album}</small>
           </div>
@@ -2958,14 +3106,6 @@ function TidalDiscoveryPanel({
           );
         })}
       </section>
-
-      {activeTracks.length === 0 && !busyKey && (
-        <section className="empty-state compact">
-          <div className="empty-state-icon"><SyncIcon size={48} /></div>
-          <h2>Arranca una radio</h2>
-          <p>Busca algo en TIDAL o usa una semilla de tu biblioteca para generar recomendaciones.</p>
-        </section>
-      )}
     </section>
   );
 }

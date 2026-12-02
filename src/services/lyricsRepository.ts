@@ -33,6 +33,13 @@ export interface AppleWordLyricsCandidate {
   isExactMatch: boolean;
 }
 
+/** Lyrics that travel with a song passed to another StaySound nearby. */
+export interface SharedLyrics {
+  options: AppleWordLyricsCandidate[];
+  attemptedSources: LyricsSourceId[];
+  lrc: LyricsPayload | null;
+}
+
 type AppleWordLyricsCachePayload = {
   options: AppleWordLyricsCandidate[];
   /** Which sources were queried when this entry was written (for cache invalidation). */
@@ -42,10 +49,12 @@ type AppleWordLyricsCachePayload = {
 };
 
 class LyricsRepositoryService {
-  private readonly APPLE_CACHE_PREFIX = 'apple-word-cache-v4';
-  private readonly TRACK_APPLE_CACHE_PREFIX = 'apple-word-track-cache-v4';
-  private readonly LRC_CACHE_PREFIX = 'lrc-lib-cache-v2';
-  private readonly TRACK_LRC_CACHE_PREFIX = 'lrc-lib-track-cache-v2';
+  // v5/v3 invalidate line-only misses from lookups with all featured artists;
+  // apple v6 re-reads word lyrics so they carry duet sides and translations.
+  private readonly APPLE_CACHE_PREFIX = 'apple-word-cache-v6';
+  private readonly TRACK_APPLE_CACHE_PREFIX = 'apple-word-track-cache-v6';
+  private readonly LRC_CACHE_PREFIX = 'lrc-lib-cache-v3';
+  private readonly TRACK_LRC_CACHE_PREFIX = 'lrc-lib-track-cache-v3';
   // How long a "we tried and Apple/KPoe had nothing" result is trusted before re-checking.
   // Kept short (5 minutes) because the word service swallows network errors as empty results,
   // so a transient failure could otherwise suppress lyrics for too long.
@@ -338,6 +347,38 @@ class LyricsRepositoryService {
     }
   }
 
+  /** What this phone already has cached for a track, to travel with it when it is passed nearby. */
+  async exportSharedLyrics(songTitle: string, artist: string, trackId?: string): Promise<SharedLyrics> {
+    const [options, lrc] = await Promise.all([
+      this.getCachedAppleWordLyricsOptions(songTitle, artist, trackId),
+      this.getCachedLrcLibLyrics(songTitle, artist, trackId),
+    ]);
+    let attemptedSources: LyricsSourceId[] = [];
+    for (const key of [...(trackId?.trim() ? [this.getTrackAppleCacheKey(trackId)] : []), ...this.getAppleCacheCandidateKeys(songTitle, artist)]) {
+      const raw = await FileSystemStorage.getItem(key);
+      const parsed = raw ? this.normalizeCachedAppleOptions(raw) : null;
+      if (parsed?.options.length) { attemptedSources = parsed.attemptedSources ?? []; break; }
+    }
+    return {
+      options,
+      attemptedSources,
+      lrc,
+    };
+  }
+
+  /** Seeds the caches for a track received nearby, so it opens with the sender's lyrics and no lookup. */
+  async importSharedLyrics(songTitle: string, artist: string, trackId: string, shared: Partial<SharedLyrics> | null | undefined): Promise<void> {
+    if (!shared || !songTitle.trim() || !artist.trim()) return;
+    const options = (Array.isArray(shared.options) ? shared.options : [])
+      .filter(option => option && typeof option.id === 'string' && getLyricsSourceMeta(option.sourceId) && this.hasLyrics(option.payload))
+      .map(option => this.hydrateCachedOption({ ...option, isExactMatch: option.isExactMatch === true }));
+    if (options.length > 0) {
+      const attempted = sanitizeLyricsSourceIds([...(shared.attemptedSources ?? []), ...options.map(option => option.sourceId)]);
+      await this.saveCachedAppleWordLyricsOptions(songTitle, artist, options, attempted, trackId);
+    }
+    if (shared.lrc && this.hasLyrics(shared.lrc)) await this.saveCachedLrcLibLyrics(songTitle, artist, shared.lrc, trackId);
+  }
+
   canonicalKey(songTitle: string, artist: string): string {
     return createCanonicalLyricsKey(songTitle, artist);
   }
@@ -395,7 +436,7 @@ class LyricsRepositoryService {
       return cached;
     }
 
-    // Query word providers in preference order and retain the first good result.
+    // Keep lrc.red first, but include contributed LRCLIB words in the picker.
     const serviceSources = enabledSources;
     if (serviceSources.length === 0) return [];
 
@@ -408,26 +449,31 @@ class LyricsRepositoryService {
 
     const options: AppleWordLyricsCandidate[] = [];
     let fetchFailed = false;
+    let lrclibAnswered = true;
     try {
-      // Same priority as desktop: original lrc.red timing, then contributed
-      // LRCLIB word timing, then Apple/KPoe. Line-only LRCLIB stays a fallback.
-      if (enabledSources.includes('lrc-red')) {
-        const result = await appleWordLyricsService.searchWordLyricsOptions(songTitle, artist, album, durationSec, isrc, ['lrc-red']);
-        for (const option of result) {
-          const candidate = this.toAppleCandidate(option);
-          if (candidate) options.push(candidate);
-        }
+      // Desktop searches these independently. A lrc.red hit must not hide a
+      // user's LRCLIB contribution; preserve both while keeping lrc.red first.
+      const [lrcRedOptions, lrclib] = await Promise.all([
+        enabledSources.includes('lrc-red')
+          ? appleWordLyricsService.searchWordLyricsOptions(songTitle, artist, album, durationSec, isrc, ['lrc-red'])
+          : Promise.resolve([]),
+        enabledSources.includes('lrclib')
+          ? this.lookupLrcLib(songTitle, artist, durationSec, trackId, album, true)
+          : Promise.resolve({ payload: null, complete: true }),
+      ]);
+      lrclibAnswered = lrclib.complete;
+      const lrclibPayload = lrclib.payload;
+      for (const option of lrcRedOptions) {
+        const candidate = this.toAppleCandidate(option);
+        if (candidate) options.push(candidate);
       }
-      if (!options.length && enabledSources.includes('lrclib')) {
-        const payload = await this.getLrcLibLyrics(songTitle, artist, durationSec, trackId, album);
-        if (this.hasWordLevelPayload(payload)) {
-          options.push({
-            id: 'lrclib-word', label: 'LRCLIB', source: 'lrclib', sourceId: 'lrclib',
-            providerLabel: 'LRCLIB', wordLevel: true, payload: payload!,
-            timingType: 'word', trackName: songTitle, artistName: artist,
-            albumName: album, durationSec, isExactMatch: true,
-          });
-        }
+      if (lrclibPayload && this.hasWordLevelPayload(lrclibPayload)) {
+        options.push({
+          id: 'lrclib-word', label: 'LRCLIB', source: 'lrclib', sourceId: 'lrclib',
+          providerLabel: 'LRCLIB', wordLevel: true, payload: lrclibPayload,
+          timingType: 'word', trackName: songTitle, artistName: artist,
+          albumName: album, durationSec, isExactMatch: true,
+        });
       }
       const remaining = enabledSources.filter(source => source !== 'lrclib' && source !== 'lrc-red');
       if (!options.length && remaining.length) {
@@ -444,10 +490,66 @@ class LyricsRepositoryService {
 
     // Persist results, and also persist a negative marker on a clean "nothing found" run.
     // A thrown/failed fetch is NOT cached, so transient errors keep retrying next time.
-    if (options.length > 0 || !fetchFailed) {
-      await this.saveCachedAppleWordLyricsOptions(songTitle, artist, options, serviceSources, trackId);
+    // Neither is an unanswered LRCLIB: it stays out of the attempted sources until it replies.
+    if (options.length > 0 || (!fetchFailed && lrclibAnswered)) {
+      const attempted = lrclibAnswered ? serviceSources : serviceSources.filter(source => source !== 'lrclib');
+      await this.saveCachedAppleWordLyricsOptions(songTitle, artist, options, attempted, trackId);
     }
     return options;
+  }
+
+  /**
+   * Every lyric the sources returned, best first, so the first entry can be shown without
+   * asking: exact word timing, exact line timing, LRCLIB line timing, the older native cache,
+   * then candidates that matched a different recording. Nothing is dropped; the listener
+   * can still switch to any of them from the lyrics settings.
+   */
+  rankLyricsChoices(
+    appleOptions: AppleWordLyricsCandidate[],
+    lrcLib: LyricsPayload | null | undefined,
+    legacy: LyricsPayload | null | undefined,
+    meta: { title: string; artist: string; album?: string; durationSec?: number },
+  ): AppleWordLyricsCandidate[] {
+    const entries: Array<{ rank: number; candidate: AppleWordLyricsCandidate }> = [];
+    for (const candidate of appleOptions) {
+      if (!this.hasLyrics(candidate.payload)) continue;
+      const base = candidate.isExactMatch ? 0 : 3;
+      entries.push({ rank: base + (candidate.wordLevel ? 0 : 1), candidate });
+    }
+    const fallback = (id: string, label: string, payload: LyricsPayload, rank: number) => {
+      if (entries.some(entry => entry.candidate.payload === payload)) return;
+      entries.push({
+        rank,
+        candidate: {
+          id, label, source: 'lrclib', sourceId: 'lrclib', providerLabel: label,
+          wordLevel: this.hasWordLevelPayload(payload), payload, timingType: 'line',
+          trackName: meta.title, artistName: meta.artist, albumName: meta.album,
+          durationSec: meta.durationSec, isExactMatch: true,
+        },
+      });
+    };
+    if (this.hasLyrics(lrcLib) && !appleOptions.some(option => option.sourceId === 'lrclib' && option.wordLevel)) {
+      fallback('lrclib-line', 'LRCLIB', lrcLib as LyricsPayload, this.hasWordLevelPayload(lrcLib) ? 0 : 1);
+    }
+    if (this.hasLyrics(legacy)) fallback('cache-line', 'Caché', legacy as LyricsPayload, 2);
+    // Array#sort is stable, so equal ranks keep the order the providers returned.
+    return entries.sort((a, b) => a.rank - b.rank).map(entry => entry.candidate);
+  }
+
+  /** Full lookup used by screens that do not own the staged player flow (the karaoke route). */
+  async resolveLyricsChoices(
+    songTitle: string, artist: string, album?: string, durationSec?: number, trackId?: string,
+    isrc?: string, sources?: LyricsSourceId[],
+  ): Promise<AppleWordLyricsCandidate[]> {
+    if (!songTitle.trim() || !artist.trim()) return [];
+    const enabled = sources ? sanitizeLyricsSourceIds(sources) : [...DEFAULT_LYRICS_SOURCE_IDS];
+    const apple = await this.getAppleWordLyricsOptions(songTitle, artist, album, durationSec, trackId, isrc, enabled);
+    const lrcLib = enabled.includes('lrclib')
+      ? await this.getLrcLibLyrics(songTitle, artist, durationSec, trackId, album).catch(() => null)
+      : null;
+    const hasWords = apple.some(option => option.wordLevel);
+    const legacy = !hasWords && !this.hasLyrics(lrcLib) ? await this.getLyrics(songTitle, artist) : null;
+    return this.rankLyricsChoices(apple, lrcLib, legacy, { title: songTitle, artist, album, durationSec });
   }
 
   async forceRefreshLyrics(songTitle: string, artist: string): Promise<LyricsPayload | null> {
@@ -467,20 +569,28 @@ class LyricsRepositoryService {
    * durationSec must be in SECONDS (not milliseconds).
    */
   async getLrcLibLyrics(songTitle: string, artist: string, durationSec?: number, trackId?: string, album?: string): Promise<LyricsPayload | null> {
-    if (!songTitle.trim() || !artist.trim()) return null;
+    return (await this.lookupLrcLib(songTitle, artist, durationSec, trackId, album)).payload;
+  }
+
+  /**
+   * `recheckLineOnly` looks past a cached line-by-line lyric, because someone may have
+   * uploaded word timing since. `complete` is false when LRCLIB could not be searched.
+   */
+  private async lookupLrcLib(songTitle: string, artist: string, durationSec?: number, trackId?: string, album?: string, recheckLineOnly = false): Promise<{ payload: LyricsPayload | null; complete: boolean }> {
+    if (!songTitle.trim() || !artist.trim()) return { payload: null, complete: true };
     console.log(`[LyricsRepository] getLrcLibLyrics: "${songTitle}" / "${artist}" / ${durationSec}s`);
 
     const cached = await this.getCachedLrcLibLyrics(songTitle, artist, trackId);
-    if (cached) {
-      return cached;
+    if (cached && (!recheckLineOnly || this.hasWordLevelPayload(cached))) {
+      return { payload: cached, complete: true };
     }
 
-    const jsResult = await lrcLibService.fetchLyrics(songTitle, artist, durationSec, album);
-    console.log('[LyricsRepository] JS LRCLIB result:', jsResult ? `OK (${jsResult.lyrics?.length} lines)` : 'null');
-    if (this.hasLyrics(jsResult)) {
-      await this.saveCachedLrcLibLyrics(songTitle, artist, jsResult as LyricsPayload, trackId);
-    }
-    return jsResult as LyricsPayload | null;
+    const { payload, complete } = await lrcLibService.lookup(songTitle, artist, durationSec, album);
+    console.log('[LyricsRepository] JS LRCLIB result:', payload ? `OK (${payload.lyrics?.length} lines)` : 'null');
+    if (!this.hasLyrics(payload)) return { payload: cached, complete };
+    // The cache never expires, so an answer that skipped the search must not settle it.
+    if (complete) await this.saveCachedLrcLibLyrics(songTitle, artist, payload as LyricsPayload, trackId);
+    return { payload: payload as LyricsPayload, complete };
   }
 }
 

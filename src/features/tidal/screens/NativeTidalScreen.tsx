@@ -1,17 +1,21 @@
-import { useSoulseekCredentials } from '../hooks/useSoulseekCredentials';
+import { buildDiscover, type DiscoverResult } from '@/src/services/discover/discover';
+import { useTasteProfile } from '@/src/services/discover/tasteProfile';
+import { consumeSoulseekAuthRequest, onSoulseekAuthRequest, useSoulseekCredentials } from '../hooks/useSoulseekCredentials';
 import { useTidalMirrorHealth } from '../hooks/useTidalMirrorHealth';
 import { useTidalPlaybackActions } from '../hooks/useTidalPlaybackActions';
 import { recentItemKey, useTidalRecentItems, type TidalRecentItem } from '../hooks/useTidalRecentItems';
 import { formatMirrorCapabilities, formatMirrorStatus, normalizeCardImageUri } from '../model/tidalScreenUtils';
 import type { TidalSourceTab } from '../model/tidalScreenTypes';
 import { router } from '@/src/navigation/navigation';
+import { getArtistInfo } from '@/src/services/artistApi';
 import { searchTidal, searchTidalCatalogAll, TIDAL_MIRROR_NAMES } from '@/src/services/tidalService';
-import { useLibraryStore, useNotificationStore, usePlayerStore, useSettingsStore } from '@/src/stores';
+import { useNotificationStore, useSettingsStore } from '@/src/stores';
 import { useTheme } from '@/src/theme';
 import type { TidalAlbum, TidalArtist, TidalCatalogSearch, TidalQuality, TidalTrack } from '@/src/types/audio';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { androidTabPageBottom } from '../../../components/player/playerLayout';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type SearchAction = { action: string; id: string; value: string; requestId: number };
@@ -63,6 +67,39 @@ function displayTop(top: TidalCatalogSearch['top']) {
         label: 'Canción', artwork: normalizeCardImageUri(top.track.artworkUrl) || '', track: displayTrack(top.track) };
 }
 
+const searchResult = (found: TidalCatalogSearch, requestId: number, query: string, refresh = false) => JSON.stringify({
+    requestId, query, status: 'ready', refresh,
+    top: displayTop(found.top),
+    tracks: found.tracks.map(displayTrack),
+    artists: found.artists.slice(0, 24).map(displayArtist),
+    albums: found.albums.slice(0, 24).map(displayAlbum),
+});
+
+/**
+ * TIDAL has no portrait for some artists. Deezer fills the visible ones in,
+ * the same source onboarding uses; null when nothing was missing or found.
+ */
+async function withArtistPhotos(found: TidalCatalogSearch): Promise<TidalCatalogSearch | null> {
+    const visible = [...(found.top?.kind === 'artist' ? [found.top.artist] : []), ...found.artists.slice(0, 12)];
+    const missing = Array.from(new Map(visible.filter(artist => !artist.artworkUrl).map(artist => [artist.id, artist])).values());
+    if (!missing.length) return null;
+    const photos = new Map<number, string>();
+    await Promise.all(missing.map(async artist => {
+        const info = await getArtistInfo(artist.name, { includeBiography: false }).catch(() => null);
+        if (info?.photo_url) photos.set(artist.id, info.photo_url);
+    }));
+    if (!photos.size) return null;
+    const fill = (artist: TidalArtist): TidalArtist => {
+        const photo = photos.get(artist.id);
+        return photo ? { ...artist, artworkUrl: photo } : artist;
+    };
+    return {
+        ...found,
+        top: found.top?.kind === 'artist' ? { kind: 'artist', artist: fill(found.top.artist) } : found.top,
+        artists: found.artists.map(fill),
+    };
+}
+
 /** Lo que Kotlin necesita para pintar un reciente: el objeto viaja como JSON en un string. */
 const recentPayload = (item: TidalRecentItem) => JSON.stringify({ ...item, key: recentItemKey(item),
     // Una canción reciente vuelve a buscarse (título + artista) para mostrarla con su estado.
@@ -71,8 +108,26 @@ const recentPayload = (item: TidalRecentItem) => JSON.stringify({ ...item, key: 
 // Kotlin owns editing, debounce, request identity, focus, lists and all settings sheets.
 // This adapter keeps the existing catalog/download/library stores as the single source of truth.
 export default function NativeTidalScreen() {
-    const { theme } = useTheme();
+    const { theme, config, isDark } = useTheme();
     const insets = useSafeAreaInsets();
+    const { width } = useWindowDimensions();
+    const appearance = useMemo(() => ({
+        background: theme.colors.background,
+        onBackground: theme.colors.onBackground,
+        surface: theme.colors.surface,
+        onSurface: theme.colors.onSurface,
+        surfaceVariant: theme.colors.surfaceVariant,
+        onSurfaceVariant: theme.colors.onSurfaceVariant,
+        primary: theme.colors.primary,
+        onPrimary: theme.colors.onPrimary,
+        primaryContainer: theme.colors.primaryContainer,
+        onPrimaryContainer: theme.colors.onPrimaryContainer,
+        outline: theme.colors.outline,
+        outlineVariant: theme.colors.outlineVariant || '',
+        error: theme.colors.error,
+        dark: String(isDark),
+        motion: config.lightweightMode ? 'off' : 'on',
+    }), [theme.colors, isDark, config.lightweightMode]);
     const credentials = useSoulseekCredentials();
     const { recentItems, rememberRecentItem, forgetRecentItem, clearRecentItems } = useTidalRecentItems();
     const recentSearches = useMemo(() => recentItems.map(recentPayload), [recentItems]);
@@ -83,6 +138,11 @@ export default function NativeTidalScreen() {
     const [authRequest, setAuthRequest] = useState(0);
     const [authRevision, setAuthRevision] = useState(0);
     const requestCredentials = useCallback(() => setAuthRequest(value => value + 1), []);
+    useEffect(() => {
+        const open = () => { if (consumeSoulseekAuthRequest()) requestCredentials(); };
+        open();
+        return onSoulseekAuthRequest(open);
+    }, [requestCredentials]);
     const source = useRef<TidalSourceTab>('soulseek');
     const actions = useTidalPlaybackActions({ activeSourceTab: 'soulseek', activeSourceTabRef: source,
         hasSoulseekCredentials: credentials.hasCredentials, onRequireSoulseekCredentials: requestCredentials });
@@ -102,26 +162,26 @@ export default function NativeTidalScreen() {
         return () => { mounted.current = false; searchGeneration.current++; };
     }, []);
 
-    const fetchRecommendations = useCallback(async () => {
+    // Discover: sections built from listening history + Tidal's similar/catalog endpoints.
+    const [discover, setDiscover] = useState<DiscoverResult | null>(null);
+    const fetchRecommendations = useCallback(async (force = false) => {
         if (recommendationBusy.current) return;
         recommendationBusy.current = true;
         const generation = ++recommendationGeneration.current;
         setRecommending(true);
         setRecommendationError('');
-        const libraryArtists = useLibraryStore.getState().getAllArtists();
-        const seeds = (libraryArtists.length ? libraryArtists.map(artist => artist.name)
-            : ['SZA', 'PinkPantheress', 'Metro Boomin']).sort(() => Math.random() - 0.5).slice(0, 2);
         try {
-            // Artist/album/playlist rails are not reachable in the current Buscar screen.
-            // Request only its visible songs; an unrelated endpoint failure must not hide them.
-            const responses = await Promise.allSettled(seeds.map(seed => searchTidal(seed)));
-            if (!mounted.current || generation !== recommendationGeneration.current) return;
-            const songs = responses.flatMap(response => response.status === 'fulfilled' ? response.value : []);
-            if (!songs.length && responses.some(response => response.status === 'rejected')) {
+            const result = await buildDiscover(next => {
+                if (!mounted.current || generation !== recommendationGeneration.current) return;
+                setDiscover(next);
+                setRecommendations(Array.from(new Map([...next.sections.flatMap(section => section.kind === 'tracks' ? section.tracks : []),
+                    ...next.mixes.flatMap(mix => mix.tracks)].map(track => [track.id, track])).values()));
+            }, force);
+            if (mounted.current && generation === recommendationGeneration.current && !result.sections.length) {
                 setRecommendationError('No se pudieron cargar las sugerencias. Inténtalo de nuevo.');
             }
-            setRecommendations(Array.from(new Map(songs.map(track => [track.id, track])).values())
-                .sort(() => Math.random() - 0.5).slice(0, 12));
+        } catch {
+            if (mounted.current) setRecommendationError('No se pudieron cargar las sugerencias. Inténtalo de nuevo.');
         } finally {
             recommendationBusy.current = false;
             if (mounted.current && generation === recommendationGeneration.current) setRecommending(false);
@@ -141,11 +201,12 @@ export default function NativeTidalScreen() {
             const topTrack = found.top?.kind === 'track' ? [found.top.track] : [];
             setTracks([...topTrack, ...found.tracks]);
             setCatalog(found);
-            setResult(JSON.stringify({ requestId, query, status: 'ready',
-                top: displayTop(found.top),
-                tracks: found.tracks.map(displayTrack),
-                artists: found.artists.slice(0, 24).map(displayArtist),
-                albums: found.albums.slice(0, 24).map(displayAlbum) }));
+            setResult(searchResult(found, requestId, query));
+            // Results show at once; missing portraits land in place without replaying the entrance.
+            const filled = await withArtistPhotos(found);
+            if (!filled || !mounted.current || generation !== searchGeneration.current) return;
+            setCatalog(filled);
+            setResult(searchResult(filled, requestId, query, true));
         } catch (error) {
             if (!mounted.current || generation !== searchGeneration.current) return;
             setTracks([]);
@@ -161,8 +222,14 @@ export default function NativeTidalScreen() {
         const album = catalog?.albums.find(item => String(item.id) === id)
             ?? (catalog?.top?.kind === 'album' && String(catalog.top.album.id) === id ? catalog.top.album : undefined);
         const recent = recentItems.find(item => item.kind === kind && item.id === id);
+        const suggested = discover?.sections.flatMap(section => section.kind === 'rail' ? section.entities : [])
+            .find(item => item.kind === kind && item.id === id);
+        if (kind === 'playlist') {
+            router.push({ pathname: '/tidal-playlist/[id]', params: { id, source: 'soulseek' } });
+            return;
+        }
         if (kind === 'artist') {
-            const name = artist?.name ?? recent?.title ?? '';
+            const name = artist?.name ?? suggested?.title ?? recent?.title ?? '';
             rememberRecentItem({ kind: 'artist', id, title: name, subtitle: 'Artista',
                 artwork: normalizeCardImageUri(artist?.artworkUrl) || recent?.artwork });
             router.push({ pathname: '/tidal-artist/[id]', params: { id, name, source: 'soulseek' } });
@@ -172,7 +239,7 @@ export default function NativeTidalScreen() {
                 artwork: normalizeCardImageUri(album?.artworkUrl) || recent?.artwork });
             router.push({ pathname: '/tidal-album/[id]', params: { id, source: 'soulseek' } });
         }
-    }, [catalog, recentItems, rememberRecentItem]);
+    }, [catalog, discover, recentItems, rememberRecentItem]);
 
     const displayedTracks = useMemo(() => new Map([...recommendations, ...tracks].map(track => [String(track.id), track])),
         [recommendations, tracks]);
@@ -181,14 +248,23 @@ export default function NativeTidalScreen() {
         playing: actions.isPlayerPlaying,
         tracks: Array.from(displayedTracks.values()).map(track => {
             const state = actions.downloads.get(track.id);
-            return { id: String(track.id), progress: state?.progress ?? 0,
-                status: state?.status === 'downloading' ? 'downloading'
-                    : actions.isDownloaded(track.id) || state?.status === 'done' ? 'done'
-                        : state?.status === 'error' ? 'error' : 'idle' };
+            const status = state?.status === 'downloading' ? 'downloading'
+                : actions.isDownloaded(track.id) || state?.status === 'done' ? 'done'
+                    : state?.status === 'error' ? 'error' : 'idle';
+            // `fresh` marks a download that finished in this session: the row says "Lista · tócala".
+            return { id: String(track.id), progress: state?.progress ?? 0, status,
+                step: state?.step ?? 0, text: status === 'error' ? (state?.error ?? '') : (state?.stageText ?? ''),
+                fresh: state?.status === 'done' };
         }),
     }), [actions.activeTidalTrackId, actions.downloads, actions.isDownloaded, actions.isPlayerPlaying, displayedTracks]);
     const recommendationSnapshot = useMemo(() => JSON.stringify({ loading: recommending,
-        error: recommendationError, tracks: recommendations.map(displayTrack) }), [recommending, recommendationError, recommendations]);
+        error: recommendationError, tracks: recommendations.map(displayTrack),
+        sections: (discover?.sections ?? []).map(section => section.kind === 'tracks'
+            ? { key: section.key, title: section.title, subtitle: section.subtitle, kind: 'tracks', tracks: section.tracks.map(displayTrack) }
+            : { key: section.key, title: section.title, subtitle: section.subtitle, kind: 'rail',
+                entities: section.entities.map(entity => ({ ...entity, artwork: normalizeCardImageUri(entity.artwork) || '' })) }),
+        mixes: (discover?.mixes ?? []).map(mix => ({ id: mix.id, title: mix.title, tracks: mix.tracks.map(displayTrack) })),
+    }), [discover, recommending, recommendationError, recommendations]);
     const settingsSnapshot = useMemo(() => JSON.stringify({ quality, mirror, authRevision,
         saving: credentials.isSaving,
         mirrors: [...health.recommendedMirrors, ...health.legacyMirrors].map(server => ({
@@ -210,7 +286,8 @@ export default function NativeTidalScreen() {
                 case 'open': openEntity(event.id, event.value); return;
                 case 'forgetRecent': forgetRecentItem(event.value); return;
                 case 'clearRecent': clearRecentItems(); return;
-                case 'refresh': await fetchRecommendations(); return;
+                case 'refresh': await fetchRecommendations(true); return;
+                case 'hideArtist': useTasteProfile.getState().hide(event.value); await fetchRecommendations(true); return;
                 case 'mirrorsVisible': setMirrorVisible(event.value === 'true'); return;
                 case 'quality':
                     if (['LOSSLESS', 'MP3', 'HI_RES_LOSSLESS', 'LOW'].includes(event.value)) {
@@ -237,10 +314,9 @@ export default function NativeTidalScreen() {
                         rememberRecentItem({ kind: 'track', id: String(track.id), title: track.title,
                             subtitle: `Canción · ${track.artist}`, artwork: normalizeCardImageUri(track.artworkUrl) || undefined });
                     }
-                    // A downloaded song is immediately playable; the separate download target stays independent.
-                    const local = useLibraryStore.getState().tracks.get(`tidal_${track.id}`);
-                    if (local && event.action === 'track') {
-                        await usePlayerStore.getState().play(local, [local]);
+                    // Tapping the row plays (downloaded copy, else streaming); only the download button downloads.
+                    if (event.action === 'track') {
+                        await actions.handleStreamPlay(track);
                     } else {
                         await actions.handleSoulseekOnlyDownload(track);
                     }
@@ -249,7 +325,7 @@ export default function NativeTidalScreen() {
         };
         void run().catch(error => useNotificationStore.getState().showNotification(
             error instanceof Error ? error.message : 'No se pudo completar la acción.', 'error'));
-    }, [actions.handleSoulseekOnlyDownload, credentials.save, displayedTracks, fetchRecommendations,
+    }, [actions.handleSoulseekOnlyDownload, actions.handleStreamPlay, credentials.save, displayedTracks, fetchRecommendations,
         health.legacyMirrors, health.recommendedMirrors, search, openEntity, rememberRecentItem, forgetRecentItem,
         clearRecentItems, tracks]);
 
@@ -257,8 +333,8 @@ export default function NativeTidalScreen() {
     return <NativeView style={styles.screen} result={result} recommendations={recommendationSnapshot}
         transfers={transferSnapshot} settings={settingsSnapshot}
         credentials={{ username: credentials.username, password: credentials.password }}
-        recentSearches={recentSearches} appearance={{ ...theme.colors }} topInset={insets.top}
-        bottomInset={180 + insets.bottom} authRequest={authRequest} onAction={onAction} />;
+        recentSearches={recentSearches} appearance={appearance} topInset={insets.top}
+        bottomInset={androidTabPageBottom(width, 180, insets.bottom)} authRequest={authRequest} onAction={onAction} />;
 }
 
 const styles = StyleSheet.create({ screen: { flex: 1 } });

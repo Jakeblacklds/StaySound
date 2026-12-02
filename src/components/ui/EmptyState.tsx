@@ -100,7 +100,7 @@ const styles = StyleSheet.create({
         borderRadius: 30,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: 'rgba(255,255,255,0.07)',
+        backgroundColor: 'rgba(127,127,127,0.10)',
         marginBottom: 20,
     },
     icon: {

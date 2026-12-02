@@ -25,6 +25,10 @@ import expo.modules.karaokeview.motionprofiles.VelvetProfileRenderer
  */
 class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
     private companion object {
+        /** How long a released drag keeps its spot while the player's seek catches up. */
+        private const val SCRUB_HOLD_NS = 1_500_000_000L
+        /** A player sample this close to the released spot means the seek has landed. */
+        private const val SCRUB_LANDING_MS = 1_200L
         private const val MONOCHROME_FONT_SIZE_MIN_DP = 28f
         private const val MONOCHROME_FONT_SIZE_MAX_DP = 37.6f
         private const val MONOCHROME_FONT_SIZE_VW = 0.07f
@@ -39,134 +43,36 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     }
 
     private val lyricsParser = LyricsParser()
+    private val machineTranslator = LyricsMachineTranslator()
+    /** Position a progress-bar drag is showing, or null while the playback clock drives the words. */
+    private var scrubTimeMs: Long? = null
+    private var scrubHoldUntilNanos = 0L
+    /** 0 following the song, 1 browsing by hand: every line unblurs and brightens enough to read. */
+    private var browseFocus = 0f
+    /** Language translations are shown in, or null while translations are off. */
+    private var translationTarget: String? = null
+    /**
+     * What the translation toggle is doing, for the host's caption: "loading", "ready:<language>"
+     * (empty language for the source's own), "none" (nothing to translate), "failed", or "" while off.
+     */
+    var translationStatusListener: ((String) -> Unit)? = null
+    private var translationStatus = ""
+        set(value) { if (field != value) { field = value; translationStatusListener?.invoke(value) } }
+    /** Each line's translation as the source shipped it; machine translations only fill the gaps. */
+    private var sourceTranslations: List<String?> = emptyList()
+    /** The playing song, so its translation can be looked up on Genius before machine translating. */
+    private var translationSong: LyricsSong? = null
     private val lyricsLayoutEngine = LyricsLayoutEngine()
     private val touchController = KaraokeTouchController(resources.displayMetrics.density)
     private val introRenderer = KaraokeIntroRenderer(resources.displayMetrics.density)
     private val lineRenderer = KaraokeLineRenderer()
+    private val sweepRenderer = KaraokeSweepRenderer()
+    private val sweepStyle = KaraokeSweepStyle()
     private val lineRenderCallbacks = object : KaraokeLineRenderCallbacks {
         override fun smootherStep(value: Float): Float = this@KaraokeView.smootherStep(value)
 
         override fun drawWord(canvas: Canvas, line: LyricLine, word: LyricWord, paint: Paint) {
             this@KaraokeView.drawWord(canvas, line, word, paint)
-        }
-
-        override fun drawWordTail(
-            canvas: Canvas,
-            line: LyricLine,
-            word: LyricWord,
-            paint: Paint,
-            revealX: Float,
-            rowHeight: Float,
-            fadeWidth: Float,
-            translateY: Float,
-        ) {
-            this@KaraokeView.drawWordTail(canvas, line, word, paint, revealX, rowHeight, fadeWidth, translateY)
-        }
-
-        override fun drawWordTranslated(
-            canvas: Canvas,
-            line: LyricLine,
-            word: LyricWord,
-            paint: Paint,
-            translateY: Float,
-        ) {
-            this@KaraokeView.drawWordTranslated(canvas, line, word, paint, translateY)
-        }
-
-        override fun drawCompletedWordWithLift(
-            canvas: Canvas,
-            line: LyricLine,
-            word: LyricWord,
-            paint: Paint,
-            rowHeight: Float,
-            finalLiftRatio: Float,
-            currentTimeMs: Long,
-            keepCharacterLift: Boolean,
-            visualWordDurationMs: Float,
-            visualWordStartMs: Long,
-        ) {
-            this@KaraokeView.drawCompletedWordWithLift(
-                canvas = canvas,
-                line = line,
-                word = word,
-                paint = paint,
-                rowHeight = rowHeight,
-                finalLiftRatio = finalLiftRatio,
-                currentTimeMs = currentTimeMs,
-                keepCharacterLift = keepCharacterLift,
-                visualWordDurationMs = visualWordDurationMs,
-                visualWordStartMs = visualWordStartMs,
-            )
-        }
-
-        override fun drawGrowableVisualWordWipeHighlight(
-            canvas: Canvas,
-            line: LyricLine,
-            words: List<LyricWord>,
-            progress: Float,
-            sweepX: Float,
-            paint: Paint,
-            rowHeight: Float,
-            finalLiftRatio: Float,
-            currentTimeMs: Long,
-        ) {
-            this@KaraokeView.drawGrowableVisualWordWipeHighlight(
-                canvas = canvas,
-                line = line,
-                words = words,
-                progress = progress,
-                sweepX = sweepX,
-                paint = paint,
-                rowHeight = rowHeight,
-                finalLiftRatio = finalLiftRatio,
-                currentTimeMs = currentTimeMs,
-            )
-        }
-
-        override fun drawWordWipeHighlight(
-            canvas: Canvas,
-            line: LyricLine,
-            word: LyricWord,
-            progress: Float,
-            paint: Paint,
-            rowHeight: Float,
-            finalLiftRatio: Float,
-            useCharacterLift: Boolean,
-            currentTimeMs: Long,
-            visualWordDurationMs: Float,
-            visualWordStartMs: Long,
-        ) {
-            this@KaraokeView.drawWordWipeHighlight(
-                canvas = canvas,
-                line = line,
-                word = word,
-                progress = progress,
-                paint = paint,
-                rowHeight = rowHeight,
-                finalLiftRatio = finalLiftRatio,
-                useCharacterLift = useCharacterLift,
-                currentTimeMs = currentTimeMs,
-                visualWordDurationMs = visualWordDurationMs,
-                visualWordStartMs = visualWordStartMs,
-            )
-        }
-
-        override fun drawWordPreHighlight(
-            canvas: Canvas,
-            line: LyricLine,
-            word: LyricWord,
-            progress: Float,
-            paint: Paint,
-            rowHeight: Float,
-        ) {
-            this@KaraokeView.drawWordPreHighlight(
-                canvas = canvas,
-                line = line,
-                word = word,
-                progress = progress,
-                paint = paint,
-                rowHeight = rowHeight,
-            )
         }
 
         override fun drawMotionAccent(
@@ -196,28 +102,34 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
             )
         }
 
-        override fun drawRowSweepHighlight(
+        override fun drawSweptWords(
             canvas: Canvas,
             line: LyricLine,
-            rowWords: List<LyricWord>,
-            sweepX: Float,
-            paint: Paint,
-            rowHeight: Float,
-            finalLiftRatio: Float,
-            currentTimeMs: Long,
-            isRowComplete: Boolean,
+            words: List<LyricWord>,
+            timeMs: Double,
+            isBackground: Boolean,
+            dimAlpha: Int,
+            litAlpha: Int,
         ) {
-            this@KaraokeView.drawRowSweepHighlight(
-                canvas = canvas,
-                line = line,
-                rowWords = rowWords,
-                sweepX = sweepX,
-                paint = paint,
-                rowHeight = rowHeight,
-                finalLiftRatio = finalLiftRatio,
-                currentTimeMs = currentTimeMs,
-                isRowComplete = isRowComplete,
-            )
+            val dimPaint = if (isBackground) backgroundBasePaint else basePaint
+            val litPaint = if (isBackground) backgroundHighlightPaint else highlightPaint
+            val showRomanization = !isBackground && (displayMode == "romanize" || displayMode == "both")
+            sweepStyle.textPaint = litPaint
+            sweepStyle.dimColor = (dimPaint.color and 0x00FFFFFF) or (dimAlpha.coerceIn(0, 255) shl 24)
+            sweepStyle.litColor = (litPaint.color and 0x00FFFFFF) or (litAlpha.coerceIn(0, 255) shl 24)
+            sweepStyle.glowColor = glowColor
+            sweepStyle.marginLeft = marginLeft
+            sweepStyle.rowHeight = if (isBackground) backgroundLineHeight else lineHeight
+            sweepStyle.liftRatio = if (isBackground) {
+                lyricsTypography.backgroundLiftRatio
+            } else {
+                lyricsTypography.foregroundLiftRatio
+            }
+            sweepStyle.wipeWidthEm = lyricsTypography.wipeWidthEm
+            sweepStyle.density = density
+            sweepStyle.romanizationTextSize = if (showRomanization) backgroundFontSize else 0f
+            sweepStyle.romanizationRowHeight = backgroundLineHeight
+            sweepRenderer.draw(canvas, line, words, timeMs, sweepStyle)
         }
     }
 
@@ -290,12 +202,25 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     // --- Data ---
     private var lines: List<LyricLine> = emptyList()
     private var lookupTable: LyricsLookupTable? = null
+    private var stanzas: LyricsStanzas = LyricsStanzas.EMPTY
+    private val stanzaFrame = StanzaFrame()
     private var lyricsSignature: String = ""
     private var outgoingLines: List<LyricLine>? = null
     private var outgoingLookupTable: LyricsLookupTable? = null
     private var outgoingScrollY: Float = 0f
     private var lyricsTransitionStartNanos: Long = 0L
     private val lyricsTransitionDurationNanos = 420_000_000L
+
+    // --- Look changes (style, typeface, translation) ---
+    // The frame on screen is frozen into a display list just before the change and dissolved
+    // into the new look, so a tap restyles the words instead of making them pop.
+    /** A [RenderNode] on API 29+; older systems dissolve in the new look without the frozen frame. */
+    private var morphSnapshot: Any? = null
+    private var morph: KaraokeMorph? = null
+    private var morphStartNanos = 0L
+    private var capturingMorph = false
+    /** The new layout's scroll lands at once; gliding there would smear the dissolve. */
+    private var snapScrollPending = false
 
     // --- Time interpolation ---
     // A continuously-advancing render clock. Instead of hard-resetting to each JS time
@@ -314,7 +239,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
 
     // --- Scrolling ---
     private val scrollDampingDefault = 0.08f
-    private val scrollDampingLineByLine = 0.16f
+    private val scrollDampingLineByLine = 0.115f
 
     // --- Animator ---
     private var animator: LyricsAnimator? = null
@@ -333,10 +258,6 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     private val backgroundRevealDurationMs = 450f
     private val backgroundFadeOutDurationMs = 420f
     private val fireTrailFadeOutDurationMs = 520f
-    private val completedLiftShadowRadiusRatio = 0.034f
-    private val completedLiftShadowAlphaFactor = 0.09f
-    private val completedLiftShadowAlphaCap = 48
-    private val completedLiftShadowYOffsetRatio = -0.018f
 
     init {
         density = resources.displayMetrics.density
@@ -375,8 +296,26 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     private val particleSystem = KaraokeParticleSystem(suspendedParticles, particleEmissionBuckets)
     private val retainedAccents = KaraokeRetainedAccents(retainedProfileAccents, retainedAccentEmissionBuckets)
 
+    /** Side insets and edge-fade depth in dp, for a host whose chrome sets the grid. */
+    fun setContentInsets(leftDp: Float, rightDp: Float, fadeDp: Float) {
+        val left = leftDp * density
+        val right = rightDp * density
+        val fade = fadeDp * density
+        if (left == marginLeft && right == marginRight && fade == fadeHeight) return
+        marginLeft = left
+        marginRight = right
+        fadeHeight = fade
+        buildFadeShaders(edgeFadeStrength)
+        if (width > 0) precomputePositions()
+        invalidate()
+    }
+
     fun setIsLineByLine(isLineByLine: Boolean) {
+        if (this.isLineByLine == isLineByLine) return
+        beginMorph(KaraokeMorph.TYPEFACE)
         this.isLineByLine = isLineByLine
+        // Stanza grouping changes the vertical rhythm, so positions must be laid out again.
+        precomputePositions()
         invalidate()
     }
 
@@ -386,6 +325,69 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         displayMode = newMode
         precomputePositions()
         invalidate()
+    }
+
+    /** The playing song's title and artist; a person's translation on Genius beats a machine's. */
+    fun setTranslationSong(title: String?, artist: String?) {
+        val next = if (title.isNullOrBlank() || artist.isNullOrBlank()) null else LyricsSong(title.trim(), artist.trim())
+        if (translationSong == next) return
+        val first = translationSong == null
+        translationSong = next
+        // A new song's lyrics arrive after its title and request their own translation; only the
+        // first identity has to retry lyrics that were already up without one.
+        if (first && next != null && translationTarget != null && lines.isNotEmpty()) requestMachineTranslations()
+    }
+
+    /** Shows each line's translation in [target] (a language code), or hides them for null. */
+    fun setTranslationTarget(target: String?) {
+        val next = target?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        if (translationTarget == next) return
+        beginMorph(KaraokeMorph.TRANSLATION)
+        translationTarget = next
+        val romanize = displayMode == "romanize" || displayMode == "both"
+        displayMode = when {
+            next != null && romanize -> "both"
+            next != null -> "translate"
+            romanize -> "romanize"
+            else -> "none"
+        }
+        requestMachineTranslations()
+        precomputePositions()
+        invalidate()
+    }
+
+    private fun requestMachineTranslations() {
+        for ((index, line) in lines.withIndex()) line.translatedText = sourceTranslations.getOrNull(index)
+        val target = translationTarget
+        if (target == null) { machineTranslator.cancel(); translationStatus = ""; return }
+        val missing = lines.indices.filter { lines[it].translatedText == null && !lines[it].isGap && lines[it].words.isNotEmpty() }
+        if (missing.isEmpty()) { translationStatus = if (lines.isEmpty()) "" else "ready:"; return }
+        translationStatus = "loading"
+        val texts = missing.map { index ->
+            val words = lines[index].words
+            buildString {
+                words.forEachIndexed { i, word ->
+                    if (LyricsVisualWords.shouldInsertSpacing(words.getOrNull(i - 1), word)) append(' ')
+                    append(word.text)
+                }
+            }
+        }
+        val requested = lines
+        val fallback = if (target.startsWith("en")) "es" else "en"
+        machineTranslator.translate("$lyricsSignature:${texts.hashCode()}", texts, target, fallback, translationSong) { result ->
+            if (lines !== requested || translationTarget != target) return@translate
+            translationStatus = when {
+                result == null -> "failed"
+                result.language == null -> "none"
+                else -> "ready:${result.language}"
+            }
+            if (result == null) return@translate
+            // Late translations unfold under their lines instead of shoving the page.
+            beginMorph(KaraokeMorph.TRANSLATION)
+            missing.forEachIndexed { i, index -> result.lines.getOrNull(i)?.let { lines[index].translatedText = it } }
+            precomputePositions()
+            invalidate()
+        }
     }
 
     fun setEnableSpectralParticles(enabled: Boolean) {
@@ -399,6 +401,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     fun setMotionProfile(profileName: String?) {
         val resolved = MotionProfile.from(profileName)
         if (resolved == motionProfile) return
+        beginMorph(KaraokeMorph.STYLE)
         motionProfile = resolved
         profileRenderer = when (resolved) {
             MotionProfile.FIRE -> FireProfileRenderer()
@@ -424,6 +427,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     fun setLyricsFont(fontName: String?) {
         val resolved = LyricsTypography.from(fontName)
         if (resolved == lyricsTypography) return
+        beginMorph(KaraokeMorph.TYPEFACE)
         lyricsTypography = resolved
         lyricsTypeface = createLyricsTypeface(resolved)
         applyMonochromeTypography()
@@ -611,6 +615,8 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
 
         lines = nextLines
         lyricsSignature = nextSignature
+        sourceTranslations = nextLines.map { it.translatedText }
+        requestMachineTranslations()
         firstLineStartMs = lines.firstOrNull()?.startMs ?: 0L
         lookupTable = if (lines.isNotEmpty()) LyricsLookupTable(lines) else null
         lastEmittedLineIndex = -1
@@ -620,8 +626,45 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         invalidate()
     }
 
+    /** Drives the words from a progress-bar drag: they fill or empty and scroll with the thumb. */
+    fun scrubTo(timeMs: Long) {
+        if (scrubTimeMs == null) {
+            touchController.cancelManualScroll()
+            clearSpectralParticles()
+        }
+        scrubTimeMs = timeMs.coerceAtLeast(0L)
+        scrubHoldUntilNanos = 0L
+        invalidate()
+    }
+
+    /**
+     * Ends a drag. A committed one keeps the released spot until the player reports the seek
+     * landing; a cancelled one hands the words straight back to the playback clock.
+     */
+    fun endScrub(committed: Boolean) {
+        val released = scrubTimeMs ?: return
+        scrubTimeMs = null
+        if (committed) {
+            val now = System.nanoTime()
+            scrubHoldUntilNanos = now + SCRUB_HOLD_NS
+            renderBaseTimeMs = released.toDouble()
+            renderBaseNanos = now
+            hasTimeBase = true
+        }
+        invalidate()
+    }
+
     fun updateTime(timeMs: Long) {
         val now = System.nanoTime()
+        if (scrubTimeMs != null) return
+        if (scrubHoldUntilNanos != 0L) {
+            // Until the seek lands the player still reports where it was; those samples would yank the words back.
+            if (now < scrubHoldUntilNanos && Math.abs(timeMs - liveTimeMs()) > SCRUB_LANDING_MS) return
+            scrubHoldUntilNanos = 0L
+            renderBaseTimeMs = timeMs.toDouble()
+            renderBaseNanos = now
+            return
+        }
         if (!hasTimeBase || !isPlaying) {
             // First sample, or paused → authoritative time is exact; anchor directly.
             renderBaseTimeMs = timeMs.toDouble()
@@ -670,12 +713,11 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     }
 
     private fun liveTimeMs(): Double {
+        scrubTimeMs?.let { return it.toDouble() }
         if (!hasTimeBase) return 0.0
         if (!isPlaying) return renderBaseTimeMs
         return renderBaseTimeMs + (System.nanoTime() - renderBaseNanos) / 1_000_000.0
     }
-
-    private fun getInterpolatedTime(): Long = liveTimeMs().toLong()
 
     private var renderingActive = true
     /** Native hosts can retain parsed lyrics while suspending a hidden scene. */
@@ -691,6 +733,14 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         if (!renderingActive || !isAttachedToWindow) return
         animator?.stop()
         animator = LyricsAnimator {
+            lines.firstOrNull()?.let { first ->
+                val last = lines.last()
+                val anchor = height * scrollAnchorRatio
+                touchController.setScrollBounds(
+                    min = -(last.y + last.focusCenterYOffset) + anchor,
+                    max = -(first.y + first.focusCenterYOffset) + anchor,
+                )
+            }
             touchController.onFrame(System.nanoTime())
             val diff = touchController.targetScrollY - touchController.scrollY
             val damping = getScrollDamping()
@@ -705,6 +755,11 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
             if (edgeFadeStrength != fadeTarget) {
                 edgeFadeStrength += (fadeTarget - edgeFadeStrength) * 0.12f
                 if (Math.abs(edgeFadeStrength - fadeTarget) < 0.004f) edgeFadeStrength = fadeTarget
+            }
+            val browseTarget = 1f - fadeTarget
+            if (browseFocus != browseTarget) {
+                browseFocus += (browseTarget - browseFocus) * 0.14f
+                if (Math.abs(browseFocus - browseTarget) < 0.004f) browseFocus = browseTarget
             }
 
             invalidate()
@@ -746,9 +801,66 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
+        drawComposite(canvas)
+    }
+
+    /** Freezes what is on screen, so the change that follows can dissolve out of it. */
+    private fun beginMorph(kind: KaraokeMorph) {
+        if (width <= 0 || height <= 0 || lines.isEmpty() || !renderingActive || !isAttachedToWindow) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && isHardwareAccelerated) {
+            // A fresh node each time: one caught mid-dissolve still draws the node before it.
+            val node = RenderNode("karaoke-morph")
+            node.setPosition(0, 0, width, height)
+            val recording = node.beginRecording(width, height)
+            capturingMorph = true
+            try { drawComposite(recording) } finally { capturingMorph = false; node.endRecording() }
+            morphSnapshot = node
+        }
+        morph = kind
+        morphStartNanos = System.nanoTime()
+        snapScrollPending = true
+        invalidate()
+    }
+
+    private fun endMorph() {
+        morph = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) (morphSnapshot as? RenderNode)?.discardDisplayList()
+        morphSnapshot = null
+    }
+
+    private fun drawComposite(canvas: Canvas) {
+        val kind = morph
+        val t = if (kind == null) 1f
+            else ((System.nanoTime() - morphStartNanos) / 1_000_000f / kind.durationMs).coerceIn(0f, 1f)
+        if (kind == null || t >= 1f) {
+            if (kind != null && !capturingMorph) endMorph()
+            drawScene(canvas)
+            return
+        }
+        val snapshot = morphSnapshot
+        val drawsSnapshot = snapshot != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && canvas.isHardwareAccelerated
+        if (drawsSnapshot && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val node = snapshot as RenderNode
+            val leaving = kind.outgoing(t)
+            node.alpha = 1f - leaving
+            val save = canvas.save()
+            canvas.translate(0f, -kind.outgoingRiseDp * density * leaving)
+            canvas.drawRenderNode(node)
+            canvas.restoreToCount(save)
+        }
+        // Without the frozen frame the words only dip, never vanish.
+        val entering = kind.incoming(t).let { if (drawsSnapshot) it else 0.45f + it * 0.55f }
+        val save = canvas.saveLayerAlpha(0f, 0f, width.toFloat(), height.toFloat(), (entering * 255f).toInt().coerceIn(0, 255))
+        canvas.translate(0f, kind.incomingRiseDp * density * (1f - entering))
+        drawScene(canvas)
+        canvas.restoreToCount(save)
+    }
+
+    private fun drawScene(canvas: Canvas) {
         if (lines.isEmpty() && outgoingLines.isNullOrEmpty()) return
 
-        val currentTimeMs = getInterpolatedTime()
+        val exactTimeMs = liveTimeMs()
+        val currentTimeMs = exactTimeMs.toLong()
         val activeLineIndex = lookupTable?.getLineIndexAt(currentTimeMs) ?: -1
         val transitionProgress = getLyricsTransitionProgress()
 
@@ -756,10 +868,14 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         if (!touchController.isManualScrolling) {
             if (activeLineIndex >= 0 && activeLineIndex < lines.size) {
                 val activeLine = lines[activeLineIndex]
-                touchController.targetScrollY = -(activeLine.y + activeLine.focusCenterYOffset) + height * scrollAnchorRatio
+                touchController.targetScrollY = stanzaScrollTarget(activeLineIndex, currentTimeMs)
+                    ?: (-(activeLine.y + activeLine.focusCenterYOffset) + height * scrollAnchorRatio)
+                if (snapScrollPending) touchController.scrollY = touchController.targetScrollY
                 emitLineChangeIfNeeded(activeLineIndex)
             }
         }
+
+        if (!capturingMorph) snapScrollPending = false
 
         // Background radial animation intentionally disabled.
 
@@ -774,6 +890,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
                 layerLines = oldLines,
                 activeLineIndex = oldActiveLineIndex,
                 currentTimeMs = currentTimeMs,
+                exactTimeMs = exactTimeMs,
                 layerScrollY = outgoingScrollY - 10f * density * transitionProgress,
                 alpha = ((1f - transitionProgress) * 255f).toInt().coerceIn(0, 255),
                 includeAccents = false,
@@ -783,6 +900,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
                 layerLines = lines,
                 activeLineIndex = activeLineIndex,
                 currentTimeMs = currentTimeMs,
+                exactTimeMs = exactTimeMs,
                 layerScrollY = touchController.scrollY + 14f * density * (1f - transitionProgress),
                 alpha = (transitionProgress * 255f).toInt().coerceIn(0, 255),
                 includeAccents = true,
@@ -795,6 +913,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
                 layerLines = lines,
                 activeLineIndex = activeLineIndex,
                 currentTimeMs = currentTimeMs,
+                exactTimeMs = exactTimeMs,
                 layerScrollY = touchController.scrollY,
                 alpha = 255,
                 includeAccents = true,
@@ -839,6 +958,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         layerLines: List<LyricLine>,
         activeLineIndex: Int,
         currentTimeMs: Long,
+        exactTimeMs: Double,
         layerScrollY: Float,
         alpha: Int,
         includeAccents: Boolean,
@@ -852,32 +972,38 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
             retainedAccents.drawRetainedProfileAccents(
                 canvas = canvas,
                 currentTimeMs = currentTimeMs,
-                enableSpectralParticles = enableSpectralParticles,
+                enableSpectralParticles = enableSpectralParticles && scrubTimeMs == null,
                 density = density,
                 particlePaint = particlePaint,
             )
         }
+        // Stanza grouping describes the current lyrics only, not an outgoing layer.
+        val stanzaMode = isLineByLine && layerLines === lines && !stanzas.isEmpty
+        val currentStanza = if (stanzaMode) stanzas.currentStanza(currentTimeMs) else -1
         for (index in layerLines.indices) {
             val line = layerLines[index]
             val screenY = line.y + layerScrollY
             if (screenY < -line.totalHeight * 2f || screenY > height + line.totalHeight * 2f) continue
+            val stanza = if (stanzaMode && stanzas.stanzaOf[index] >= 0) stanzas.frame(index, currentTimeMs, currentStanza, stanzaFrame) else null
             lineRenderer.drawLine(
                 canvas = canvas,
                 line = line,
                 lineIndex = index,
                 activeLineIndex = activeLineIndex,
                 currentTimeMs = currentTimeMs,
+                exactTimeMs = exactTimeMs,
                 config = KaraokeLineRenderConfig(
                     density = density,
                     marginLeft = marginLeft,
+                    marginRight = marginRight,
+                    viewWidth = width.toFloat(),
+                    browseFocus = browseFocus,
                     lineHeight = lineHeight,
                     backgroundLineHeight = backgroundLineHeight,
                     hierarchyTransitionWindowMs = hierarchyTransitionWindowMs,
                     backgroundRevealDurationMs = backgroundRevealDurationMs,
                     backgroundFadeOutDurationMs = backgroundFadeOutDurationMs,
                     featherPx = FEATHER_PX,
-                    wipeWidthEm = lyricsTypography.wipeWidthEm,
-                    preWipeDistanceEm = lyricsTypography.preWipeDistanceEm,
                     foregroundLiftRatio = lyricsTypography.foregroundLiftRatio,
                     backgroundLiftRatio = lyricsTypography.backgroundLiftRatio,
                     isLineByLine = isLineByLine,
@@ -888,13 +1014,14 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
                     displayMode = displayMode,
                 ),
                 callbacks = lineRenderCallbacks,
+                stanza = stanza,
             )
         }
         if (includeAccents) {
             particleSystem.drawSuspendedSpectralParticles(
                 canvas = canvas,
                 currentTimeMs = currentTimeMs,
-                enableSpectralParticles = enableSpectralParticles,
+                enableSpectralParticles = enableSpectralParticles && scrubTimeMs == null,
                 particlePaint = particlePaint,
             )
         }
@@ -937,673 +1064,8 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     }
 
     // ========================================================================
-    // GLOBAL LINE SWEEP (Apple Music style)
+    // WORD DRAWING
     // ========================================================================
-
-    private fun drawWordWipeHighlight(
-        canvas: Canvas,
-        line: LyricLine,
-        word: LyricWord,
-        progress: Float,
-        paint: Paint,
-        rowHeight: Float,
-        finalLiftRatio: Float,
-        useCharacterLift: Boolean,
-        currentTimeMs: Long,
-        visualWordDurationMs: Float = 0f,
-        visualWordStartMs: Long = 0L,
-    ) {
-        val wordX = marginLeft + word.xOffset
-        val clampedProgress = progress.coerceIn(0f, 1f)
-        val postEndSettle = smootherStep(((progress - 1f) / 0.35f).coerceIn(0f, 1f))
-        // The ONLY word that gets a soft "start-wipe" entry (sweep begins slightly
-        // before the glyphs) is the first word of a row — there is no previous word
-        // to flow from, so a wider lead-in reads as the phrase starting.
-        // Every subsequent word MUST begin exactly at its left edge (offset 0), i.e.
-        // exactly where the previous word's sweep ended. Any negative offset here makes
-        // the reveal edge jump BACKWARD at each word boundary, which is what made the
-        // barrido look like it "starts from zero" on every word instead of flowing
-        // continuously across the whole phrase.
-        val isFirstWord = line.words
-            .filter { !it.isBackground && Math.abs(it.yOffset - word.yOffset) < density }
-            .minByOrNull { it.xOffset } == word
-        val initialOffset = if (isFirstWord) {
-            -paint.textSize * lyricsTypography.preWipeDistanceEm *
-                (1f - smootherStep((clampedProgress * 4f).coerceIn(0f, 1f)))
-        } else {
-            0f
-        }
-        val sweepX = wordX + initialOffset + word.width * clampedProgress + FEATHER_PX * 2f * postEndSettle
-        val shouldRenderWipeShader = KaraokeHighlightStateMachine.shouldRenderWipeShader(progress)
-
-        // Compute lift progress from visual word timing (not syllable progress).
-        // The syllable progress drives the sweep position, but the lift should
-        // animate over the full visual word duration to avoid jumps between syllables.
-        val liftProgress = if (visualWordStartMs > 0L && visualWordDurationMs > 0f) {
-            ((currentTimeMs - visualWordStartMs).toFloat() / visualWordDurationMs).coerceAtLeast(0f)
-        } else {
-            progress.coerceAtLeast(0f)
-        }
-
-        if (!shouldRenderWipeShader) {
-            if (useCharacterLift) {
-                drawWordCharactersWithLift(
-                    canvas = canvas,
-                    line = line,
-                    word = word,
-                    progress = liftProgress,
-                    paint = paint,
-                    rowHeight = rowHeight,
-                    finalLiftRatio = finalLiftRatio,
-                    overrideDurationMs = visualWordDurationMs,
-                )
-            } else {
-                drawWordTranslated(canvas, line, word, paint, -rowHeight * finalLiftRatio)
-            }
-
-            return
-        }
-
-        // Shader on the paint itself — no saveLayer/DST_IN, no visible boundary line.
-        // The bright text fades to transparent at sweepX; the dim base text underneath
-        // shows through organically, matching Apple Music's liquid fill look.
-        // Desktop uses a fixed 0.75em wipe brush. A changing 3–4× feather makes
-        // Android look like a soft flood instead of the narrow, linear web sweep.
-        val fadeWidth = paint.textSize * lyricsTypography.wipeWidthEm
-        val r = Color.red(paint.color)
-        val g = Color.green(paint.color)
-        val b = Color.blue(paint.color)
-        val a = paint.alpha
-        val originalShader = paint.shader
-        val agslShader = KaraokeWipeShader.getWipeColorShader(sweepX, fadeWidth, paint.color, a)
-        if (agslShader != null) {
-            paint.shader = agslShader
-            // Alpha is already baked into the premultiplied shader output.
-            paint.alpha = 255
-        } else {
-            paint.shader = LinearGradient(
-                sweepX - fadeWidth * 0.5f, 0f,
-                sweepX + fadeWidth * 0.5f, 0f,
-                intArrayOf(
-                    Color.argb(a, r, g, b),
-                    Color.argb(a, r, g, b),
-                    Color.argb((a * 0.65f).toInt(), r, g, b),
-                    Color.argb((a * 0.2f).toInt(), r, g, b),
-                    Color.argb(0, r, g, b),
-                ),
-                floatArrayOf(0f, 0.40f, 0.65f, 0.85f, 1f),
-                Shader.TileMode.CLAMP,
-            )
-        }
-
-        if (useCharacterLift) {
-            drawWordCharactersWithLift(
-                canvas = canvas,
-                line = line,
-                word = word,
-                progress = liftProgress,
-                paint = paint,
-                rowHeight = rowHeight,
-                finalLiftRatio = finalLiftRatio,
-                overrideDurationMs = visualWordDurationMs,
-            )
-        } else {
-            drawWordTranslated(canvas, line, word, paint, -rowHeight * finalLiftRatio)
-        }
-
-        paint.alpha = a
-        paint.shader = originalShader
-        // Keep stardust visible on short notes only for the cosmic profile.
-        // Long notes still use the stronger cross-theme glow path below.
-        val wordDurationMs = word.endMs - word.startMs
-        if (wordDurationMs < 900L && motionProfile == MotionProfile.COSMIC) {
-            paint.shader = null
-            drawProfileAccent(
-                canvas = canvas,
-                line = line,
-                words = listOf(word),
-                sweepX = sweepX,
-                glowProgress = clampedProgress.coerceAtLeast(0.24f),
-                rowHeight = rowHeight,
-                translateY = -rowHeight * finalLiftRatio,
-                currentTimeMs = currentTimeMs,
-            )
-            paint.shader = originalShader
-        }
-
-    }
-
-    private fun drawWordPreHighlight(
-        canvas: Canvas,
-        line: LyricLine,
-        word: LyricWord,
-        progress: Float,
-        paint: Paint,
-        rowHeight: Float,
-    ) {
-        val wordX = marginLeft + word.xOffset
-        val wordTop = line.y + word.yOffset
-        val wordBottom = wordTop + rowHeight
-        val wordRight = wordX + word.width + FEATHER_PX * 2
-
-        // YouLyPlus pre-wipe-char (lyrics.css @keyframes pre-wipe-universal):
-        // background-size = 0.75em, background-position (LEFT edge) from -0.75em to -0.375em.
-        // The band's CENTER (its color peak) therefore travels from -0.375em to 0 — i.e.
-        // it ends ON the word's left edge, not in the empty space before it.
-        // Previously centerEnd was wordX - 0.1em, leaving the peak short of the glyphs, so
-        // the masked glow barely landed on the letters and the pre-sweep looked invisible
-        // until the word became active. Landing the peak at wordX makes the glow lead the
-        // word exactly like the web reference (and ahead of the wipe fill, which follows it).
-        val preBandWidth = (paint.textSize * lyricsTypography.wipeWidthEm).coerceAtLeast(4f * density)
-        val preBandHalf = preBandWidth * 0.5f
-        val centerStart = wordX - paint.textSize * lyricsTypography.preWipeDistanceEm
-        val centerEnd = wordX
-        val bandCenter = centerStart + (centerEnd - centerStart) * progress.coerceIn(0f, 1f)
-        val liftRatio = if (word.isBackground) {
-            lyricsTypography.backgroundLiftRatio
-        } else {
-            lyricsTypography.foregroundLiftRatio
-        }
-        val preLiftY = -rowHeight * liftRatio * smootherStep(progress)
-
-        canvas.save()
-        canvas.saveLayer(wordX - FEATHER_PX, wordTop - rowHeight, wordRight, wordBottom + rowHeight, null)
-        drawWordTranslated(canvas, line, word, paint, preLiftY)
-
-        val agslPreGlow = KaraokeWipeShader.getPreGlowShader(bandCenter, preBandHalf)
-        val preMaskShader: Shader = agslPreGlow ?: LinearGradient(
-            bandCenter - preBandHalf,
-            0f,
-            bandCenter + preBandHalf,
-            0f,
-            intArrayOf(
-                Color.TRANSPARENT,
-                Color.argb(40, 0, 0, 0),
-                Color.argb(180, 0, 0, 0),
-                Color.argb(40, 0, 0, 0),
-                Color.TRANSPARENT,
-            ),
-            floatArrayOf(0f, 0.18f, 0.5f, 0.82f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        sweepMaskPaint.shader = preMaskShader
-        canvas.drawRect(
-            wordX - FEATHER_PX,
-            wordTop - rowHeight,
-            wordRight,
-            wordBottom + rowHeight,
-            sweepMaskPaint,
-        )
-        canvas.restore()
-        canvas.restore()
-    }
-
-    private fun drawCompletedWordWithLift(
-        canvas: Canvas,
-        line: LyricLine,
-        word: LyricWord,
-        paint: Paint,
-        rowHeight: Float,
-        finalLiftRatio: Float,
-        currentTimeMs: Long,
-        keepCharacterLift: Boolean,
-        visualWordDurationMs: Float = 0f,
-        visualWordStartMs: Long = 0L,
-    ) {
-        // Keep completed words in lifted character style while this line stays active
-        // (including silent gap until next estrofa starts).
-        if (keepCharacterLift) {
-            val wordDurationMs = (word.endMs - word.startMs).coerceAtLeast(1L).toFloat()
-            val completedAgeMs = (currentTimeMs - word.endMs).coerceAtLeast(0L).toFloat()
-            // Only use visual word timing for words that are actually PART of the
-            // current visual word (i.e. earlier syllables of the same spoken word).
-            // Words from other visual word groups use their own timing for release.
-            val visualWordEndMs = visualWordStartMs + visualWordDurationMs.toLong()
-            val belongsToActiveVisualWord = visualWordStartMs > 0L && visualWordDurationMs > 0f &&
-                word.startMs >= visualWordStartMs && word.endMs <= visualWordEndMs
-            var liftProgress = if (belongsToActiveVisualWord) {
-                // Still within the active visual word → continuous rise
-                ((currentTimeMs - visualWordStartMs).toFloat() / visualWordDurationMs).coerceAtLeast(0f)
-            } else {
-                // Different visual word → standard release from completion
-                1f + (completedAgeMs / wordDurationMs)
-            }
-            val sustainedPhraseTiming = findSustainedPhraseTiming(
-                phraseTimings = buildSustainedPhraseTimings(line.words),
-                wordStartMs = word.startMs,
-                wordEndMs = word.endMs,
-                exactBounds = false,
-            )
-            val phraseVisualWord = sustainedPhraseTiming?.second
-            if (sustainedPhraseTiming != null) {
-                liftProgress = getSustainedPhraseLiftProgress(
-                    wordTiming = sustainedPhraseTiming.second,
-                    phraseTiming = sustainedPhraseTiming.first,
-                    currentTimeMs = currentTimeMs,
-                )
-            }
-            // For sustained words that just completed, keep glow enabled so the
-            // animT release curve fades it naturally (instead of cutting to 0 instantly).
-            val recentlyCompleted = completedAgeMs < 600f
-            val isSustained = phraseVisualWord != null || (belongsToActiveVisualWord && visualWordDurationMs >= 850f)
-            drawWordCharactersWithLift(
-                canvas = canvas,
-                line = line,
-                word = word,
-                progress = liftProgress,
-                paint = paint,
-                rowHeight = rowHeight,
-                finalLiftRatio = finalLiftRatio,
-                enableGlow = phraseVisualWord != null || (recentlyCompleted && isSustained),
-                overrideDurationMs = phraseVisualWord?.durationMs
-                    ?: if (belongsToActiveVisualWord) visualWordDurationMs else 0f,
-            )
-            return
-        }
-
-        val originalAlpha = paint.alpha
-        val shadowAlpha = (originalAlpha * completedLiftShadowAlphaFactor)
-            .toInt()
-            .coerceIn(0, completedLiftShadowAlphaCap)
-
-        canvas.save()
-        canvas.translate(0f, -rowHeight * finalLiftRatio)
-        if (shadowAlpha > 0) {
-            paint.setShadowLayer(
-                rowHeight * completedLiftShadowRadiusRatio,
-                0f,
-                rowHeight * completedLiftShadowYOffsetRatio,
-                Color.argb(
-                    shadowAlpha,
-                    Color.red(glowColor),
-                    Color.green(glowColor),
-                    Color.blue(glowColor),
-                ),
-            )
-        }
-        drawWord(canvas, line, word, paint)
-        paint.clearShadowLayer()
-        paint.alpha = originalAlpha
-        canvas.restore()
-    }
-
-    private fun drawGrowableVisualWordWipeHighlight(
-        canvas: Canvas,
-        line: LyricLine,
-        words: List<LyricWord>,
-        progress: Float,
-        sweepX: Float,
-        paint: Paint,
-        rowHeight: Float,
-        finalLiftRatio: Float,
-        currentTimeMs: Long,
-    ) {
-        if (words.isEmpty()) return
-        val shouldRenderWipeShader = KaraokeHighlightStateMachine.shouldRenderWipeShader(progress)
-
-        if (!shouldRenderWipeShader) {
-            // Wipe complete: draw with lift/glow held at their target values
-            drawVisualWordCharactersWithLift(
-                canvas = canvas,
-                line = line,
-                words = words,
-                progress = progress.coerceAtLeast(0f),
-                paint = paint,
-                rowHeight = rowHeight,
-                finalLiftRatio = finalLiftRatio,
-                marginLeft = marginLeft,
-                density = density,
-                glowColor = glowColor,
-                enableGlow = true,
-                smootherStep = ::smootherStep,
-            )
-            return
-        }
-
-        // Active wipe: use saveLayer + DST_IN mask to clip BOTH text AND shadow
-        // to the revealed area. This lets us keep enableGlow=true so the glow
-        // builds gradually as the wipe reveals each character — no pop at the end.
-        // (The old shader approach couldn't clip the shadow layer, causing bleed.)
-        val firstWord = words.first()
-        val lastWord = words.last()
-        val wordLeft = marginLeft + firstWord.xOffset - FEATHER_PX * 2
-        val wordRight = marginLeft + lastWord.xOffset + lastWord.width + FEATHER_PX * 4
-        val wordTop = line.y + words.minOf { it.yOffset } - rowHeight * 1.5f
-        val wordBottom = line.y + words.maxOf { it.yOffset } + rowHeight * 2.5f
-
-        canvas.saveLayer(wordLeft, wordTop, wordRight, wordBottom, null)
-
-        drawVisualWordCharactersWithLift(
-            canvas = canvas,
-            line = line,
-            words = words,
-            progress = progress.coerceAtLeast(0f),
-            paint = paint,
-            rowHeight = rowHeight,
-            finalLiftRatio = finalLiftRatio,
-            marginLeft = marginLeft,
-            density = density,
-            glowColor = glowColor,
-            enableGlow = true, // Glow is ON — the DST_IN mask clips it to the revealed area
-            smootherStep = ::smootherStep,
-        )
-
-        // Same fixed 0.75em brush as the ordinary desktop syllable wipe.
-        val fadeWidth = paint.textSize * lyricsTypography.wipeWidthEm
-        val agslMask = KaraokeWipeShader.getWipeMaskShader(sweepX, fadeWidth)
-        val maskShader: Shader = agslMask ?: LinearGradient(
-            sweepX - fadeWidth * 0.5f, 0f,
-            sweepX + fadeWidth * 0.5f, 0f,
-            intArrayOf(
-                Color.BLACK,
-                Color.BLACK,
-                Color.argb(166, 0, 0, 0),
-                Color.argb(51, 0, 0, 0),
-                Color.TRANSPARENT,
-            ),
-            floatArrayOf(0f, 0.40f, 0.65f, 0.85f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        sweepMaskPaint.shader = maskShader
-        canvas.drawRect(wordLeft, wordTop, wordRight, wordBottom, sweepMaskPaint)
-
-        canvas.restore()
-    }
-
-    /**
-     * Draw the highlight layer for an entire row as a single continuous sweep.
-     *
-     * When [isRowComplete], all words are simply drawn with lift — the sweep
-     * is already past. When the row is active, all words are drawn into a
-     * saveLayer and then a single AGSL/LinearGradient mask clips everything
-     * past [sweepX] to transparent, producing one liquid wipe head that
-     * travels across the entire phrase without ever resetting.
-     */
-    private fun drawRowSweepHighlight(
-        canvas: Canvas,
-        line: LyricLine,
-        rowWords: List<LyricWord>,
-        sweepX: Float,
-        paint: Paint,
-        rowHeight: Float,
-        finalLiftRatio: Float,
-        currentTimeMs: Long,
-        isRowComplete: Boolean,
-    ) {
-        if (rowWords.isEmpty()) return
-
-        val visualWordGroups = buildRowVisualWordGroups(rowWords)
-        val sustainedPhraseTimings = buildSustainedPhraseTimings(line.words)
-
-        if (isRowComplete) {
-            for (visualWord in visualWordGroups) {
-                drawVisualWordCharactersWithLift(
-                    canvas = canvas,
-                    line = line,
-                    words = visualWord,
-                    progress = getVisualWordLiftProgress(visualWord, currentTimeMs, sustainedPhraseTimings),
-                    paint = paint,
-                    rowHeight = rowHeight,
-                    finalLiftRatio = finalLiftRatio,
-                    marginLeft = marginLeft,
-                    density = density,
-                    glowColor = glowColor,
-                    enableGlow = true,
-                    smootherStep = ::smootherStep,
-                )
-            }
-            return
-        }
-
-        val firstWord = rowWords.first()
-        val lastWord  = rowWords.last()
-        val rowLeft   = marginLeft + firstWord.xOffset - FEATHER_PX * 2
-        val rowRight  = marginLeft + lastWord.xOffset + lastWord.width + FEATHER_PX * 4
-        val rowTop    = line.y + firstWord.yOffset - rowHeight * 1.5f
-        val rowBottom = line.y + firstWord.yOffset + rowHeight * 2.5f
-
-        // saveLayer so the DST_IN mask clips ALL character draws (including glow shadow)
-        canvas.saveLayer(rowLeft, rowTop, rowRight, rowBottom, null)
-
-        // Draw every visual word with one shared lift clock. The wipe can still
-        // reveal per glyph, but the vertical motion cannot split by syllable.
-        for (visualWord in visualWordGroups) {
-            drawVisualWordCharactersWithLift(
-                canvas = canvas,
-                line = line,
-                words = visualWord,
-                progress = getVisualWordLiftProgress(visualWord, currentTimeMs, sustainedPhraseTimings),
-                paint = paint,
-                rowHeight = rowHeight,
-                finalLiftRatio = finalLiftRatio,
-                marginLeft = marginLeft,
-                density = density,
-                glowColor = glowColor,
-                enableGlow = true,
-                smootherStep = ::smootherStep,
-            )
-        }
-
-        // Single feathered wipe mask for the whole row.
-        val fadeWidth = paint.textSize * lyricsTypography.wipeWidthEm
-        val agslMask = KaraokeWipeShader.getWipeMaskShader(sweepX, fadeWidth)
-        val maskShader: Shader = agslMask ?: LinearGradient(
-            sweepX - fadeWidth * 0.5f, 0f,
-            sweepX + fadeWidth * 0.5f, 0f,
-            intArrayOf(
-                Color.BLACK,
-                Color.BLACK,
-                Color.argb(166, 0, 0, 0),
-                Color.argb(51, 0, 0, 0),
-                Color.TRANSPARENT,
-            ),
-            floatArrayOf(0f, 0.40f, 0.65f, 0.85f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        sweepMaskPaint.shader = maskShader
-        canvas.drawRect(rowLeft, rowTop, rowRight, rowBottom, sweepMaskPaint)
-
-        canvas.restore()
-    }
-
-    private fun buildRowVisualWordGroups(rowWords: List<LyricWord>): List<List<LyricWord>> {
-        if (rowWords.isEmpty()) return emptyList()
-
-        val groups = mutableListOf<List<LyricWord>>()
-        var currentGroup = mutableListOf<LyricWord>()
-
-        for (word in rowWords) {
-            val previous = currentGroup.lastOrNull()
-            if (previous != null && LyricsVisualWords.shouldInsertSpacing(previous, word)) {
-                groups += currentGroup
-                currentGroup = mutableListOf()
-            }
-            currentGroup += word
-        }
-
-        if (currentGroup.isNotEmpty()) {
-            groups += currentGroup
-        }
-
-        return groups
-    }
-
-    private data class SustainedVisualWordTiming(
-        val startMs: Long,
-        val endMs: Long,
-        val durationMs: Float,
-        val releaseDurationMs: Float,
-    )
-
-    private data class SustainedPhraseTiming(
-        val phraseEndMs: Long,
-        val sharedReleaseDurationMs: Float,
-        val words: List<SustainedVisualWordTiming>,
-    )
-
-    private fun buildSustainedPhraseTimings(words: List<LyricWord>): List<SustainedPhraseTiming> {
-        val phraseTimings = mutableListOf<SustainedPhraseTiming>()
-        var currentRun = mutableListOf<SustainedVisualWordTiming>()
-
-        fun appendCurrentRun() {
-            if (currentRun.size >= 2) {
-                val run = currentRun.toList()
-                phraseTimings += SustainedPhraseTiming(
-                    phraseEndMs = run.maxOf { it.endMs },
-                    sharedReleaseDurationMs = run.maxOf { it.releaseDurationMs }.coerceAtLeast(1f),
-                    words = run,
-                )
-            }
-            currentRun = mutableListOf()
-        }
-
-        for (visualWord in buildRowVisualWordGroups(words)) {
-            val startMs = visualWord.firstOrNull()?.startMs
-            val endMs = visualWord.lastOrNull()?.endMs
-            if (startMs == null || endMs == null) {
-                appendCurrentRun()
-                continue
-            }
-            val combinedText = visualWord.joinToString(separator = "") { it.text }
-            if (!LyricsVisualWords.isGrowableVisualWord(combinedText, startMs, endMs)) {
-                appendCurrentRun()
-                continue
-            }
-
-            val durationMs = (endMs - startMs).coerceAtLeast(1L).toFloat()
-            currentRun += SustainedVisualWordTiming(
-                startMs = startMs,
-                endMs = endMs,
-                durationMs = durationMs,
-                releaseDurationMs = getSustainedReleaseDurationMs(durationMs),
-            )
-        }
-
-        appendCurrentRun()
-
-        return phraseTimings
-    }
-
-    private fun getSustainedReleaseDurationMs(durationMs: Float): Float {
-        val riseDurationMs = (1200f + (durationMs / 1000f) * 600f).coerceIn(1200f, 2500f)
-        return (riseDurationMs * 0.25f).coerceIn(250f, 600f)
-    }
-
-    private fun findSustainedPhraseTiming(
-        phraseTimings: List<SustainedPhraseTiming>,
-        wordStartMs: Long,
-        wordEndMs: Long,
-        exactBounds: Boolean,
-    ): Pair<SustainedPhraseTiming, SustainedVisualWordTiming>? {
-        for (phraseTiming in phraseTimings) {
-            val wordTiming = phraseTiming.words.firstOrNull {
-                if (exactBounds) {
-                    it.startMs == wordStartMs && it.endMs == wordEndMs
-                } else {
-                    wordStartMs >= it.startMs && wordEndMs <= it.endMs
-                }
-            }
-            if (wordTiming != null) return phraseTiming to wordTiming
-        }
-
-        return null
-    }
-
-    private fun getSustainedPhraseLiftProgress(
-        wordTiming: SustainedVisualWordTiming,
-        phraseTiming: SustainedPhraseTiming,
-        currentTimeMs: Long,
-    ): Float {
-        if (currentTimeMs <= wordTiming.endMs) {
-            return ((currentTimeMs - wordTiming.startMs).toFloat() / wordTiming.durationMs).coerceIn(0f, 1f)
-        }
-        if (currentTimeMs <= phraseTiming.phraseEndMs) {
-            return 1f
-        }
-
-        val sharedReleaseT = (
-            (currentTimeMs - phraseTiming.phraseEndMs).coerceAtLeast(0L).toFloat() /
-                phraseTiming.sharedReleaseDurationMs
-            ).coerceIn(0f, 1f)
-        val rendererPostMs = wordTiming.releaseDurationMs * sharedReleaseT
-        return 1f + (rendererPostMs / wordTiming.durationMs)
-    }
-
-    private fun getVisualWordLiftProgress(
-        words: List<LyricWord>,
-        currentTimeMs: Long,
-        sustainedPhraseTimings: List<SustainedPhraseTiming> = emptyList(),
-    ): Float {
-        if (words.isEmpty()) return 0f
-
-        val startMs = words.first().startMs
-        val endMs = words.last().endMs
-        val durationMs = (endMs - startMs).coerceAtLeast(1L).toFloat()
-        val combinedText = words.joinToString(separator = "") { it.text }
-        val isSustained = LyricsVisualWords.isGrowableVisualWord(combinedText, startMs, endMs)
-        val sustainedTiming = if (isSustained) {
-            findSustainedPhraseTiming(
-                phraseTimings = sustainedPhraseTimings,
-                wordStartMs = startMs,
-                wordEndMs = endMs,
-                exactBounds = true,
-            )
-        } else {
-            null
-        }
-        if (sustainedTiming != null) {
-            return getSustainedPhraseLiftProgress(
-                wordTiming = sustainedTiming.second,
-                phraseTiming = sustainedTiming.first,
-                currentTimeMs = currentTimeMs,
-            )
-        }
-
-        val maxProgress = if (isSustained) 1.6f else 1.5f
-
-        return ((currentTimeMs - startMs).toFloat() / durationMs).coerceIn(0f, maxProgress)
-    }
-
-    private fun drawWordCharactersWithLift(
-        canvas: Canvas,
-        line: LyricLine,
-        word: LyricWord,
-        progress: Float,
-        paint: Paint,
-        rowHeight: Float,
-        finalLiftRatio: Float,
-        enableGlow: Boolean = true,
-        overrideDurationMs: Float = 0f,
-    ) {
-        drawVisualWordCharactersWithLift(
-            canvas = canvas,
-            line = line,
-            words = listOf(word),
-            progress = progress,
-            paint = paint,
-            rowHeight = rowHeight,
-            finalLiftRatio = finalLiftRatio,
-            marginLeft = marginLeft,
-            density = density,
-            glowColor = glowColor,
-            enableGlow = enableGlow,
-            smootherStep = ::smootherStep,
-            overrideDurationMs = overrideDurationMs,
-        )
-    }
-
-    private fun drawWordTranslated(
-        canvas: Canvas,
-        line: LyricLine,
-        word: LyricWord,
-        paint: Paint,
-        translateY: Float,
-    ) {
-        canvas.save()
-        canvas.translate(0f, translateY)
-        drawWord(canvas, line, word, paint)
-        canvas.restore()
-    }
 
     private fun drawWord(canvas: Canvas, line: LyricLine, word: LyricWord, paint: Paint) {
         val wordX = marginLeft + word.xOffset
@@ -1630,92 +1092,6 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
                 isRtl = false
             )
         }
-    }
-
-    private fun drawWordTail(
-        canvas: Canvas,
-        line: LyricLine,
-        word: LyricWord,
-        paint: Paint,
-        revealX: Float,
-        rowHeight: Float,
-        fadeWidth: Float = 0f,
-        translateY: Float = 0f,
-    ) {
-        val wordLeft = marginLeft + word.xOffset
-        val wordRight = wordLeft + word.width
-
-        // Mathematically perfect continuous boundaries for complementary fading:
-        // 1. If transition hasn't touched the word yet, draw the full dim word.
-        if (fadeWidth > 0f && revealX + fadeWidth * 0.8f <= wordLeft) {
-            drawWordTranslated(canvas, line, word, paint, translateY)
-            return
-        }
-        if (fadeWidth <= 0f && revealX <= wordLeft) {
-            drawWordTranslated(canvas, line, word, paint, translateY)
-            return
-        }
-
-        // 2. If transition has completely passed the word, render nothing.
-        if (fadeWidth > 0f && revealX - fadeWidth * 0.8f >= wordRight) {
-            return
-        }
-        if (fadeWidth <= 0f && revealX >= wordRight) {
-            return
-        }
-
-        val wordTop = line.y + word.yOffset
-        val wordBottom = wordTop + rowHeight
-        canvas.save()
-        if (translateY != 0f) {
-            canvas.translate(0f, translateY)
-        }
-
-        if (fadeWidth > 0f) {
-            val startX = revealX - fadeWidth * 0.4f
-            val endX = revealX + fadeWidth * 0.4f
-
-            val originalShader = paint.shader
-            val baseColor = paint.color
-            val bR = Color.red(baseColor)
-            val bG = Color.green(baseColor)
-            val bB = Color.blue(baseColor)
-            val bA = Color.alpha(baseColor)
-
-            // Use the exact inverse of the highlight shader. Matching geometry
-            // prevents a bright/dark seam where the two text layers crossfade.
-            val tailShader = KaraokeWipeShader.getWipeTailColorShader(
-                sweepX = revealX,
-                fadeWidth = fadeWidth,
-                color = baseColor,
-                alpha = bA,
-            )
-            val maskShader = tailShader ?: LinearGradient(
-                startX, 0f,
-                endX, 0f,
-                intArrayOf(
-                    Color.argb(0, bR, bG, bB),
-                    Color.argb((bA * 0.35f).toInt(), bR, bG, bB),
-                    Color.argb((bA * 0.80f).toInt(), bR, bG, bB),
-                    Color.argb(bA, bR, bG, bB),
-                ),
-                floatArrayOf(0f, 0.3f, 0.7f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            paint.shader = maskShader
-            if (tailShader != null) {
-                // Alpha is already baked into the premultiplied shader output.
-                paint.alpha = 255
-            }
-            drawWord(canvas, line, word, paint)
-
-            paint.alpha = bA
-            paint.shader = originalShader
-        } else {
-            canvas.clipRect(revealX, wordTop - rowHeight, wordRight + FEATHER_PX, wordBottom + rowHeight)
-            drawWord(canvas, line, word, paint)
-        }
-        canvas.restore()
     }
 
     private fun drawSweepGlowForWords(
@@ -1814,7 +1190,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         currentTimeMs: Long,
     ) {
         retainedAccents.emitRetainedProfileAccent(
-            enableSpectralParticles = enableSpectralParticles,
+            enableSpectralParticles = enableSpectralParticles && scrubTimeMs == null,
             motionProfile = motionProfile,
             currentTimeMs = currentTimeMs,
             line = line,
@@ -1827,7 +1203,7 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
             glowColor = glowColor,
         )
         particleSystem.emitSpectralParticles(
-            enableSpectralParticles = enableSpectralParticles,
+            enableSpectralParticles = enableSpectralParticles && scrubTimeMs == null,
             motionProfile = motionProfile,
             currentTimeMs = currentTimeMs,
             line = line,
@@ -1957,7 +1333,33 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
     // PRE-COMPUTATION & PARSING
     // ========================================================================
 
+    /**
+     * Line-timed lyrics scroll one stanza at a time: the block is centred as a whole and only
+     * moves when the next stanza is about to start. Returns null for gap rows and word-timed lyrics.
+     */
+    private fun stanzaScrollTarget(activeLineIndex: Int, currentTimeMs: Long): Float? {
+        if (!isLineByLine || stanzas.isEmpty || lines.getOrNull(activeLineIndex)?.isGap != false) return null
+        val anchor = stanzas.anchorStanza(currentTimeMs)
+        val stanza = stanzas.stanzas.getOrNull(anchor) ?: return null
+        val first = lines[stanza.first]
+        val last = lines[stanza.last]
+        val top = first.y
+        val bottom = last.y + last.totalHeight
+        // A stanza taller than the stage cannot be centred whole; follow the sung line instead.
+        if (bottom - top > height * 0.62f) {
+            val sung = lines[activeLineIndex.coerceIn(stanza.first, stanza.last)]
+            return -(sung.y + sung.focusCenterYOffset) + height * scrollAnchorRatio
+        }
+        return -((top + bottom) * 0.5f) + height * 0.42f
+    }
+
     private fun precomputePositions() {
+        stanzas = if (isLineByLine) LyricsStanzas.build(lines) else LyricsStanzas.EMPTY
+        for ((index, line) in lines.withIndex()) {
+            val startsStanza = !stanzas.isEmpty && index > 0 && stanzas.stanzaOf[index] >= 0 &&
+                stanzas.stanzaOf[index] != stanzas.stanzaOf[index - 1]
+            line.stanzaGapBefore = if (startsStanza) lineHeight * 0.62f else 0f
+        }
         lyricsLayoutEngine.layout(
             lines = lines,
             mainPaint = basePaint,
@@ -1983,6 +1385,34 @@ class KaraokeView(context: Context, appContext: AppContext) : ExpoView(context, 
         }
     }
 
-    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); animator?.stop(); animator = null; spectrumCapture.release() }
+    override fun onDetachedFromWindow() { super.onDetachedFromWindow(); endMorph(); animator?.stop(); animator = null; spectrumCapture.release() }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (lines.isNotEmpty() && animator?.isRunning != true) startAnimator(); updateSpectrumCaptureState() }
+}
+
+/** How each kind of look change hands the words over. Times are fractions of [durationMs]. */
+internal enum class KaraokeMorph(
+    val durationMs: Float,
+    private val outEnd: Float,
+    private val inStart: Float,
+    private val inEnd: Float,
+    val outgoingRiseDp: Float,
+    val incomingRiseDp: Float,
+) {
+    /** Same words in a new light: the new style is up early, the old one lingers and melts. */
+    STYLE(560f, 1f, 0f, 0.6f, 0f, 0f),
+    /** New letterforms: the old ones lift away first, the new settle up from just below. */
+    TYPEFACE(480f, 0.6f, 0.2f, 1f, 6f, 10f),
+    /** Rows open for the translation: the page rises a touch as it arrives. */
+    TRANSLATION(520f, 0.55f, 0.16f, 1f, 4f, 12f);
+
+    fun outgoing(t: Float): Float {
+        val x = (t / outEnd).coerceIn(0f, 1f)
+        return x * x * (3f - 2f * x)
+    }
+
+    fun incoming(t: Float): Float {
+        val x = ((t - inStart) / (inEnd - inStart)).coerceIn(0f, 1f)
+        val inv = 1f - x
+        return 1f - inv * inv * inv
+    }
 }

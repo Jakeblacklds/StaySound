@@ -9,7 +9,10 @@ import { hasPermissions } from '@/src/services/fileScanner';
 import { addAudioLibraryChangedListenerNative } from '@/src/services/nativeLibraryIndexer';
 import { ensureOnboardingMirrorPlaylist } from '@/src/services/onboardingTasteService';
 import { ensureSeededSpotifyTop50Playlist, hydrateSpotifyTop50GlobalPlaylist } from '@/src/services/spotifyChartsService';
-import { useLibraryStore, usePlayerStore, useSettingsStore } from '@/src/stores';
+import { handleNearbyReceived } from '@/src/services/nearbyShareService';
+import { useLibraryStore, useOnboardingStore, usePlayerStore, useSettingsStore } from '@/src/stores';
+import { useTheme } from '@/src/theme';
+import { addNearbyReceivedListener, isNearbyShareAvailable, setNearbyAppearance, setNearbyReceiving } from '@/modules/nearby-share/src';
 
 function AudioSync() {
   useEffect(() => {
@@ -87,6 +90,10 @@ function DiscoveryBootstrap() {
 function AndroidAutoCatalogBootstrap() {
   const hasHydrated = useLibraryStore(state => state._hasHydrated);
   const catalogRevision = useLibraryStore(state => state.catalogRevision);
+  const currentTrackId = usePlayerStore(state => state.currentTrack?.id);
+  const recentlyPlayed = usePlayerStore(state => state.recentlyPlayed);
+  const shuffleEnabled = usePlayerStore(state => state.shuffleEnabled);
+  const repeatMode = usePlayerStore(state => state.repeatMode);
 
   useEffect(() => {
     if (!hasHydrated) {
@@ -94,7 +101,12 @@ function AndroidAutoCatalogBootstrap() {
     }
 
     scheduleAndroidAutoCatalogSync();
-  }, [hasHydrated, catalogRevision]);
+  }, [hasHydrated, catalogRevision, currentTrackId, recentlyPlayed, shuffleEnabled, repeatMode]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', () => scheduleAndroidAutoCatalogSync());
+    return () => subscription.remove();
+  }, []);
 
   return null;
 }
@@ -220,6 +232,33 @@ function AppUpdateBootstrap({ isAppReady }: { isAppReady: boolean }) {
   return null;
 }
 
+/** Makes this phone visible to StaySounds nearby when the setting is on, and imports what they send. */
+function NearbyShareBootstrap() {
+  const hydrated = useSettingsStore(state => state._hasHydrated);
+  const receive = useSettingsStore(state => state.nearbyReceive);
+  const userName = useOnboardingStore(state => state.userName);
+  const { isDark, theme } = useTheme();
+
+  useEffect(() => {
+    if (!isNearbyShareAvailable()) return;
+    setNearbyAppearance(isDark, theme.colors.surface);
+  }, [isDark, theme.colors.surface]);
+
+  useEffect(() => {
+    if (!isNearbyShareAvailable()) return;
+    const subscription = addNearbyReceivedListener(event => { void handleNearbyReceived(event); });
+    return () => subscription?.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated || !isNearbyShareAvailable()) return;
+    // A blank name keeps the native default, the phone's model.
+    void setNearbyReceiving(receive, userName.trim()).catch(() => {});
+  }, [hydrated, receive, userName]);
+
+  return null;
+}
+
 export function AppBootstraps({ isAppReady }: { isAppReady: boolean }) {
   return (
     <>
@@ -228,6 +267,7 @@ export function AppBootstraps({ isAppReady }: { isAppReady: boolean }) {
       <AndroidAutoCatalogBootstrap />
       <LibraryAutoScanBootstrap />
       <EqualizerBootstrap />
+      <NearbyShareBootstrap />
       <AudioSync />
     </>
   );

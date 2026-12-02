@@ -335,7 +335,7 @@ function canvasPaletteFromImage(image: HTMLImageElement): WebDynamicPalette {
  * without the proxy their palette silently falls back to the brand seeds. This
  * is what made "some songs" show a generic green background regardless of art.
  */
-function extractionCandidates(artwork: string): string[] {
+export function extractionCandidates(artwork: string): string[] {
   if (/^(blob:|data:)/i.test(artwork)) return [artwork];
   if (artwork.startsWith('/')) return [artwork];
   let url: URL;

@@ -4,16 +4,19 @@ import { useAnimatedColors, useTheme } from '@/src/theme';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { usePathname } from 'expo-router';
 import React, { memo, useCallback, useEffect, useMemo } from 'react';
-import { StyleSheet, View, type NativeSyntheticEvent } from 'react-native';
+import { StyleSheet, useWindowDimensions, View, type NativeSyntheticEvent } from 'react-native';
 import Animated, { Extrapolation, interpolate, processColor, useAnimatedProps, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ANDROID_DOCK_INSET, TAB_BAR_HEIGHT } from '../player/playerLayout';
+import { ANDROID_RAIL_INSET, ANDROID_RAIL_WIDTH, androidContentLeft, androidDockSides, TAB_BAR_HEIGHT, usesAndroidRail } from '../player/playerLayout';
 
 export const AndroidNavigationBar = memo(function AndroidNavigationBar({ state, descriptors, navigation }: BottomTabBarProps) {
     const { theme, isDark, config } = useTheme();
     const colors = useAnimatedColors();
     const expansion = usePlayerStore(s => s.expansion);
     const insets = useSafeAreaInsets();
+    const { width } = useWindowDimensions();
+    const rail = usesAndroidRail(width);
+    const railRight = androidContentLeft(width, insets);
     const pathname = usePathname();
     const forceSolid = useSharedValue(1);
     useEffect(() => {
@@ -50,18 +53,26 @@ export const AndroidNavigationBar = memo(function AndroidNavigationBar({ state, 
         surfaceColor: processColor(colors.surface.value) as number,
         shadeOpacity: 1 - Math.max(interpolate(expansion?.value ?? 0, [0, 0.12], [0, 0.94], Extrapolation.CLAMP), forceSolid.value * 0.94),
     }));
-    const exitStyle = useAnimatedStyle(() => ({
-        transform: [{ translateY: interpolate(expansion?.value ?? 0, [0, 0.32],
-            [0, TAB_BAR_HEIGHT + insets.bottom], Extrapolation.CLAMP) }],
-    }), [expansion, insets.bottom]);
+    // The dock drops below the screen as the player opens; the rail slides off the left edge.
+    const exitStyle = useAnimatedStyle(() => {
+        const out = interpolate(expansion?.value ?? 0, [0, 0.32], [0, 1], Extrapolation.CLAMP);
+        return { transform: rail ? [{ translateX: -railRight * out }] : [{ translateY: (TAB_BAR_HEIGHT + insets.bottom) * out }] };
+    }, [expansion, insets.bottom, rail, railRight]);
     if (!NativeNavigationBarView) return null;
+    if (rail) return (
+        <View style={[styles.railOuter, { width: railRight }]} pointerEvents="box-none">
+            <Animated.View style={[styles.rail, {
+                left: insets.left + ANDROID_RAIL_INSET, top: insets.top + ANDROID_RAIL_INSET, bottom: insets.bottom + ANDROID_RAIL_INSET,
+            }, exitStyle]}>
+                <NativeNavigationBarView style={styles.fill} items={items} activeKey={activeKey} vertical
+                    appearance={appearance} dark={isDark} animatedProps={animatedProps} onAction={onAction} />
+            </Animated.View>
+        </View>
+    );
     return (
         <View style={[styles.outer, { height: TAB_BAR_HEIGHT + insets.bottom }]} pointerEvents="box-none">
-            <Animated.View style={[styles.dock, {
-                left: Math.max(ANDROID_DOCK_INSET, insets.left + 8),
-                right: Math.max(ANDROID_DOCK_INSET, insets.right + 8),
-            }, exitStyle]}>
-                <NativeNavigationBarView style={styles.fill} items={items} activeKey={activeKey}
+            <Animated.View style={[styles.dock, androidDockSides(width, insets), exitStyle]}>
+                <NativeNavigationBarView style={styles.fill} items={items} activeKey={activeKey} vertical={false}
                     appearance={appearance} dark={isDark} animatedProps={animatedProps} onAction={onAction} />
             </Animated.View>
         </View>
@@ -70,5 +81,7 @@ export const AndroidNavigationBar = memo(function AndroidNavigationBar({ state, 
 const styles = StyleSheet.create({
     outer: { position: 'absolute', left: 0, right: 0, bottom: 0 },
     dock: { position: 'absolute', top: 4, height: TAB_BAR_HEIGHT - 8 },
+    railOuter: { position: 'absolute', left: 0, top: 0, bottom: 0 },
+    rail: { position: 'absolute', width: ANDROID_RAIL_WIDTH },
     fill: { flex: 1 },
 });

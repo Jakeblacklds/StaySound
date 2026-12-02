@@ -86,15 +86,18 @@ class EqualizerView(context: Context, appContext: AppContext) : ExpoView(context
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     private fun margins(top: Int) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) }
-    private fun color(key: String, fallback: Int) = runCatching { Color.parseColor(appearance[key]) }.getOrDefault(fallback)
-    private val primary get() = color("primary", 0xFFFFA31A.toInt())
-    private val ink get() = color("onSurface", Color.WHITE)
-    private val muted get() = color("onSurfaceVariant", 0xFF9A9A9A.toInt())
-    private val background get() = color("background", Color.BLACK)
-    private val onPrimary: Int get() {
-        val opaque = ColorUtils.setAlphaComponent(primary, 255)
-        return if (ColorUtils.calculateContrast(Color.WHITE, opaque) >= ColorUtils.calculateContrast(Color.BLACK, opaque)) Color.WHITE else Color.BLACK
-    }
+    private fun color(key: String, fallback: Int) = runCatching {
+        val raw = appearance[key]
+        if (raw.isNullOrBlank()) fallback else Color.parseColor(raw)
+    }.getOrDefault(fallback)
+    private val background get() = color("background", if (expo.modules.playerchrome.staySystemIsDark(context)) Color.BLACK else Color.WHITE)
+    private val isDark get() = expo.modules.playerchrome.stayIsDark(appearance, background)
+    private val primary get() = expo.modules.playerchrome.stayReadableAccent(color("primary", if (isDark) 0xFFFFA31A.toInt() else Color.rgb(17, 17, 19)), background, isDark)
+    private val ink get() = color("onSurface", if (isDark) Color.WHITE else Color.rgb(11, 11, 12))
+    private val muted get() = color("onSurfaceVariant", if (isDark) 0xFF9A9A9A.toInt() else Color.rgb(94, 94, 100))
+    private val surfaceVariant get() = color("surfaceVariant", if (isDark) Color.rgb(28, 28, 32) else Color.rgb(242, 242, 243))
+    private val outlineVariant get() = color("outlineVariant", expo.modules.playerchrome.stayHairline(ink, isDark))
+    private val onPrimary: Int get() = expo.modules.playerchrome.stayContrastInk(primary)
     private fun face(weight: Int) = ReactFontManager.getInstance().getTypeface("StaySound", weight, false, context.assets)
     private fun label(size: Float, weight: Int) = TextView(context).apply {
         textSize = size; includeFontPadding = false; typeface = face(weight)
@@ -108,8 +111,13 @@ class EqualizerView(context: Context, appContext: AppContext) : ExpoView(context
         view.setTextColor(if (selected) onPrimary else ink)
         view.background = GradientDrawable().apply {
             cornerRadius = dp(24).toFloat()
-            if (selected) setColor(primary) else setStroke(dp(1), ColorUtils.setAlphaComponent(ink, 46))
+            if (selected) setColor(primary)
+            else {
+                if (!isDark) setColor(surfaceVariant)
+                setStroke(dp(1).coerceAtLeast(1), if (isDark) ColorUtils.setAlphaComponent(ink, 46) else outlineVariant)
+            }
         }
+        view.foreground = expo.modules.playerchrome.stayRipple(primary, dp(24).toFloat(), onDark = if (selected) !isDark else isDark)
     }
     private fun english() = snapshot.optString("language") == "en"
     private fun text(es: String, en: String) = if (english()) en else es
@@ -122,6 +130,7 @@ class EqualizerView(context: Context, appContext: AppContext) : ExpoView(context
         val available = snapshot.optBoolean("available")
 
         backIcon.ink = ink
+        back.foreground = expo.modules.playerchrome.stayRipple(primary, dp(24).toFloat(), isDark)
         back.contentDescription = text("Volver a Ajustes", "Back to Settings")
         title.text = text("Ecualizador", "Equalizer"); title.setTextColor(ink)
         status.setTextColor(muted)
@@ -145,7 +154,12 @@ class EqualizerView(context: Context, appContext: AppContext) : ExpoView(context
         presetsTitle.visibility = curve.visibility
         presetScroll.visibility = curve.visibility
         if (app) {
-            curve.accent = primary; curve.ink = ink; curve.muted = muted; curve.typeface = face(700)
+            curve.accent = primary; curve.ink = ink; curve.muted = muted; curve.dark = isDark; curve.typeface = face(700)
+            curve.setPadding(dp(10), dp(10), dp(10), dp(10))
+            curve.background = if (isDark) null else GradientDrawable().apply {
+                setColor(surfaceVariant); cornerRadius = dp(20).toFloat()
+                setStroke(dp(1).coerceAtLeast(1), outlineVariant)
+            }
             curve.bands = readBands(snapshot.optJSONArray("bands") ?: JSONArray())
             curve.contentDescription = text("Curva del ecualizador, ${curve.bands.size} bandas", "Equalizer curve, ${curve.bands.size} bands")
             presetsTitle.text = text("Preajustes", "Presets"); presetsTitle.setTextColor(ink)

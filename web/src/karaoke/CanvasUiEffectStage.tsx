@@ -106,6 +106,8 @@ export interface CanvasUiAudioFrame {
   kick: number;
   hit: number;
   glow: number;
+  /** Slow section intensity, 0..1 (verse low, chorus high), when known. */
+  lift?: number;
 }
 
 export interface CanvasUiPalette {
@@ -116,6 +118,19 @@ export interface CanvasUiPalette {
   accent: string;
 }
 
+/**
+ * Where the synthetic cursor travels. `wander` loops around the middle of the
+ * stage; `rim` orbits close to the edges so the busiest part of a
+ * pointer-driven effect never sits behind text in the centre.
+ */
+export type CanvasUiPointerPath = 'wander' | 'rim';
+
+export type CanvasUiOptionsTuner = (
+  effect: CanvasUiEffectName,
+  audio: CanvasUiAudioFrame,
+  palette: CanvasUiPalette,
+) => CanvasUiOptions | null;
+
 interface CanvasUiEffectStageProps {
   effect: CanvasUiEffectName;
   palette: CanvasUiPalette;
@@ -123,9 +138,12 @@ interface CanvasUiEffectStageProps {
   className?: string;
   contentStyle?: CSSProperties;
   contentImageUrl?: string | null;
+  pointerPath?: CanvasUiPointerPath;
+  /** Replaces the default audio mapping for the effects it returns options for. */
+  tuneOptions?: CanvasUiOptionsTuner;
 }
 
-type CanvasUiOptions =
+export type CanvasUiOptions =
   | AsciifyOptions
   | BendOptions
   | BlazeOptions
@@ -226,7 +244,7 @@ function clamp(value: number, min = 0, max = 1): number {
   return Math.max(min, Math.min(max, value));
 }
 
-function hexToRgb(hex: string): [number, number, number] {
+export function hexToRgb(hex: string): [number, number, number] {
   const normalized = hex.replace('#', '').trim();
   const expanded = normalized.length === 3
     ? normalized.split('').map(character => character + character).join('')
@@ -240,7 +258,7 @@ function hexToRgb(hex: string): [number, number, number] {
   ];
 }
 
-function interpolateColor(
+export function interpolateColor(
   left: [number, number, number],
   right: [number, number, number],
   amount: number,
@@ -662,8 +680,9 @@ function effectOptions(
 function initialOptions(
   effect: CanvasUiEffectName,
   palette: CanvasUiPalette,
+  tuneOptions?: CanvasUiOptionsTuner,
 ): CanvasUiOptions {
-  return effectOptions(effect, {
+  const idle: CanvasUiAudioFrame = {
     bass: 0.2,
     mid: 0.2,
     treble: 0.16,
@@ -672,22 +691,44 @@ function initialOptions(
     kick: 0,
     hit: 0,
     glow: 0,
-  }, palette);
+    lift: 0.3,
+  };
+  return tuneOptions?.(effect, idle, palette) ?? effectOptions(effect, idle, palette);
+}
+
+/** The synthetic cursor's position as fractions of the stage. */
+function syntheticPointer(
+  path: CanvasUiPointerPath,
+  time: number,
+  audio: CanvasUiAudioFrame,
+): { x: number; y: number } {
+  if (path === 'rim') {
+    // One lap every ~48 s, breathing slightly in and out: close enough to the
+    // edges that a centred lyric only ever sees the tail of a trail.
+    const angle = time * 0.000131;
+    const breathe = Math.sin(time * 0.000047) * 0.03;
+    return {
+      x: 0.5 + Math.cos(angle) * (0.43 + breathe),
+      y: 0.5 + Math.sin(angle) * (0.39 + breathe),
+    };
+  }
+  return {
+    x: 0.5 + Math.sin(time * 0.00032) * (0.26 + audio.bass * 0.12),
+    y: 0.52 + Math.cos(time * 0.00041) * (0.18 + audio.mid * 0.1),
+  };
 }
 
 function dispatchSyntheticPointer(
   slot: EffectSlot,
+  path: CanvasUiPointerPath,
   time: number,
   audio: CanvasUiAudioFrame,
 ): void {
   if (!POINTER_DRIVEN_EFFECTS.has(slot.effect)) return;
   const rect = slot.content.getBoundingClientRect();
-  const x = rect.left + rect.width * (
-    0.5 + Math.sin(time * 0.00032) * (0.26 + audio.bass * 0.12)
-  );
-  const y = rect.top + rect.height * (
-    0.52 + Math.cos(time * 0.00041) * (0.18 + audio.mid * 0.1)
-  );
+  const point = syntheticPointer(path, time, audio);
+  const x = rect.left + rect.width * point.x;
+  const y = rect.top + rect.height * point.y;
   slot.content.dispatchEvent(new PointerEvent('pointermove', {
     bubbles: true,
     clientX: x,
@@ -701,6 +742,7 @@ function makeEffectSlot(
   root: HTMLDivElement,
   effect: CanvasUiEffectName,
   palette: CanvasUiPalette,
+  tuneOptions?: CanvasUiOptionsTuner,
   onContextLost?: () => void,
 ): EffectSlot | null {
   const source = root.querySelector<HTMLCanvasElement>('[data-canvasui-source]');
@@ -710,7 +752,7 @@ function makeEffectSlot(
   const cleanupCapture = installArtworkCaptureFallback(source, content);
   const instance = EFFECT_FACTORIES[effect](
     { source, content, output },
-    initialOptions(effect, palette),
+    initialOptions(effect, palette, tuneOptions),
   );
   if (!instance) {
     cleanupCapture();
@@ -741,6 +783,8 @@ export function CanvasUiEffectStage({
   className,
   contentStyle,
   contentImageUrl,
+  pointerPath = 'wander',
+  tuneOptions,
 }: CanvasUiEffectStageProps) {
   const rootsRef = useRef<Array<HTMLDivElement | null>>([]);
   const slotsRef = useRef<Array<EffectSlot | null>>([null, null]);
@@ -755,9 +799,13 @@ export function CanvasUiEffectStage({
   const effectRef = useRef(effect);
   const paletteRef = useRef(palette);
   const sampleAudioRef = useRef(sampleAudio);
+  const pointerPathRef = useRef(pointerPath);
+  const tuneOptionsRef = useRef(tuneOptions);
 
   paletteRef.current = palette;
   sampleAudioRef.current = sampleAudio;
+  pointerPathRef.current = pointerPath;
+  tuneOptionsRef.current = tuneOptions;
 
   const requestGlRebuild = useCallback(() => {
     const recovery = glRecoveryRef.current;
@@ -782,7 +830,13 @@ export function CanvasUiEffectStage({
   useEffect(() => {
     const root = rootsRef.current[0];
     if (!root) return;
-    const slot = makeEffectSlot(root, effectRef.current, paletteRef.current, requestGlRebuild);
+    const slot = makeEffectSlot(
+      root,
+      effectRef.current,
+      paletteRef.current,
+      tuneOptionsRef.current,
+      requestGlRebuild,
+    );
     if (!slot) return;
     slotsRef.current[0] = slot;
     // A rebuild restarts from slot 0, so the other slot must not stay lit.
@@ -799,15 +853,21 @@ export function CanvasUiEffectStage({
       for (const liveSlot of slotsRef.current) {
         if (!liveSlot) continue;
         liveSlot.instance.setOptions(
-          effectOptions(liveSlot.effect, audio, paletteRef.current),
+          tuneOptionsRef.current?.(liveSlot.effect, audio, paletteRef.current)
+            ?? effectOptions(liveSlot.effect, audio, paletteRef.current),
         );
-        dispatchSyntheticPointer(liveSlot, time, audio);
+        dispatchSyntheticPointer(liveSlot, pointerPathRef.current, time, audio);
         if (audio.kick > 0.72 && liveSlot.lastKick <= 0.72) {
           const rect = liveSlot.content.getBoundingClientRect();
+          // A kick lands where the cursor already is; on the rim path that
+          // keeps the splash away from the lyric.
+          const point = pointerPathRef.current === 'rim'
+            ? syntheticPointer('rim', time, audio)
+            : { x: 0.5, y: 0.52 };
           liveSlot.content.dispatchEvent(new PointerEvent('pointerdown', {
             bubbles: true,
-            clientX: rect.left + rect.width * 0.5,
-            clientY: rect.top + rect.height * 0.52,
+            clientX: rect.left + rect.width * point.x,
+            clientY: rect.top + rect.height * point.y,
             pointerId: 1,
             pointerType: 'mouse',
           }));
@@ -835,7 +895,13 @@ export function CanvasUiEffectStage({
     if (!nextRoot) return;
 
     slotsRef.current[nextIndex]?.instance.destroy();
-    const nextSlot = makeEffectSlot(nextRoot, effect, paletteRef.current, requestGlRebuild);
+    const nextSlot = makeEffectSlot(
+      nextRoot,
+      effect,
+      paletteRef.current,
+      tuneOptionsRef.current,
+      requestGlRebuild,
+    );
     if (!nextSlot) return;
     slotsRef.current[nextIndex] = nextSlot;
     activeIndexRef.current = nextIndex;
