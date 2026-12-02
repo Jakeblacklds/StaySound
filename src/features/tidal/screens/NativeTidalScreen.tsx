@@ -9,7 +9,7 @@ import type { TidalSourceTab } from '../model/tidalScreenTypes';
 import { router } from '@/src/navigation/navigation';
 import { getArtistInfo } from '@/src/services/artistApi';
 import { searchTidal, searchTidalCatalogAll, TIDAL_MIRROR_NAMES } from '@/src/services/tidalService';
-import { useLibraryStore, useNotificationStore, usePlayerStore, useSettingsStore } from '@/src/stores';
+import { useNotificationStore, useSettingsStore } from '@/src/stores';
 import { useTheme } from '@/src/theme';
 import type { TidalAlbum, TidalArtist, TidalCatalogSearch, TidalQuality, TidalTrack } from '@/src/types/audio';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
@@ -314,10 +314,9 @@ export default function NativeTidalScreen() {
                         rememberRecentItem({ kind: 'track', id: String(track.id), title: track.title,
                             subtitle: `Canción · ${track.artist}`, artwork: normalizeCardImageUri(track.artworkUrl) || undefined });
                     }
-                    // A downloaded song is immediately playable; the separate download target stays independent.
-                    const local = useLibraryStore.getState().tracks.get(`tidal_${track.id}`);
-                    if (local && event.action === 'track') {
-                        await usePlayerStore.getState().play(local, [local]);
+                    // Tapping the row plays (downloaded copy, else streaming); only the download button downloads.
+                    if (event.action === 'track') {
+                        await actions.handleStreamPlay(track);
                     } else {
                         await actions.handleSoulseekOnlyDownload(track);
                     }
@@ -326,7 +325,7 @@ export default function NativeTidalScreen() {
         };
         void run().catch(error => useNotificationStore.getState().showNotification(
             error instanceof Error ? error.message : 'No se pudo completar la acción.', 'error'));
-    }, [actions.handleSoulseekOnlyDownload, credentials.save, displayedTracks, fetchRecommendations,
+    }, [actions.handleSoulseekOnlyDownload, actions.handleStreamPlay, credentials.save, displayedTracks, fetchRecommendations,
         health.legacyMirrors, health.recommendedMirrors, search, openEntity, rememberRecentItem, forgetRecentItem,
         clearRecentItems, tracks]);
 
