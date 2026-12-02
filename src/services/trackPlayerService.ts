@@ -382,6 +382,7 @@ async function buildNativeTrack(
     id: track.id,
     mediaId: track.id,
     url: playbackUrl,
+    ...(track.userAgent ? { userAgent: track.userAgent } : {}),
     type: streamDescriptor.type,
     contentType: streamDescriptor.contentType,
     title: track.title || "Unknown Title",

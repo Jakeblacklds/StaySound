@@ -35,6 +35,8 @@ export interface Track {
     /** @internal Native MediaStore relative path used for deferred local/Tidal enrichment. */
     relativePath?: string;
     cloudOnly?: boolean;
+    /** Streams only: some hosts (googlevideo) answer only to the client that resolved the URL. */
+    userAgent?: string;
 }
 
 export interface Album {

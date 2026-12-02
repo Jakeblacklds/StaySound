@@ -143,6 +143,7 @@ module.exports = {
             './plugins/withAndroidNavigation',
             './plugins/withAndroidLargeScreens',
             './plugins/withAndroidCore',
+            './plugins/withCoreLibraryDesugaring',
             'expo-sqlite',
             [
                 'expo-media-library',

@@ -1,0 +1,31 @@
+apply plugin: 'com.android.library'
+apply plugin: 'expo-module-gradle-plugin'
+
+group = 'expo.modules.youtubeaudio'
+version = '1.0.0'
+
+dependencies {
+    // GPL-3.0-or-later. Talks to YouTube / YouTube Music the way NewPipe does.
+    implementation 'com.github.TeamNewPipe:NewPipeExtractor:v0.27.1'
+    implementation 'com.squareup.okhttp3:okhttp:4.9.2'
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs_nio:2.1.5'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+android {
+    namespace 'expo.modules.youtubeaudio'
+
+    defaultConfig {
+        versionCode 1
+        versionName '1.0.0'
+        consumerProguardFiles 'consumer-rules.pro'
+    }
+
+    compileOptions {
+        coreLibraryDesugaringEnabled true
+    }
+
+    lintOptions {
+        abortOnError false
+    }
+}
