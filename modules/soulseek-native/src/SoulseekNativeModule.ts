@@ -48,6 +48,7 @@ interface NativeSoulseekModule {
   isAvailable(): boolean;
   search(config: SoulseekNativeConfig, query: string, timeoutMs: number, maxResults: number): Promise<SoulseekNativeMatch[]>;
   download(config: SoulseekNativeConfig, match: SoulseekNativeMatch, outputPath: string): Promise<SoulseekNativeDownloadResult>;
+  login(config: SoulseekNativeConfig): Promise<boolean>;
   cancelActiveOperations(): Promise<void>;
 }
 
@@ -80,6 +81,11 @@ export async function downloadSoulseekNativeFile(
   outputPath: string,
 ): Promise<SoulseekNativeDownloadResult> {
   return requireSoulseekNativeModule().download(config, match, outputPath);
+}
+
+/** Opens (or reuses) the single session; rejects with the server's reason, e.g. INVALIDPASS. */
+export async function loginSoulseekNative(config: SoulseekNativeConfig): Promise<void> {
+  await requireSoulseekNativeModule().login(config);
 }
 
 export async function cancelSoulseekNativeOperations(): Promise<void> {

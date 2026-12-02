@@ -1,7 +1,8 @@
 import { useTidalDownload } from '@/src/hooks/useTidalDownload';
 import { hasPermissions, requestPermissions } from '@/src/services/fileScanner';
 import {
-    getSoulseekCredentials, searchSoulseekTracksByQuery, setSoulseekCredentials, type SoulseekSearchResult,
+    getSoulseekCredentials, searchSoulseekTracksByQuery, setSoulseekCredentials, verifySoulseekCredentials,
+    type SoulseekSearchResult,
 } from '@/src/services/soulseekDownloadService';
 import { useLibraryStore, useSettingsStore } from '@/src/stores';
 import { useOnboardingStore } from '@/src/stores/onboardingStore';
@@ -102,6 +103,12 @@ export default function NativeOnboardingScreen() {
                     return { connected: Boolean(saved), username: saved?.username ?? '' };
                 }
                 case 'credentials': {
+                    // Sign in first: a typo must show up here, not as a failed trial search.
+                    try {
+                        await verifySoulseekCredentials(payload.username, payload.password);
+                    } catch (error) {
+                        return { saved: false, error: error instanceof Error ? error.message : String(error) };
+                    }
                     await setSoulseekCredentials(payload.username, payload.password);
                     return { saved: true };
                 }

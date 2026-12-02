@@ -5,6 +5,7 @@ import {
   cancelSoulseekNativeOperations,
   downloadSoulseekNativeFile,
   isSoulseekNativeAvailable,
+  loginSoulseekNative,
   type SoulseekNativeConfig,
   type SoulseekNativeMatch,
   type SoulseekSearchIdentity,
@@ -169,6 +170,51 @@ export async function setSoulseekCredentials(username: string, password: string)
 
   await FileSystemStorage.setItem(SOULSEEK_CREDENTIALS_STORAGE_KEY, JSON.stringify(payload));
   soulseekCredentialsCache = payload;
+}
+
+/** Plain-language reason a sign-in failed; the server answers with codes like INVALIDPASS. */
+export function describeSoulseekLoginError(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error ?? '');
+  const upper = message.toUpperCase();
+  if (upper.includes('INVALIDPASS')) {
+    return 'La contraseña no coincide. Si ese usuario no es tuyo, elige otro nombre.';
+  }
+  if (upper.includes('INVALIDUSERNAME')) return 'Ese nombre de usuario no vale. Prueba con otro, sin espacios raros.';
+  if (/Espera \d+ s/.test(message)) {
+    const seconds = message.match(/Espera (\d+) s/)?.[1];
+    return `Soulseek pide esperar un poco antes de otro intento. Prueba en ${seconds} s.`;
+  }
+  if (message.includes('Otra sesion')) return 'Esta cuenta está abierta en otro dispositivo. Usa una cuenta distinta aquí.';
+  if (isSoulseekTimeoutError(error) || /resolve|unreachable|network|connect|socket/i.test(message)) {
+    return 'No se pudo conectar con Soulseek. Revisa tu conexión e inténtalo de nuevo.';
+  }
+  return 'Soulseek no aceptó la cuenta. Inténtalo de nuevo.';
+}
+
+/**
+ * Signs in with these credentials before they are saved, so a typo shows up where it was typed.
+ * Uses the single shared session (with its backoff), which the next search then reuses.
+ * Backends without a native client cannot check here; they find out on the first search.
+ */
+export async function verifySoulseekCredentials(username: string, password: string): Promise<void> {
+  const normalizedUsername = normalizeCredentialField(username);
+  const normalizedPassword = normalizeCredentialField(password);
+  if (!normalizedUsername || !normalizedPassword) throw new Error('Escribe un usuario y una contraseña.');
+  let backend: SoulseekBackend | null = null;
+  try { backend = getSoulseekBackend(); } catch { /* no backend yet: nothing to check against */ }
+  if (backend !== 'native') return;
+  const extra = getExtraConfig();
+  const staticConfig = (extra.soulseek && typeof extra.soulseek === 'object')
+    ? extra.soulseek as Record<string, unknown>
+    : {};
+  const { searchTimeoutMs: _timeout, maxResults: _max, ...config } = mapNativeConfig({
+    ...staticConfig, username: normalizedUsername, password: normalizedPassword,
+  });
+  try {
+    await loginSoulseekNative(config);
+  } catch (error) {
+    throw new Error(describeSoulseekLoginError(error));
+  }
 }
 
 function mapNativeConfig(raw: unknown): SoulseekRuntimeConfig {

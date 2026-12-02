@@ -45,6 +45,14 @@ internal class SoulseekSessionManager {
     download(match, outputPath).also { refreshShares() }
   }
 
+  /**
+   * Proves the credentials by opening (or reusing) the one session, so a wrong password is
+   * caught when it is typed. The open session is what the next search uses: no extra login.
+   */
+  fun connect(config: SoulseekConfig, cancelled: AtomicBoolean) {
+    withSession(config, cancelled) { }
+  }
+
   /** Periodic housekeeping, run on the worker thread between operations. */
   fun maintain() {
     val current = session ?: return

@@ -282,11 +282,12 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
             }
             OnboardingMachine.Step.account -> {
                 val stored = machine.connected && machine.password.isEmpty()
-                primary?.text = when { machine.saving -> "Guardando…"; stored -> "Continuar"; else -> "Guardar y continuar" }
+                primary?.text = when { machine.saving -> "Comprobando la cuenta…"; stored -> "Continuar"; else -> "Guardar y continuar" }
                 primary?.let { stylePill(it, stored || machine.canSave) }
                 status?.text = when {
                     machine.accountError.isNotEmpty() -> machine.accountError
                     stored -> "Ya hay una cuenta guardada. Puedes continuar o escribir otra."
+                    machine.saving -> "Entrando en Soulseek. Puede tardar unos segundos."
                     else -> ""
                 }
                 status?.setTextColor(if (machine.accountError.isNotEmpty()) errorColor else muted)

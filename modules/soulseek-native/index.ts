@@ -3,6 +3,7 @@ export {
   cancelSoulseekNativeOperations,
   downloadSoulseekNativeFile,
   isSoulseekNativeAvailable,
+  loginSoulseekNative,
   searchSoulseekNative,
 } from './src/SoulseekNativeModule';
 export type {

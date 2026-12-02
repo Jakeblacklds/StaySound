@@ -117,6 +117,29 @@ class SoulseekNativeModule : Module() {
       }
     }
 
+    AsyncFunction("login") { config: Map<String, Any?>, promise: Promise ->
+      val parsedConfig = SoulseekConfig.from(config)
+      val operationCancelled = AtomicBoolean(false)
+      val operationId = nextOperationId.incrementAndGet()
+
+      worker.execute {
+        if (operationId <= cancelledThroughOperationId.get()) {
+          promise.reject("ERR_SOULSEEK_LOGIN_CANCELLED", "Operacion Soulseek cancelada", null)
+          return@execute
+        }
+
+        activeCancellation.set(operationCancelled)
+        try {
+          sessions.connect(parsedConfig, operationCancelled)
+          promise.resolve(true)
+        } catch (error: Throwable) {
+          rejectOperationError(promise, "ERR_SOULSEEK_LOGIN", "ERR_SOULSEEK_LOGIN_CANCELLED", error)
+        } finally {
+          activeCancellation.compareAndSet(operationCancelled, null)
+        }
+      }
+    }
+
     AsyncFunction("cancelActiveOperations") {
       cancelledThroughOperationId.set(nextOperationId.get())
       activeCancellation.get()?.set(true)
