@@ -1,0 +1,553 @@
+/* The desktop shell: one navigation column, and the library at a size you can read from
+   your chair. Imported after collections.css. Mock: docs/previews/library-redesign.html */
+@media (min-width: 821px) {
+  .circ-app-shell {
+    --lib-column: 272px;
+    --lib-pad: 32px;
+    flex-direction: row;
+  }
+  .circ-app-shell.has-active-track { padding-bottom: var(--circ-player-height); }
+  .circ-app-shell .circ-content,
+  .circ-app-shell.has-active-track .circ-content { min-width: 0; padding-bottom: 0; }
+
+  /* ---------- column ---------- */
+  .lib-column {
+    display: flex;
+    flex: 0 0 var(--lib-column);
+    flex-direction: column;
+    min-height: 0;
+    padding: 12px 12px 0;
+    border-right: 1px solid var(--circ-hairline);
+    background: rgb(0 0 0 / 55%);
+    font-family: var(--circ-font);
+    view-transition-name: circ-navigation;
+  }
+  /* The native traffic lights sit over the top-left corner. */
+  html.tauri-shell.platform-macos .lib-column { padding-top: 46px; }
+
+  .lib-brand { display: flex; align-items: center; gap: 2px; padding: 0 0 8px 14px; }
+  .lib-brand strong { margin-right: auto; font-size: 23px; font-weight: 800; letter-spacing: -.02em; }
+  .lib-brand a,
+  .lib-brand button { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--text-secondary); }
+  .lib-brand a:hover,
+  .lib-brand button:hover { color: var(--text-primary); background: #1c1c1c; }
+
+  .lib-column-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; padding-bottom: 10px; }
+  .lib-column-scroll::-webkit-scrollbar { display: none; }
+  .lib-column h2 {
+    margin: 12px 0 4px;
+    padding: 12px 16px 2px;
+    border-top: 1px solid var(--circ-hairline);
+    color: var(--text-muted);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .lib-section {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    height: 42px;
+    padding: 0 16px;
+    border-radius: 99px;
+    color: var(--text-secondary);
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    text-align: left;
+  }
+  .lib-section:hover { color: var(--text-primary); background: #101010; }
+  .lib-section.on { color: var(--text-primary); }
+  .lib-section.on:hover { background: transparent; }
+  .lib-section.on svg { color: var(--accent); }
+  .lib-section em { margin-left: auto; color: var(--text-muted); font: 400 12px 'Space Mono', ui-monospace, monospace; }
+
+  .lib-playlists-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 12px 0 4px;
+    padding: 12px 4px 0 16px;
+    border-top: 1px solid var(--circ-hairline);
+    color: var(--text-secondary);
+    font-size: 15px;
+    font-weight: 600;
+  }
+  .lib-playlists-head button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 12px 7px 9px;
+    border: 1px solid #333;
+    border-radius: 99px;
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .lib-playlists-head button:hover { border-color: var(--text-primary); }
+  .lib-new-playlist { margin: 4px 4px 6px; }
+  .lib-new-playlist input,
+  .lib-menu input {
+    width: 100%;
+    height: 42px;
+    padding: 0 16px;
+    border: 1.5px solid var(--accent);
+    border-radius: 99px;
+    outline: none;
+    background: var(--circ-panel);
+    color: var(--text-primary);
+    font-size: 15px;
+  }
+  .lib-playlist {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    height: 52px;
+    margin-top: 2px;
+    padding: 0 10px;
+    border: 1.5px solid transparent;
+    border-radius: 99px;
+    text-align: left;
+    transition: background-color 160ms, border-color 160ms, transform 240ms var(--circ-ease-enter);
+  }
+  .lib-playlist:hover { background: #101010; }
+  .lib-playlist.on:hover { background: transparent; }
+  .lib-playlist > span:last-child { min-width: 0; }
+  .lib-playlist strong { display: block; overflow: hidden; font-size: 15.5px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+  .lib-playlist small { display: block; color: var(--text-muted); font-size: 13px; }
+  .lib-playlist .circ-art { flex: none; transition: transform 240ms var(--circ-ease-enter); }
+  body.lib-dragging, body.lib-dragging * { cursor: grabbing !important; user-select: none !important; -webkit-user-select: none !important; }
+  body.lib-dragging .lib-playlist[data-drop-playlist] { border: 1.5px dashed #3a3a3a; }
+  body.lib-dragging .lib-playlist.over {
+    border: 1.5px solid var(--accent);
+    background: color-mix(in srgb, var(--accent) 16%, transparent);
+    transform: scale(1.03);
+  }
+  body.lib-dragging .lib-playlist.over .circ-art { transform: scale(1.14) rotate(40deg); }
+  .lib-playlist.received small { color: var(--accent); }
+  .lib-playlist.received .circ-art { animation: libGulp 520ms var(--circ-ease-enter); }
+  @keyframes libGulp { 40% { transform: scale(1.22) rotate(140deg); } 100% { transform: rotate(360deg); } }
+
+  .lib-column-foot { flex: none; display: grid; gap: 8px; padding: 10px 0 12px; border-top: 1px solid var(--circ-hairline); }
+  .lib-foot-action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 40px;
+    border-radius: 99px;
+    background: var(--accent);
+    color: var(--text-on-accent);
+    font-size: 14px;
+    font-weight: 800;
+  }
+  .lib-get-app {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    height: 56px;
+    padding: 0 10px;
+    border: 1px solid #333;
+    border-radius: 99px;
+    text-align: left;
+  }
+  .lib-get-app:hover { border-color: var(--text-primary); }
+  .lib-get-app i { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--accent); color: var(--text-on-accent); }
+  .lib-get-app strong { display: block; font-size: 14.5px; font-weight: 800; }
+  .lib-get-app.on { border-color: #fff; background: #fff; color: #000; }
+
+  /* ---------- library chrome ---------- */
+  .lib-head { padding: 34px var(--lib-pad) 0; }
+  .lib-head h1,
+  .lib-playlist-head h1 { margin: 0; font-size: 48px; font-weight: 800; letter-spacing: -.035em; line-height: 1.05; }
+  .lib-head p,
+  .lib-playlist-head p { margin: 8px 0 0; color: var(--text-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+  .lib-playlist-head { display: flex; align-items: flex-end; gap: 28px; padding: 34px var(--lib-pad) 0; }
+  .lib-playlist-head .circ-art { flex: none; }
+  .lib-playlist-head > div { min-width: 0; }
+  .lib-playlist-head h1 { overflow-wrap: anywhere; }
+  .lib-rename {
+    width: min(520px, 100%);
+    border: 0;
+    border-bottom: 2px solid var(--accent);
+    outline: none;
+    background: transparent;
+    color: var(--text-primary);
+    font: 800 44px var(--circ-font);
+    letter-spacing: -.035em;
+  }
+
+  .lib-toolbar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 18px var(--lib-pad) 14px;
+    transition: background-color 160ms;
+  }
+  .lib-toolbar.stuck { background: #000; box-shadow: 0 1px 0 var(--circ-hairline); }
+  .lib-toolbar-sentinel { height: 1px; margin-bottom: -1px; }
+  /* The window-drag strip covers the top 34px on macOS; keep controls below it when stuck,
+     without moving them while the page is at rest. */
+  html.tauri-shell.platform-macos .lib-toolbar { margin-top: -20px; padding-top: 38px; }
+  html.tauri-shell.platform-macos .circ-app-shell .detail-view { padding-top: 42px; }
+  .lib-play {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: var(--text-on-accent);
+    transition: transform 160ms;
+  }
+  .lib-play:hover:not(:disabled) { transform: scale(1.06); }
+  .lib-play:disabled { opacity: .4; }
+  .lib-pill {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 9px;
+    height: 44px;
+    padding: 0 20px;
+    border: 1px solid #333;
+    border-radius: 99px;
+    font-size: 15px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .lib-pill:hover:not(:disabled) { border-color: var(--text-primary); }
+  .lib-pill:disabled { opacity: .4; }
+  .lib-sort { position: relative; display: flex; padding: 4px; border-radius: 99px; background: var(--circ-panel); }
+  .lib-sort button { height: 36px; padding: 0 14px; border-radius: 99px; color: var(--text-secondary); font-size: 14px; font-weight: 600; }
+  .lib-sort button { position: relative; transition: color 240ms; }
+  .lib-sort button.on { color: #000; }
+  .lib-search {
+    display: flex;
+    flex: 0 1 270px;
+    align-items: center;
+    gap: 10px;
+    min-width: 120px;
+    height: 44px;
+    margin-left: auto;
+    padding: 0 18px;
+    border-radius: 99px;
+    background: var(--circ-panel);
+    color: var(--text-muted);
+  }
+  .lib-search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+  .lib-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-size: 15px; }
+  .lib-search kbd { font-size: 11px; }
+  .lib-inline-options { display: flex; gap: 4px; }
+  .lib-inline-options button { height: 36px; padding: 0 14px; border-radius: 99px; background: var(--circ-panel); font-size: 14px; font-weight: 700; }
+  .lib-inline-options button:hover { background: #262626; }
+  .lib-inline-options button.danger { background: #c4302b; color: #fff; }
+
+  .lib-icon-button { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 50%; color: var(--text-secondary); }
+  .lib-icon-button:hover { color: var(--text-primary); background: #1c1c1c; }
+
+  /* ---------- rows ---------- */
+  .lib-rows { padding-bottom: 24px; container-type: inline-size; }
+  .lib-group { margin: 0; height: 48px; padding: 20px var(--lib-pad) 6px; color: var(--text-secondary); font-size: 15px; font-weight: 700; }
+  .lib-row {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1.5fr) minmax(0, 1fr) 104px 52px 44px;
+    align-items: center;
+    column-gap: 16px;
+    height: 76px;
+    margin: 0 16px;
+    padding: 0 8px 0 16px;
+    border-radius: 99px;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .lib-row:hover { background: #121212; }
+  .lib-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .lib-row.active { background: color-mix(in srgb, var(--accent) 11%, #000); }
+  .lib-art { position: relative; width: 56px; height: 56px; }
+  .lib-row.active .lib-art::after { content: ''; position: absolute; inset: -5px; border: 1.5px solid var(--accent); border-radius: 50%; }
+  .lib-row.active .lib-art .circ-art-disc { animation: libSpin 6s linear infinite; }
+  .lib-row.active:not(.playing) .lib-art .circ-art-disc { animation-play-state: paused; }
+  .lib-row.active .lib-art::before {
+    content: '';
+    position: absolute;
+    z-index: 1;
+    top: 50%;
+    left: 50%;
+    width: 9px;
+    height: 9px;
+    margin: -4.5px;
+    border-radius: 50%;
+    background: #000;
+  }
+  @keyframes libSpin { to { transform: rotate(360deg); } }
+  .lib-title { min-width: 0; }
+  .lib-title strong,
+  .lib-title small,
+  .lib-album { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lib-title strong { font-size: 17.5px; font-weight: 700; letter-spacing: -.01em; }
+  .lib-title small { margin-top: 2px; color: var(--text-secondary); font-size: 14.5px; }
+  .lib-row.active .lib-title strong { color: var(--accent); }
+  .lib-artist-link:hover { color: var(--text-primary); text-decoration: underline; }
+  .lib-album { color: var(--text-secondary); font-size: 14.5px; }
+  /* Technical data in mono, on a badge whose ends carry the logo's 40° cut. */
+  .lib-quality span {
+    display: inline-block;
+    padding: 4px 12px;
+    background: #1c1c1c;
+    clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+    color: var(--text-secondary);
+    font: 400 11px 'Space Mono', ui-monospace, monospace;
+    white-space: nowrap;
+  }
+  .lib-duration { color: var(--text-muted); font-size: 14px; font-variant-numeric: tabular-nums; text-align: right; }
+
+  @container (max-width: 780px) {
+    .lib-row { grid-template-columns: 56px minmax(0, 1fr) 104px 52px 44px; }
+    .lib-album { display: none; }
+  }
+  @container (max-width: 560px) {
+    .lib-row { grid-template-columns: 56px minmax(0, 1fr) 52px 44px; }
+    .lib-quality { display: none; }
+  }
+
+  .lib-empty { margin: 30px var(--lib-pad); padding: 40px; border: 1.5px dashed #333; border-radius: 32px; color: var(--text-secondary); font-size: 16px; line-height: 1.6; text-align: center; }
+  .lib-empty h2 { margin: 0 0 4px; color: var(--text-primary); font-size: 22px; font-weight: 800; }
+  .lib-empty p { margin: 0; }
+
+  .lib-radio { padding: 0 var(--lib-pad) 32px; }
+  .lib-radio .lib-head { padding: 34px 0 20px; }
+
+  .circ-app-shell .detail-view .lib-rows { margin: 14px calc(-1 * var(--circ-pad-x)) 0; }
+
+  /* ---------- album and artist discs ---------- */
+  .circ-app-shell .collection-albums,
+  .circ-app-shell .collection-artists {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 34px 28px;
+    padding: 14px var(--lib-pad) 40px;
+  }
+  .circ-app-shell .collection-albums .circ-tile,
+  .circ-app-shell .collection-artists .circ-tile { container-type: inline-size; position: relative; width: auto; justify-items: stretch; align-content: start; text-align: center; }
+  .circ-app-shell .collection-albums .circ-art,
+  .circ-app-shell .collection-artists .circ-art { position: relative; width: 100%; height: auto; aspect-ratio: 1; border-radius: 50%; cursor: pointer; }
+  .circ-app-shell .collection-albums .circ-art-disc,
+  .circ-app-shell .collection-artists .circ-art-disc { position: absolute; inset: 0; overflow: hidden; border-radius: 50%; transition: transform 320ms var(--circ-ease-enter); }
+  .circ-app-shell .collection-albums .circ-art-disc img,
+  .circ-app-shell .collection-artists .circ-art-disc img { width: 100%; height: 100%; object-fit: cover; }
+  .circ-app-shell .collection-albums .circ-tile:hover .circ-art-disc { transform: rotate(40deg); }
+  .circ-app-shell .collection-albums .circ-tile strong,
+  .circ-app-shell .collection-artists .circ-tile strong { display: block; min-height: 0; margin-top: 14px; overflow: hidden; font-size: 17px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+  .circ-app-shell .collection-albums .circ-tile small,
+  .circ-app-shell .collection-artists .circ-tile small { font-size: 14px; }
+  /* Sits over the disc's lower right: the disc is as tall as the tile is wide (100cqw). */
+  .lib-tile-play {
+    position: absolute;
+    z-index: 2;
+    top: calc(100cqw - 60px);
+    right: 6px;
+    display: grid;
+    place-items: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 50%);
+    color: var(--text-on-accent);
+    opacity: 0;
+    transition: opacity 200ms, transform 300ms var(--circ-ease-enter);
+  }
+  .circ-tile:hover .lib-tile-play,
+  .lib-tile-play:focus-visible { opacity: 1; }
+
+  /* ---------- Android download ---------- */
+  .lib-android { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 56px; padding: 64px 48px; }
+  .lib-android > div { flex: 1 1 320px; max-width: 460px; }
+  .lib-android h1 { margin: 0 0 28px; font-size: 46px; font-weight: 800; letter-spacing: -.035em; line-height: 1.05; }
+  .lib-qr { display: grid; flex: none; place-items: center; width: 320px; height: 320px; border-radius: 50%; background: #fff; }
+  .lib-qr svg { width: 200px; height: 200px; }
+
+  /* ---------- menu, notices, drag ghost (portalled to body) ---------- */
+  .lib-menu-scrim { position: fixed; inset: 0; z-index: 400; }
+  .lib-menu {
+    position: fixed;
+    z-index: 401;
+    width: 260px;
+    padding: 8px;
+    border: 1px solid #303030;
+    border-radius: 22px;
+    background: #191919;
+    box-shadow: 0 18px 50px rgb(0 0 0 / 65%);
+    color: #fff;
+    font-family: var(--circ-font);
+    animation: libPop 200ms var(--circ-ease-enter);
+  }
+  .lib-menu button { display: flex; align-items: center; gap: 12px; width: 100%; height: 42px; padding: 0 14px; border-radius: 99px; font-size: 15px; font-weight: 600; text-align: left; white-space: nowrap; }
+  .lib-menu button > span:not(.circ-art):not(.tail) { overflow: hidden; text-overflow: ellipsis; }
+  .lib-menu button .circ-art { flex: none; }
+  .lib-menu button:hover,
+  .lib-menu button:focus-visible,
+  .lib-menu button.hot { outline: none; background: #2a2a2a; }
+  .lib-menu .tail { display: flex; margin-left: auto; color: var(--text-muted); }
+  .lib-menu hr { margin: 6px 10px; border: 0; border-top: 1px solid #2c2c2c; }
+  .lib-menu-scroll { max-height: 260px; overflow-y: auto; }
+  @keyframes libPop { from { opacity: 0; transform: scale(.82); } }
+
+  .lib-notice {
+    position: fixed;
+    z-index: 402;
+    bottom: calc(var(--circ-player-height) + 80px);
+    left: 50%;
+    padding: 12px 22px;
+    border-radius: 99px;
+    background: #fff;
+    color: #000;
+    font: 700 15px var(--circ-font);
+    transform: translateX(-50%);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .lib-drag-ghost {
+    position: fixed;
+    z-index: 500;
+    top: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 300px;
+    overflow: hidden;
+    padding: 6px 18px 6px 6px;
+    border-radius: 99px;
+    background: #fff;
+    color: #000;
+    font: 700 14px var(--circ-font);
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  .lib-drag-ghost .circ-art-disc { display: block; flex: none; width: 36px; height: 36px; overflow: hidden; border-radius: 50%; }
+  .lib-drag-ghost .circ-art-disc img { width: 100%; height: 100%; object-fit: cover; }
+}
+
+/* ============================================================
+   Motion. Everything moves from where it was to where it is going.
+   ============================================================ */
+@media (min-width: 821px) {
+  /* Pages travel along the column's axis; details step in from the side and back out. */
+  html[data-motion-direction='down'] { --motion-route-x: 0px; --motion-route-y: 12px; --motion-old-x: 0px; --motion-old-y: 0px; }
+  html[data-motion-direction='up'] { --motion-route-x: 0px; --motion-route-y: -12px; --motion-old-x: 0px; --motion-old-y: 0px; }
+  html[data-motion-direction='forward'],
+  html[data-motion-direction='backward'] { --motion-route-y: 0px; --motion-old-y: 0px; }
+  .circ-app-shell .view { animation: none; }
+  html[data-motion-engine='fallback'] .circ-app-shell .view { animation: circRouteEnter 170ms var(--circ-ease-enter) both; }
+
+  /* The highlight: its two edges run on different clocks, so it stretches as it goes. */
+  .lib-thumb,
+  .lib-sort-thumb { position: absolute; opacity: 0; border-radius: 99px; pointer-events: none; }
+  .lib-thumb { background: #1c1c1c; transition: top 220ms var(--circ-ease-enter), bottom 220ms var(--circ-ease-enter), opacity 120ms; }
+  .lib-thumb[data-moving='down'] { transition: top 260ms var(--circ-ease-enter), bottom 170ms var(--circ-ease-enter), opacity 120ms; }
+  .lib-thumb[data-moving='up'] { transition: top 170ms var(--circ-ease-enter), bottom 260ms var(--circ-ease-enter), opacity 120ms; }
+  .lib-sort-thumb { background: #fff; transition: left 200ms var(--circ-ease-enter), right 240ms var(--circ-ease-enter); }
+  .lib-sort-thumb[data-moving='down'] { transition: right 200ms var(--circ-ease-enter), left 240ms var(--circ-ease-enter); }
+  .lib-thumb[data-instant='true'], .lib-sort-thumb[data-instant='true'] { transition: none; }
+  .lib-column-scroll > :not(.lib-thumb) { position: relative; }
+  .lib-section svg { transition: color 200ms, transform 320ms var(--circ-ease-enter); }
+  .lib-section:active svg { transform: scale(.86); }
+
+  /* The heading that scrolled away arrives in the bar. */
+  .lib-toolbar { gap: 12px; }
+  .lib-toolbar-title {
+    display: grid;
+    grid-template-columns: 0fr;
+    margin-right: -12px;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -.02em;
+    opacity: 0;
+    transform: translateY(14px);
+    transition: grid-template-columns 380ms var(--circ-ease-enter), margin 380ms var(--circ-ease-enter), opacity 200ms, transform 380ms var(--circ-ease-enter);
+  }
+  .lib-toolbar-title span { overflow: hidden; min-width: 0; max-width: 260px; text-overflow: ellipsis; white-space: nowrap; }
+  .lib-toolbar.stuck .lib-toolbar-title { grid-template-columns: 1fr; margin-right: 8px; opacity: 1; transform: none; }
+
+  .lib-row { transition: background-color 90ms; }
+  .lib-section { transition: color 90ms, background-color 90ms; }
+  .lib-more { grid-column: 1 / -1; height: 1px; }
+  .circ-app-shell .circ-content { transition: none; }
+  /* Off-screen tiles cost nothing until they come into view. */
+  .circ-app-shell .collection-albums .circ-tile,
+  .circ-app-shell .collection-artists .circ-tile { content-visibility: auto; contain-intrinsic-size: auto 260px; }
+  .circ-app-shell .detail-view, .circ-app-shell .dl-body { animation: none; }
+  .circ-app-shell .detail-header > *, .circ-app-shell .artist-mural > *, .circ-app-shell .artist-albums-section { animation: none; }
+  /* Home keeps its reveal, short and without filters to repaint. */
+  .circ-app-shell .circ-home-hero-art { animation: homeIn 260ms var(--circ-ease-enter) both; }
+  .circ-app-shell .circ-home-welcome-body > *, .circ-app-shell .circ-home-greeting-text { animation: none; }
+  @keyframes homeIn { from { opacity: 0; transform: scale(.97); } }
+  .lib-row .lib-art { transition: transform 160ms var(--circ-ease-enter); }
+  .lib-row:hover .lib-art { transform: scale(1.06); }
+  .lib-row:active .lib-art { transform: scale(.96); transition-duration: 120ms; }
+  .lib-row.active .lib-art::after { animation: libRing 300ms var(--circ-ease-enter); }
+  @keyframes libRing { from { inset: 6px; opacity: 0; } }
+  html[data-art-flight] .lib-row.active .lib-art::after { animation-delay: 300ms; animation-fill-mode: both; }
+  .lib-play, .lib-pill, .lib-icon-button, .lib-tile-play { transition: transform 240ms var(--circ-ease-enter), opacity 200ms, border-color 160ms, background-color 160ms; }
+  .lib-play:active:not(:disabled), .lib-pill:active:not(:disabled), .lib-icon-button:active { transform: scale(.94); }
+  .lib-tile-play { translate: 0 10px; transition: opacity 200ms, translate 320ms var(--circ-ease-enter), transform 120ms; }
+  .circ-tile:hover .lib-tile-play, .lib-tile-play:focus-visible { translate: 0 0; }
+
+  /* A new playlist opens its own space; its field and row unfold from the button. */
+  .lib-new-playlist { animation: libUnfold 320ms var(--circ-ease-enter); overflow: hidden; }
+  @keyframes libUnfold { from { height: 0; opacity: 0; } to { height: 42px; opacity: 1; } }
+  .lib-inline-options { animation: libFromLeft 280ms var(--circ-ease-enter); }
+  @keyframes libFromLeft { from { opacity: 0; transform: translateX(-12px); clip-path: inset(0 100% 0 0 round 99px); } to { clip-path: inset(0 0 0 0 round 99px); } }
+
+  .lib-notice { animation: libNotice 360ms var(--circ-ease-enter); }
+  @keyframes libNotice { from { opacity: 0; translate: 0 24px; } }
+  .lib-menu { animation: libPop 150ms var(--circ-ease-enter); }
+}
+
+@media (min-width: 821px) and (prefers-reduced-motion: reduce) {
+  .lib-thumb, .lib-sort-thumb, .lib-toolbar-title, .lib-row .lib-art, .lib-tile-play { transition: none !important; }
+  .lib-row.active .lib-art::after, .lib-new-playlist, .lib-inline-options,
+  .lib-notice, .circ-app-shell .view { animation: none !important; }
+}
+
+/* Narrower windows: a slimmer column, and the toolbar gives up labels before anything else. */
+@media (min-width: 821px) and (max-width: 1099.98px) {
+  .circ-app-shell { --lib-column: 228px; --lib-pad: 22px; }
+  .lib-section { gap: 10px; padding: 0 12px; font-size: 16px; }
+  .lib-brand { padding-left: 8px; }
+  .lib-brand strong { font-size: 19px; }
+  .lib-brand a { display: none; }
+  .lib-get-app strong { font-size: 13px; }
+  .lib-head h1, .lib-playlist-head h1 { font-size: 38px; }
+  .lib-playlist-head .circ-art { width: 120px !important; height: 120px !important; }
+  .lib-toolbar { flex-wrap: wrap; }
+  .lib-toolbar .lib-pill span { display: none; }
+  .lib-toolbar .lib-pill { padding: 0 12px; }
+  .lib-search kbd { display: none; }
+}
+
+/* Short windows (Tauri allows 640px): tighten the column so playlists stay in view. */
+@media (min-width: 821px) and (max-height: 719.98px) {
+  .lib-section { height: 34px; font-size: 15px; }
+  .lib-column h2 { margin-top: 6px; padding-top: 8px; }
+  .lib-playlists-head { margin-top: 6px; padding-top: 8px; }
+  .lib-get-app { height: 44px; }
+  .lib-get-app i { width: 30px; height: 30px; }
+  .lib-get-app small { display: none; }
+  .lib-column-foot { padding: 6px 0 8px; }
+}
+
+@media (min-width: 821px) and (prefers-reduced-motion: reduce) {
+  .lib-row.active .lib-art .circ-art-disc,
+  .lib-playlist.received .circ-art,
+  .lib-menu { animation: none !important; }
+  .lib-playlist, .lib-playlist .circ-art, .circ-art-disc, .lib-tile-play { transition: none !important; }
+}

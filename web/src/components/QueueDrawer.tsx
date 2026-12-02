@@ -54,7 +54,7 @@ export function QueueDrawer({ queue, currentIndex, isPlaying, onPlayIndex, onClo
         <div className="queue-list">
           {queue.length === 0 ? (
             <div style={{ padding: '40px 20px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              La cola está vacía. Reproduce una canción para empezar.
+              Cola vacía
             </div>
           ) : (
             queue.map((track, index) => {

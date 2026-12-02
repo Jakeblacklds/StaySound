@@ -108,6 +108,19 @@ export async function syncAndroidEqualizerFromSettings(): Promise<EqualizerCapab
             return refreshAndroidEqualizerCapabilities(false);
         }
 
+        // Skip redundant AudioEffect Binder queries during track transitions when the
+        // player's audioSessionId and desired curve have not changed (EqualizerEngine
+        // also observes session changes natively).
+        if (lastSyncedAudioSessionId !== null && store.equalizerCapabilities?.attached) {
+            const currentSessionId = await nativeEqualizerModule.getAudioSessionId();
+            if (currentSessionId > 0 && currentSessionId === lastSyncedAudioSessionId) {
+                const currentMerged = mergeStoredBandLevels(store.equalizerCapabilities.bands, equalizer.bandLevels);
+                if (JSON.stringify(currentMerged) === lastAppliedBandsSignature) {
+                    return store.equalizerCapabilities;
+                }
+            }
+        }
+
         const attached = normalizeCapabilities(await nativeEqualizerModule.attachToCurrentSession());
         store.setEqualizerCapabilities(attached);
 

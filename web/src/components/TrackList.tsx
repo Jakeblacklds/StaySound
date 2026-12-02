@@ -109,10 +109,6 @@ export const TrackList = memo(function TrackList({
       <section className={isDesktopViewport ? 'circ-empty-state' : 'empty-state'}>
         <div className="empty-state-icon"><MusicNoteIcon size={54} /></div>
         <h2>{isImporting ? 'Importando música...' : 'Importa tu biblioteca'}</h2>
-        <p>
-          En laptop puedes abrir una carpeta completa. En mobile selecciona archivos de audio
-          desde el selector del navegador.
-        </p>
         {onImport && !isImporting && (
           <button className="btn btn-primary" onClick={onImport}>Importar música</button>
         )}

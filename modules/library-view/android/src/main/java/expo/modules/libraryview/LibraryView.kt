@@ -655,9 +655,19 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
                 else {
                     val source = catalog.songs
                     val options = playbackOptions
-                    LibraryPlaybackController.instance?.play("library") {
-                        PlaybackPlan.create(source.mapNotNull { it.playback }, entry.id,
-                            options["shuffle"] as? Boolean ?: false,
+                    val shuffle = options["shuffle"] as? Boolean ?: false
+                    val playableSongs = source.mapNotNull { it.playback?.takeIf(PlaybackTrack::playable) }
+                    val signature = "library:${playableSongs.size}:${playableSongs.firstOrNull()?.id.orEmpty()}:${playableSongs.lastOrNull()?.id.orEmpty()}"
+                    LibraryPlaybackController.instance?.play(
+                        origin = "library",
+                        targetId = entry.id,
+                        contextSignature = signature,
+                        shuffle = shuffle,
+                        lastPlayableId = playableSongs.lastOrNull()?.id,
+                        resolveSingleTrack = { entry.playback },
+                    ) {
+                        PlaybackPlan.create(playableSongs, entry.id,
+                            shuffle,
                             (options["contextLimit"] as? Number)?.toInt() ?: 700,
                             (options["recentIds"] as? List<*>)?.filterIsInstance<String>() ?: emptyList())
                     }

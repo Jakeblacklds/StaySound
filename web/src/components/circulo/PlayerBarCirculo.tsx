@@ -1,10 +1,9 @@
 import { type CSSProperties, useRef } from 'react';
-import type { Playlist, Track } from '@staysound/types/audio';
+import type { Track } from '@staysound/types/audio';
 import { formatDuration } from '@staysound/services/metadataService';
 import {
   NextIcon,
   PlayPauseIcon,
-  PlaylistIcon,
   PreviousIcon,
   QueueIcon,
   RepeatIcon,
@@ -45,8 +44,8 @@ interface PlayerBarCirculoProps {
   onStartRadio: () => void;
   isRadioLoading?: boolean;
   queueOpen: boolean;
-  playlists: Playlist[];
-  onAddToPlaylist?: (playlistId: string, trackId: string) => void;
+  /** Opens the song menu (add to playlist, queue, album…) at a viewport point. */
+  onMore: (x: number, y: number, anchor: { x: number; y: number }, disc: Element | null) => void;
   /** The full player is covering the app, so the bar drops what it duplicates. */
   fullPlayerOpen: boolean;
   /** Desktop, a file a phone can play: pass it to a phone on the Wi‑Fi. */
@@ -81,8 +80,7 @@ export function PlayerBarCirculo({
   onStartRadio,
   isRadioLoading = false,
   queueOpen,
-  playlists,
-  onAddToPlaylist,
+  onMore,
   fullPlayerOpen,
   onSendNearby,
 }: PlayerBarCirculoProps) {
@@ -101,10 +99,6 @@ export function PlayerBarCirculo({
   const durationSeconds = duration / 1000;
   const volumePercent = Math.round(Math.max(0, Math.min(1, volume)) * 100);
   const VolumeIcon = volume === 0 ? VolumeMuteIcon : volume < 0.5 ? VolumeLowIcon : VolumeHighIcon;
-  const availablePlaylists = playlists.filter(
-    playlist => !playlist.readonly && !playlist.trackIds.includes(currentTrack.id),
-  );
-  const hasPlaylistAction = playlists.length > 0 && Boolean(onAddToPlaylist);
 
   const volumeControl = (
     <div className="circ-pb-volume">
@@ -207,36 +201,27 @@ export function PlayerBarCirculo({
             <span className="circ-pb-utility-label">Pasar</span>
           </button>
         ) : null}
+        <button
+          type="button"
+          className="circ-pb-utility"
+          aria-haspopup="menu"
+          aria-label={`Más opciones de ${currentTrack.title}`}
+          onClick={event => {
+            const box = event.currentTarget.getBoundingClientRect();
+            onMore(
+              box.right - 260,
+              box.top - 8,
+              { x: box.left + box.width / 2, y: box.top + box.height / 2 },
+              discRef.current?.querySelector('.circ-art-disc') ?? null,
+            );
+          }}
+        >
+          <StayIcon name="more" size={22} />
+          <span className="circ-pb-utility-label">Más</span>
+        </button>
         {/* A divider separates two things; in the immersive bar volume has moved
             left, so nothing may follow the last utility. */}
-        {hasPlaylistAction || !fullPlayerOpen ? <span className="circ-pb-divider" /> : null}
-        {playlists.length > 0 && onAddToPlaylist ? (
-          <>
-            {/* A native <select> under an invisible overlay: the chrome matches the
-                buttons beside it, and picking a playlist gets the platform's own
-                menu instead of a popover with its own focus and dismiss rules. */}
-            <label
-              className={`circ-pb-utility circ-pb-playlist ${availablePlaylists.length === 0 ? 'busy' : ''}`}
-            >
-              <PlaylistIcon size={22} />
-              <span className="circ-pb-utility-label">Playlist</span>
-              <select
-                value=""
-                disabled={availablePlaylists.length === 0}
-                onChange={event => onAddToPlaylist(event.currentTarget.value, currentTrack.id)}
-                aria-label={`Agregar ${currentTrack.title} a playlist`}
-              >
-                <option value="">
-                  {availablePlaylists.length > 0 ? 'Agregar a playlist' : 'Ya está en tus playlists'}
-                </option>
-                {availablePlaylists.map(playlist => (
-                  <option key={playlist.id} value={playlist.id}>{playlist.name}</option>
-                ))}
-              </select>
-            </label>
-            {fullPlayerOpen ? null : <span className="circ-pb-divider" />}
-          </>
-        ) : null}
+        {fullPlayerOpen ? null : <span className="circ-pb-divider" />}
         {fullPlayerOpen ? null : (
           <>
             <button type="button" className={`circ-pb-utility ${queueOpen ? 'active' : ''}`} onClick={onOpenQueue} aria-label="Cola">

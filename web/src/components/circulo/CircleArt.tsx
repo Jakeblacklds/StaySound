@@ -56,7 +56,7 @@ export function CircleArt({ size = 118, src, hue = 30, ring = false, ringGap = 5
       } as CSSProperties}
     >
       <span aria-label={label} className="circ-art-disc" style={!src ? { background: artGradient(hue) } : undefined}>
-        {src ? <img src={src} alt="" loading="lazy" /> : null}
+        {src ? <img src={src} alt="" loading="lazy" decoding="async" /> : null}
       </span>
     </span>
   );

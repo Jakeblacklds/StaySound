@@ -178,13 +178,7 @@ export function GetAppPanel() {
   return (
     <section className="getapp-panel">
       <header className="getapp-hero">
-        <span className="getapp-hero-kicker">Aplicaciones nativas</span>
-        <h2>StaySound fuera del navegador</h2>
-        <p>
-          Esta versión web reproduce y organiza tu biblioteca. Las apps de escritorio y
-          Android añaden lo que un navegador no puede hacer: descargas P2P por Soulseek,
-          acceso directo a tu carpeta de música y sincronización en segundo plano.
-        </p>
+        <h2>Descargar StaySound</h2>
       </header>
 
       <div className="getapp-grid">

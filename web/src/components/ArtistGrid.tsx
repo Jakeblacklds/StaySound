@@ -1,37 +1,54 @@
 import type { Artist, Track } from '@staysound/types/audio';
-import type { CSSProperties } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { PlayIcon } from './icons';
 import { hueFromId } from './circulo/CircleArt';
+import { useProgressive } from '../hooks/useProgressive';
+import { useListMotion } from '../motion/useListMotion';
 import { useIsDesktopViewport } from '../hooks/useIsDesktopViewport';
 
 interface ArtistGridProps {
   artists: Artist[];
   tracks: Track[];
   onSelectArtist: (artist: Artist, origin?: HTMLElement) => void;
+  onPlayArtist?: (artist: Artist) => void;
 }
 
-export function ArtistGrid({ artists, tracks, onSelectArtist }: ArtistGridProps) {
+export function ArtistGrid({ artists, tracks, onSelectArtist, onPlayArtist }: ArtistGridProps) {
   const isDesktopViewport = useIsDesktopViewport();
+  const covers = useMemo(() => {
+    const byArtist = new Map<string, string>();
+    for (const track of tracks) {
+      if (track.artistId && track.artwork && !byArtist.has(track.artistId)) byArtist.set(track.artistId, track.artworkThumb ?? track.artwork);
+    }
+    return byArtist;
+  }, [tracks]);
+  const coverOf = (artist: Artist) => artist.artwork ?? covers.get(artist.id);
+  const { count, sentinelRef, more } = useProgressive(artists.length);
+  const shown = artists.slice(0, count);
+  const gridRef = useListMotion<HTMLElement>(shown.map(item => item.id).join());
 
   if (artists.length === 0) {
     return (
       <section className={isDesktopViewport ? 'circ-empty-state' : 'empty-state'}>
         <div className="empty-state-icon">◎</div>
         <h2>No hay artistas todavía</h2>
-        <p>Importa música local para organizarlos automáticamente.</p>
       </section>
     );
   }
 
   if (isDesktopViewport) {
     return (
-      <section className="circ-tile-grid">
-        {artists.map(artist => {
-          const artistArtwork = artist.artwork
-            || tracks.find(t => t.artistId === artist.id && t.artwork)?.artwork;
+      <section ref={gridRef} className="circ-tile-grid collection-artists">
+        {shown.map(artist => {
+          const artistArtwork = coverOf(artist);
           const transitionKey = artist.id.replace(/[^a-zA-Z0-9_-]/g, '-');
           return (
-            <div key={artist.id} className="circ-tile">
+            <div key={artist.id} data-flip-key={artist.id} className="circ-tile">
+              {onPlayArtist ? (
+                <button type="button" className="lib-tile-play" aria-label={`Reproducir ${artist.name}`} onClick={() => onPlayArtist(artist)}>
+                  <PlayIcon size={24} />
+                </button>
+              ) : null}
               <span
                 role="button"
                 tabIndex={0}
@@ -43,7 +60,7 @@ export function ArtistGrid({ artists, tracks, onSelectArtist }: ArtistGridProps)
                 onKeyDown={event => { if (event.key === 'Enter') onSelectArtist(artist, event.currentTarget); }}
               >
                 <span className="circ-art-disc">
-                  {artistArtwork ? <img src={artistArtwork} alt="" loading="lazy" /> : (
+                  {artistArtwork ? <img src={artistArtwork} alt="" loading="lazy" decoding="async" /> : (
                     <span style={{ background: `oklch(0.3 0.12 ${hueFromId(artist.id)})`, width: '100%', height: '100%', display: 'grid', placeItems: 'center', color: 'var(--text-primary)', fontWeight: 700, fontSize: '1.4rem' }}>
                       {artist.name.slice(0, 1).toUpperCase()}
                     </span>
@@ -59,6 +76,7 @@ export function ArtistGrid({ artists, tracks, onSelectArtist }: ArtistGridProps)
             </div>
           );
         })}
+        {more ? <div ref={sentinelRef} className="lib-more" aria-hidden="true" /> : null}
       </section>
     );
   }

@@ -1,10 +1,8 @@
 /**
  * Release catalog for the "Consigue la app" page.
  *
- * Binaries live in a separate PUBLIC GitHub repo (this one is private, so its own
- * release assets aren't downloadable without a token). Publish a release there and
- * attach the artifacts — the page classifies them by file name, so there is no
- * manifest to keep in sync:
+ * Publish installers to the StaySound repository's GitHub Releases.
+ * The page classifies the attached assets by file name:
  *
  *   *.apk                        → Android
  *   *.msi / *-setup.exe / *.exe  → Windows
@@ -14,7 +12,7 @@
  * the Supabase manifest that `npm run android:publish:release` already writes.
  */
 
-const DEFAULT_RELEASES_REPO = 'Jakeblacklds/staysound-releases';
+const DEFAULT_RELEASES_REPO = 'Jakeblacklds/StaySound';
 
 const DEFAULT_ANDROID_MANIFEST_URL =
   'https://ucrtwqwaaadgjoerhgwg.supabase.co/storage/v1/object/public/staysound-releases/android/prod/manifest.json';
@@ -25,7 +23,6 @@ const RELEASES_REPO = env.VITE_RELEASES_REPO || DEFAULT_RELEASES_REPO;
 const ANDROID_MANIFEST_URL = env.VITE_APP_RELEASES_MANIFEST_URL || DEFAULT_ANDROID_MANIFEST_URL;
 
 export const RELEASES_PAGE_URL = `https://github.com/${RELEASES_REPO}/releases`;
-/** Where "star us" points: the public repo. The source repo is private. */
 export const GITHUB_REPO_URL = `https://github.com/${RELEASES_REPO}`;
 
 export type ReleasePlatform = 'android' | 'windows' | 'macos';

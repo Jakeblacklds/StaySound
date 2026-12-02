@@ -704,7 +704,7 @@ export function FullPlayer({
               </div>
             ) : (
               <div className="lyrics-state">
-                <p className="no-lyrics-msg">Las letras aparecerán aquí al reproducir una canción.</p>
+                <p className="no-lyrics-msg">Sin letra</p>
               </div>
             )}
           </div>

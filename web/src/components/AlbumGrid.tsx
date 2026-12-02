@@ -1,8 +1,10 @@
 import type { Album, Track } from '@staysound/types/audio';
-import type { CSSProperties } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { PlayIcon } from './icons';
 import { hueFromId } from './circulo/CircleArt';
 import { MotionArtwork } from './MotionArtwork';
+import { useProgressive } from '../hooks/useProgressive';
+import { useListMotion } from '../motion/useListMotion';
 import { useIsDesktopViewport } from '../hooks/useIsDesktopViewport';
 
 // Tiles paint at 118px (Círculo) to ~150px (collections); 360 is both the
@@ -17,17 +19,22 @@ interface AlbumGridProps {
   albums: Album[];
   tracks: Track[];
   onSelectAlbum: (album: Album, origin?: HTMLElement) => void;
+  onPlayAlbum?: (album: Album, origin?: HTMLElement | null) => void;
 }
 
-export function AlbumGrid({ albums, tracks, onSelectAlbum }: AlbumGridProps) {
+export function AlbumGrid({ albums, tracks, onSelectAlbum, onPlayAlbum }: AlbumGridProps) {
   const isDesktopViewport = useIsDesktopViewport();
+  const covers = useMemo(() => new Map(tracks.filter(track => track.artwork).map(track => [track.id, track.artworkThumb ?? track.artwork!])), [tracks]);
+  const coverOf = (album: Album) => album.artworkThumb ?? album.artwork ?? covers.get(album.tracks.find(id => covers.has(id)) ?? '');
+  const { count, sentinelRef, more } = useProgressive(albums.length);
+  const shown = albums.slice(0, count);
+  const gridRef = useListMotion<HTMLElement>(shown.map(item => item.id).join());
 
   if (albums.length === 0) {
     return (
       <section className={isDesktopViewport ? 'circ-empty-state' : 'empty-state'}>
         <div className="empty-state-icon">◈</div>
         <h2>No hay álbumes todavía</h2>
-        <p>Importa música local para construir tu biblioteca.</p>
       </section>
     );
   }
@@ -37,13 +44,17 @@ export function AlbumGrid({ albums, tracks, onSelectAlbum }: AlbumGridProps) {
   // depends on them for the shared-element open animation into AlbumDetail.
   if (isDesktopViewport) {
     return (
-      <section className="circ-tile-grid collection-albums">
-        {albums.map(album => {
-          const albumArtwork = album.artwork
-            || tracks.find(t => album.tracks.includes(t.id) && t.artwork)?.artwork;
+      <section ref={gridRef} className="circ-tile-grid collection-albums">
+        {shown.map(album => {
+          const albumArtwork = coverOf(album);
           const transitionKey = album.id.replace(/[^a-zA-Z0-9_-]/g, '-');
           return (
-            <div key={album.id} className="circ-tile">
+            <div key={album.id} data-flip-key={album.id} className="circ-tile">
+              {onPlayAlbum ? (
+                <button type="button" className="lib-tile-play" aria-label={`Reproducir ${album.name}`} onClick={event => onPlayAlbum(album, event.currentTarget.parentElement)}>
+                  <PlayIcon size={24} />
+                </button>
+              ) : null}
               <span
                 role="button"
                 tabIndex={0}
@@ -68,7 +79,7 @@ export function AlbumGrid({ albums, tracks, onSelectAlbum }: AlbumGridProps) {
                       album={album.name}
                       size={TILE_MOTION_WIDTH}
                     >
-                      <img src={albumArtwork} alt="" loading="lazy" />
+                      <img src={albumArtwork} alt="" loading="lazy" decoding="async" />
                     </MotionArtwork>
                   ) : (
                     <span style={{ background: `oklch(0.3 0.12 ${hueFromId(album.id)})`, width: '100%', height: '100%', display: 'grid', placeItems: 'center', color: 'var(--text-primary)', fontWeight: 700, fontSize: '1.4rem' }}>
@@ -86,6 +97,7 @@ export function AlbumGrid({ albums, tracks, onSelectAlbum }: AlbumGridProps) {
             </div>
           );
         })}
+        {more ? <div ref={sentinelRef} className="lib-more" aria-hidden="true" /> : null}
       </section>
     );
   }

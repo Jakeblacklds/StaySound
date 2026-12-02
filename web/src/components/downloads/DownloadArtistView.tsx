@@ -89,7 +89,6 @@ export function DownloadArtistView({
       <header className={`dl-hero artist ${artist?.artworkUrl ? 'has-backdrop' : ''}`.trim()} style={heroStyle}>
         <DlArtwork src={artist?.artworkUrl} label={artist?.name ?? 'Artista'} round className="dl-hero-art" />
         <div className="dl-hero-copy">
-          <p className="dl-eyebrow">Artista</p>
           <h1>{artist?.name ?? 'Cargando…'}</h1>
           <div className="dl-hero-stats">
             {albums.length > 0 && <span>{albums.length} {albums.length === 1 ? 'álbum' : 'álbumes'}</span>}

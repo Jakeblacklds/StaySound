@@ -80,6 +80,7 @@ interface WebLibraryState {
   previous: () => void;
   seek: (position: number) => void;
   playAtIndex: (index: number) => void;
+  enqueue: (track: Track, where: 'next' | 'last') => void;
   setVolume: (volume: number) => void;
   cycleRepeatMode: () => void;
   toggleShuffle: () => void;
@@ -843,6 +844,7 @@ export const useWebLibraryStore = create<WebLibraryState>((set, get) => ({
   previous: () => webAudioEngine.previous(),
   seek: position => webAudioEngine.seek(position),
   playAtIndex: index => webAudioEngine.playAtIndex(index),
+  enqueue: (track, where) => webAudioEngine.enqueue(track, where),
   setVolume: volume => {
     webAudioEngine.setVolume(volume);
     const audio = webAudioEngine.getState();

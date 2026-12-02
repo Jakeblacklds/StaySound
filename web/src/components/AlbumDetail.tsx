@@ -3,6 +3,7 @@ import type { Album, Artist, Track } from '@staysound/types/audio';
 import type { CSSProperties } from 'react';
 import { balancedShuffle } from '@staysound/services/shuffle';
 import { PlayIcon, ShuffleIcon } from './icons';
+import { TrackRows } from './circulo/library/TrackRows';
 import { useIsDesktopViewport } from '../hooks/useIsDesktopViewport';
 
 interface AlbumDetailProps {
@@ -63,7 +64,6 @@ export function AlbumDetail({ album, tracks, activeTrackId, isPlaying, onPlay, o
           )}
         </div>
         <div className="detail-meta">
-          <p className="eyebrow">Álbum</p>
           <h2
             data-motion-id={`album-detail-title-${transitionKey}`}
             style={{ viewTransitionName: `album-title-${transitionKey}` } as CSSProperties}
@@ -103,36 +103,46 @@ export function AlbumDetail({ album, tracks, activeTrackId, isPlaying, onPlay, o
         </div>
       </div>
 
-      <div className={`track-list ${isDesktopViewport ? 'circ' : ''}`}>
-        {albumTracks.map((track, index) => {
-          const active = activeTrackId === track.id;
-          return (
-            <button
-              key={track.id}
-              className={`track-row ${active ? 'active' : ''}`}
-              onClick={event => onPlay(track, playableTracks, event.currentTarget)}
-            >
-              <span className="track-index">
-                {active && isPlaying ? '▮▮' : track.trackNumber ?? index + 1}
-              </span>
-              <span className="track-thumb">
-                {track.artwork ? (
-                  <img src={track.artwork} alt="" loading="lazy" />
-                ) : (
-                  <span className="track-thumb-letter">
-                    {track.title.slice(0, 1).toUpperCase()}
-                  </span>
-                )}
-              </span>
-              <span className="track-main">
-                <strong>{track.title}</strong>
-                <small>{track.artist}</small>
-              </span>
-              <span className="track-meta">{formatDuration(track.duration)}</span>
-            </button>
-          );
-        })}
-      </div>
+      {isDesktopViewport ? (
+        <TrackRows
+          tracks={albumTracks}
+          activeTrackId={activeTrackId}
+          isPlaying={isPlaying}
+          onPlay={(track, queue) => onPlay(track, queue)}
+          inAlbum
+        />
+      ) : (
+        <div className={`track-list ${isDesktopViewport ? 'circ' : ''}`}>
+          {albumTracks.map((track, index) => {
+            const active = activeTrackId === track.id;
+            return (
+              <button
+                key={track.id}
+                className={`track-row ${active ? 'active' : ''}`}
+                onClick={event => onPlay(track, playableTracks, event.currentTarget)}
+              >
+                <span className="track-index">
+                  {active && isPlaying ? '▮▮' : track.trackNumber ?? index + 1}
+                </span>
+                <span className="track-thumb">
+                  {track.artwork ? (
+                    <img src={track.artwork} alt="" loading="lazy" />
+                  ) : (
+                    <span className="track-thumb-letter">
+                      {track.title.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                </span>
+                <span className="track-main">
+                  <strong>{track.title}</strong>
+                  <small>{track.artist}</small>
+                </span>
+                <span className="track-meta">{formatDuration(track.duration)}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

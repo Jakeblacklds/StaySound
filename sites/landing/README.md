@@ -15,7 +15,7 @@ npm run dev
 
 ## De dónde salen las descargas
 
-`app/release.ts` lee el último release del repo público `Jakeblacklds/staysound-releases` (el mismo que usa la página "Consigue la app" de la versión web) **al construir el sitio**. Después de publicar un release nuevo hay que volver a desplegar para que la página lo muestre.
+`app/release.ts` lee el último release del repo público `Jakeblacklds/StaySound` (el mismo que usa la página "Consigue la app" de la versión web) **al construir el sitio**. Después de publicar un release nuevo hay que volver a desplegar para que la página lo muestre.
 
 Variables opcionales:
 

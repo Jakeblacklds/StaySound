@@ -1,0 +1,206 @@
+/* Descargas y Radio: the same discs, rows and pills as the library.
+   Mock: docs/previews/downloads-radio.html. Imported after library.css. */
+
+/* ---------- pieces both shells use ---------- */
+.dl-title { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 34px var(--lib-pad, 20px) 4px; }
+.dl-title h1 { margin: 0; font-size: 48px; font-weight: 800; letter-spacing: -.035em; line-height: 1.18; }
+.dl-chips { display: flex; align-items: center; gap: 10px; }
+.dl-chip-status { display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 14px; font-weight: 700; }
+.dl-chip-button { display: inline-flex; align-items: center; gap: 8px; max-width: 240px; height: 38px; overflow: hidden; padding: 0 16px; border-radius: 99px; background: #141414; color: var(--text-primary); font-size: 14px; font-weight: 700; white-space: nowrap; }
+.dl-chip-button:hover { background: #222; }
+
+.dl-queue { padding: 4px var(--lib-pad, 20px) 8px; }
+.dl-queue > header { display: flex; align-items: center; justify-content: flex-end; gap: 14px; margin-bottom: 8px; color: var(--text-muted); font-size: 13.5px; font-weight: 700; }
+.dl-queue > header button { color: var(--text-secondary); font-weight: 700; }
+.dl-queue > header button:hover { color: var(--text-primary); }
+.dl-jobs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(380px, 100%), 1fr)); gap: 12px; max-height: 420px; overflow-y: auto; }
+.dl-job { align-self: start; border-radius: 40px; background: #101010; animation: dlArrive 200ms cubic-bezier(.16, 1, .3, 1); }
+.dl-job.open { border-radius: 28px; }
+.dl-job-row { display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 8px; }
+.dl-job-main { display: flex; flex: 1; align-items: center; gap: 16px; min-width: 0; text-align: left; }
+/* The ring is the disc's own rim: progress fills it clockwise. */
+.dl-job-disc { position: relative; flex: none; width: 68px; height: 68px; padding: 4px; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--p, 0) * 360deg), #303030 0); }
+.dl-job-disc .dl-art { display: block; width: 60px; height: 60px; overflow: hidden; border: 3px solid #101010; border-radius: 50% !important; }
+.dl-job-disc::after { content: ''; position: absolute; top: 50%; left: 50%; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: #000; }
+.dl-job.is-resolving .dl-art, .dl-job.is-downloading .dl-art { animation: dlSpin 2.4s linear infinite; }
+.dl-job-copy { display: block; flex: 1; min-width: 0; }
+.dl-job-copy strong { display: block; overflow: hidden; font-size: 16.5px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.dl-job-copy small { display: block; margin-top: 2px; color: var(--accent); font: 400 12px 'Space Mono', ui-monospace, monospace; }
+.dl-job.is-queued small { color: var(--text-muted); }
+.dl-job.is-error small { color: var(--danger, #f87171); }
+.dl-steps { display: flex; gap: 3px; height: 4px; margin-top: 8px; }
+.dl-steps i { flex: 1; background: #303030; clip-path: polygon(3px 0, 100% 0, calc(100% - 3px) 100%, 0 100%); transition: background-color 300ms; }
+.dl-steps i.on { background: var(--accent); }
+.dl-steps i.now { background: var(--accent); animation: dlPulse 1s ease-in-out infinite; }
+.dl-job-retry { height: 34px; padding: 0 14px; border-radius: 99px; background: #222; font-size: 13px; font-weight: 700; }
+.dl-job-remove { display: grid; flex: none; place-items: center; width: 36px; height: 36px; border-radius: 50%; color: var(--text-secondary); }
+.dl-job-remove:hover { background: #222; color: var(--text-primary); }
+.dl-job-detail { padding: 0 22px 16px; font-size: 13.5px; line-height: 1.5; }
+.dl-job-detail p { margin: 0 0 4px; }
+.dl-job-detail .muted, .dl-job-detail ol { color: var(--text-muted); }
+.dl-job-detail code { display: block; margin: 6px 0; overflow-wrap: anywhere; color: var(--danger, #f87171); font-size: 12px; }
+.dl-job-detail ol { max-height: 140px; margin: 8px 0 0; overflow-y: auto; padding: 0; list-style: none; font-size: 12.5px; }
+.dl-job-detail time { margin-right: 10px; font-variant-numeric: tabular-nums; }
+@keyframes dlSpin { to { transform: rotate(360deg); } }
+@keyframes dlPulse { 50% { opacity: .35; } }
+@keyframes dlArrive { from { opacity: 0; translate: 0 -16px; } }
+
+@media (min-width: 821px) {
+  /* ---------- column badge ---------- */
+  .lib-section em.lib-badge { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: conic-gradient(var(--accent) calc(var(--p) * 360deg), #333 0); }
+  .lib-badge b { display: grid; place-items: center; width: 21px; height: 21px; border-radius: 50%; background: #000; color: #fff; font-size: 11px; }
+  .lib-section.received svg { color: var(--accent); animation: libGulp 600ms var(--circ-ease-enter); }
+
+  /* ---------- Descargas ---------- */
+  .circ-app-shell .downloads-panel.dl-panel { --dl-gutter: var(--lib-pad); padding-bottom: 32px; }
+  .circ-app-shell .dl-header { padding: 14px var(--lib-pad); border: 0; background: transparent; -webkit-backdrop-filter: none; backdrop-filter: none; transition: background-color 160ms, padding 160ms; }
+  .circ-app-shell .dl-header.stuck { background: #000; box-shadow: 0 1px 0 var(--circ-hairline); }
+  /* Clear of the window-drag strip once it sticks to the top. */
+  html.tauri-shell.platform-macos .circ-app-shell .dl-header.stuck { padding-top: 38px; }
+  .dl-sentinel { height: 1px; margin-bottom: -1px; }
+  .circ-app-shell .dl-search-field { flex: 1; width: auto; max-width: none; height: 56px; padding: 0 24px; gap: 14px; border: 0; border-radius: 99px; background: #141414; }
+  .circ-app-shell .dl-search-field:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+  .circ-app-shell .dl-search-field input { font-size: 18px; }
+  .circ-app-shell .dl-nav-arrow { width: 44px; height: 44px; background: transparent; }
+  .circ-app-shell .dl-nav-arrow:hover:not(:disabled) { background: #1c1c1c; }
+  .dl-nav-arrow.forward svg { transform: scaleX(-1); }
+
+  .circ-app-shell .dl-filters { position: relative; display: inline-flex; gap: 0; margin: 4px var(--lib-pad) 8px; padding: 4px; border-radius: 99px; background: #141414; }
+  .circ-app-shell .dl-filters button { position: relative; height: 36px; padding: 0 18px; border: 0; border-radius: 99px; background: transparent; color: var(--text-secondary); font-size: 14px; font-weight: 600; transition: color 240ms; }
+  .circ-app-shell .dl-filters button:hover { color: var(--text-primary); background: transparent; }
+  .circ-app-shell .dl-filters button.active { background: transparent; color: #000; }
+  .dl-filters-thumb { position: absolute; border-radius: 99px; background: #fff; pointer-events: none; transition: left 320ms var(--circ-ease-enter), right 420ms var(--circ-ease-enter); }
+  .dl-filters-thumb[data-instant='true'] { transition: none; }
+
+  /* Each section brings the page gutter itself. */
+  .circ-app-shell .dl-body, .circ-app-shell .dl-browse, .circ-app-shell .dl-detail { padding-left: 0; padding-right: 0; }
+  .circ-app-shell .dl-track-main .dl-inline-link, .circ-app-shell .dl-hero-artist { padding: 0; margin-left: 0; }
+  .circ-app-shell .dl-section { margin: 0; padding: 0; }
+  .circ-app-shell .dl-section-head { padding: 22px var(--lib-pad) 10px; margin: 0; }
+  .circ-app-shell .dl-section-head h2 { font-size: 18px; font-weight: 800; }
+  .circ-app-shell .dl-overview { display: block; padding: 0; }
+
+  .circ-app-shell .dl-top-result { display: flex; align-items: center; gap: 30px; width: 100%; min-height: 0; padding: 16px var(--lib-pad) 0; border: 0; background: transparent; text-align: left; }
+  .circ-app-shell .dl-top-result-art { flex: none; width: 168px; height: 168px; border-radius: 50%; }
+  .circ-app-shell .dl-top-result-title { font-size: 42px; font-weight: 800; letter-spacing: -.035em; line-height: 1.1; }
+  .circ-app-shell .dl-top-result-go { display: none; }
+  .circ-app-shell .dl-top-result-art-btn { flex: none; }
+
+  .circ-app-shell .dl-track-list { gap: 0; padding: 0 16px; }
+  .circ-app-shell .dl-track-row { column-gap: 16px; min-height: 76px; padding: 0 8px 0 16px; border: 0; border-radius: 99px; box-shadow: none; opacity: 1; }
+  .circ-app-shell .dl-track-row.has-art { grid-template-columns: 56px minmax(0, 1fr) auto 52px 44px; }
+  .circ-app-shell .dl-track-row.has-index { grid-template-columns: 32px minmax(0, 1fr) auto 52px 44px; }
+  .circ-app-shell .dl-track-row.has-index.has-art { grid-template-columns: 32px 56px minmax(0, 1fr) auto 52px 44px; }
+  .circ-app-shell .dl-track-list.compact .dl-track-row { min-height: 76px; padding-left: 16px; border-radius: 99px; }
+  .circ-app-shell .dl-track-row:hover { background: #121212; }
+  .circ-app-shell .dl-track-art { width: 56px; height: 56px; border-radius: 50%; }
+  .circ-app-shell .dl-track-main strong { font-size: 17.5px; font-weight: 700; }
+  .circ-app-shell .dl-track-main small { font-size: 14.5px; }
+  .circ-app-shell .dl-track-quality { padding: 4px 12px; border: 0; border-radius: 0; background: #1c1c1c; clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%); font: 400 11px 'Space Mono', ui-monospace, monospace; }
+  .circ-app-shell .dl-track-time { font-size: 14px; }
+
+  /* The row's button is a disc: outline to get it, its rim fills while it comes, solid when home. */
+  .circ-app-shell .dl-btn.compact { position: relative; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid #383838; border-radius: 50%; background: transparent; }
+  .circ-app-shell button.dl-btn.compact:hover { border-color: #fff; }
+  .circ-app-shell button.dl-btn.compact:active { transform: scale(.9); }
+  .circ-app-shell .dl-btn.compact.is-active { border-color: transparent; }
+  .circ-app-shell .dl-btn.compact.is-active .progress-ring { position: absolute; inset: 0; width: 44px; height: 44px; }
+  .circ-app-shell .dl-btn.compact.is-active .progress-ring circle { stroke-width: 1.2; }
+  .dl-btn.compact em { font: 400 11px 'Space Mono', ui-monospace, monospace; }
+  .circ-app-shell .dl-btn.compact.is-done { border-color: var(--accent); background: var(--accent); color: var(--text-on-accent); animation: libGulp 500ms var(--circ-ease-enter); }
+  .circ-app-shell .dl-btn.compact.is-error { border-color: var(--danger, #f87171); color: var(--danger, #f87171); }
+
+  .circ-app-shell .dl-card-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 28px 24px; padding: 6px var(--lib-pad) 12px; }
+  .circ-app-shell .dl-card-grid.single-row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 158px; overflow-x: auto; }
+  .circ-app-shell .dl-card { align-items: center; padding: 0; border: 0; background: transparent; text-align: center; }
+  .circ-app-shell .dl-card:hover { background: transparent; }
+  .circ-app-shell .dl-card .dl-art { width: 100%; height: auto; aspect-ratio: 1; border-radius: 50%; transition: transform 320ms var(--circ-ease-enter); }
+  .circ-app-shell .dl-card:hover .dl-art { transform: rotate(40deg); }
+  .circ-app-shell .dl-card strong { margin-top: 12px; font-size: 15.5px; font-weight: 800; }
+
+  .circ-app-shell .dl-recent-grid { display: flex; flex-wrap: wrap; gap: 28px 24px; padding: 6px var(--lib-pad); }
+  .circ-app-shell .dl-recent-item { position: relative; display: block; width: 150px; padding: 0; border: 0; background: transparent; }
+  .circ-app-shell .dl-recent-open { display: grid; gap: 12px; width: 100%; padding: 0; text-align: center; }
+  .circ-app-shell .dl-recent-open .dl-art { width: 150px; height: 150px; border-radius: 50%; }
+  .circ-app-shell .dl-recent-query-icon { display: grid; place-items: center; background: #141414; }
+  .circ-app-shell .dl-recent-forget { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: #222; opacity: 0; }
+  .circ-app-shell .dl-recent-item:hover .dl-recent-forget, .circ-app-shell .dl-recent-forget:focus-visible { opacity: 1; }
+
+  .circ-app-shell .dl-detail { padding-top: 0; }
+  .circ-app-shell .dl-hero { padding: 16px var(--lib-pad) 18px; gap: 30px; }
+  .circ-app-shell .dl-hero .dl-hero-art { width: 184px; height: 184px; border-radius: 50%; }
+  .circ-app-shell .dl-hero-copy h1 { font-size: 46px; font-weight: 800; letter-spacing: -.035em; }
+  .circ-app-shell .dl-hero.has-backdrop { background-image: none; }
+  .circ-app-shell .dl-hero.has-backdrop::before, .circ-app-shell .dl-hero.has-backdrop::after { display: none; }
+  .circ-app-shell .dl-btn.primary { height: 50px; padding: 0 24px; border: 0; border-radius: 99px; font-size: 15px; font-weight: 800; }
+  .circ-app-shell .dl-message { margin: 0 var(--lib-pad) 8px; border-radius: 99px; }
+
+  /* ---------- Radio ---------- */
+  .radio { padding-bottom: 32px; }
+  .radio-search { display: flex; align-items: center; gap: 14px; height: 56px; margin: 18px var(--lib-pad) 0; padding: 0 24px; border-radius: 99px; background: #141414; color: var(--text-muted); }
+  .radio-search:focus-within { box-shadow: 0 0 0 2px var(--accent); }
+  .radio-search input { flex: 1; min-width: 0; border: 0; outline: none; background: transparent; color: var(--text-primary); font-size: 18px; }
+
+  .radio-station { display: flex; align-items: center; gap: 48px; padding: 38px var(--lib-pad) 12px calc(var(--lib-pad) + 18px); }
+  .radio-station h2 { margin: 0; overflow-wrap: anywhere; font-size: clamp(34px, 4vw, 52px); font-weight: 800; letter-spacing: -.035em; line-height: 1.05; }
+  .radio-station p { margin: 8px 0 0; color: var(--text-muted); font-size: 14px; }
+  .radio-actions { display: flex; align-items: center; gap: 12px; margin-top: 18px; }
+  .radio-orbit { position: relative; flex: none; width: 208px; height: 208px; }
+  .radio-orbit::before, .radio-orbit::after { content: ''; position: absolute; inset: -9px; border: 1.5px solid var(--accent); border-radius: 50%; opacity: .8; }
+  .radio-orbit::after { inset: -19px; opacity: .3; }
+  .radio-orbit .circ-art-disc { display: block; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; }
+  .radio-orbit.spinning .circ-art-disc { animation: libSpin 8s linear infinite; }
+
+  .radio-moods,
+  .radio-seeds { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 24px; padding: 28px var(--lib-pad) 0; }
+  .radio-seeds { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); padding-top: 6px; }
+  .radio-moods button,
+  .radio-seeds button { min-width: 0; text-align: center; }
+  .radio-moods .circ-art,
+  .radio-seeds .circ-art { width: 100% !important; height: auto !important; aspect-ratio: 1; }
+  .radio-moods .circ-art-disc,
+  .radio-seeds .circ-art-disc { display: block; width: 100%; height: 100%; overflow: hidden; border-radius: 50%; transition: transform 320ms var(--circ-ease-enter); }
+  .radio-moods button:hover .circ-art-disc,
+  .radio-seeds button:hover .circ-art-disc { transform: rotate(40deg); }
+  .radio-moods img, .radio-seeds img, .radio-orbit img, .radio-row img { width: 100%; height: 100%; object-fit: cover; }
+  .radio-moods strong,
+  .radio-seeds strong { display: block; margin-top: 12px; overflow: hidden; font-size: 16px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+  .radio-seeds small { display: block; overflow: hidden; color: var(--text-secondary); font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+  /* Once tuned, the moods step back into a small row under the station. */
+  .radio.tuned .radio-moods { display: flex; gap: 20px; padding-top: 30px; }
+  .radio.tuned .radio-moods button { width: 76px; }
+  .radio-moods button.on .circ-art-disc { outline: 1.5px solid var(--accent); outline-offset: 4px; }
+  .radio-moods button.on strong { color: var(--accent); }
+
+  .radio-group { margin: 0; padding: 30px var(--lib-pad) 10px; font-size: 18px; font-weight: 800; }
+  .radio-message { margin: 18px var(--lib-pad) 0; color: var(--text-secondary); }
+  .radio-rows { padding: 0 16px; }
+  .radio-row { display: flex; align-items: center; gap: 8px; height: 76px; padding: 0 8px 0 16px; border-radius: 99px; }
+  .radio-row:hover { background: #121212; }
+  .radio-row.active { background: color-mix(in srgb, var(--accent) 11%, #000); }
+  .radio-row.active strong { color: var(--accent); }
+  .radio-row-main { display: flex; flex: 1; align-items: center; gap: 16px; min-width: 0; text-align: left; }
+  .radio-row-main .circ-art { flex: none; }
+  .radio-row-main > span:last-child { min-width: 0; }
+  .radio-row-main strong, .radio-row-main small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .radio-row-main strong { font-size: 17.5px; font-weight: 700; }
+  .radio-row-main small { color: var(--text-secondary); font-size: 14.5px; }
+  .radio-row-time { width: 52px; color: var(--text-muted); font-size: 14px; font-variant-numeric: tabular-nums; text-align: right; }
+}
+
+@media (min-width: 821px) and (max-width: 1099.98px) {
+  .circ-app-shell .downloads-panel .dl-title h1 { font-size: 38px; }
+  .radio-moods, .radio-seeds { gap: 16px; }
+  .circ-app-shell .dl-track-quality { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dl-job, .dl-job .dl-art, .dl-steps i.now, .radio-station, .radio-orbit.spinning .circ-art-disc,
+  .lib-section.received svg, .circ-app-shell .dl-hero .dl-hero-art { animation: none !important; }
+  .dl-filters-thumb, .radio-moods .circ-art-disc, .radio-seeds .circ-art-disc { transition: none !important; }
+}
+
+/* Rails scroll inside themselves; the page itself only ever scrolls down. */
+@media (min-width: 821px) {
+  .circ-app-shell .circ-content { overflow-x: hidden; }
+}

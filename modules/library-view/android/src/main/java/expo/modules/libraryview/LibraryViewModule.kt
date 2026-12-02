@@ -30,6 +30,18 @@ class LibraryViewModule : Module() {
             }
         }.runOnQueue(Queues.MAIN)
         AsyncFunction("cancelPendingPlayback") { LibraryPlaybackController.instance?.cancelPending() }.runOnQueue(Queues.MAIN)
+        AsyncFunction("replaceAroundCurrent") { beforeJson: String, afterJson: String, expectedCurrentId: String, promise: Promise ->
+            val controller = LibraryPlaybackController.instance
+            if (controller == null) {
+                promise.resolve(false)
+            } else {
+                val parseList = { raw: String ->
+                    val arr = JSONArray(raw)
+                    (0 until arr.length()).map { PlaybackTrack.parse(arr.getJSONObject(it)) }
+                }
+                controller.replaceAroundCurrent(parseList(beforeJson), parseList(afterJson), expectedCurrentId, promise)
+            }
+        }.runOnQueue(Queues.MAIN)
         View(LibraryView::class) {
             Events("onAction")
             Prop("catalog") { view: LibraryView, value: String -> view.setCatalog(value) }

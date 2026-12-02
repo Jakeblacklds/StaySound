@@ -1,6 +1,7 @@
 import type { CatalogSearch, CatalogTopResult } from '../../downloads/monochromeCatalog';
 import type { RecentCatalogItem } from '../../downloads/recentCatalogItems';
 import { recentItemKey } from '../../downloads/recentCatalogItems';
+import { useSlidingThumb } from '../../motion/useSlidingThumb';
 import { ChevronRightIcon, CloseIcon, DownloadIcon, SearchIcon } from '../icons';
 import {
   CatalogAlbumCard,
@@ -135,7 +136,7 @@ function RecentItems({
   return (
     <section className="dl-section dl-recents">
       <DlSectionHeader
-        title="Búsquedas recientes"
+        title="Recientes"
         action={<button className="dl-text-btn" onClick={onClear}>Borrar todo</button>}
       />
       <div className="dl-recent-grid">
@@ -197,6 +198,7 @@ export function DownloadBrowseView({
   onRetry: () => void;
   api: DownloadsCatalogApi;
 }) {
+  const filtersRef = useSlidingThumb<HTMLElement>(':scope > .active', `${filter}:${Boolean(results)}`);
   const tracks = results?.tracks ?? [];
   const albums = results?.albums ?? [];
   const artists = results?.artists ?? [];
@@ -244,14 +246,7 @@ export function DownloadBrowseView({
             />
           )
           : (
-            <section className="dl-empty">
-              <span className="dl-empty-icon"><SearchIcon size={30} /></span>
-              <h2>Busca música para descargar</h2>
-              <p>
-                Escribe un artista, una canción o un álbum: los resultados aparecen mientras
-                escribes. Soulseek trae el archivo y lo guarda en tu biblioteca local.
-              </p>
-            </section>
+            null
           )}
       </div>
     );
@@ -262,7 +257,6 @@ export function DownloadBrowseView({
       <section className="dl-empty">
         <span className="dl-empty-icon"><DownloadIcon size={30} /></span>
         <h2>Sin resultados para “{query}”</h2>
-        <p>Revisa la ortografía, usa menos palabras o prueba con el nombre del artista.</p>
       </section>
     );
   }
@@ -280,7 +274,8 @@ export function DownloadBrowseView({
 
   return (
     <div className={`dl-browse ${isSearching ? 'is-refreshing' : ''}`.trim()}>
-      <nav className="dl-filters" aria-label="Filtrar resultados">
+      <nav className="dl-filters" aria-label="Filtrar resultados" ref={filtersRef}>
+        <span className="dl-filters-thumb" data-thumb aria-hidden="true" />
         {DOWNLOAD_FILTERS.filter(item => item.id === 'all' || counts[item.id] > 0).map(item => (
           <button
             key={item.id}
@@ -298,7 +293,6 @@ export function DownloadBrowseView({
           <div className={`dl-overview ${top ? '' : 'no-top'}`.trim()}>
             {top && (
               <section className="dl-section dl-overview-top">
-                <DlSectionHeader title="Mejor resultado" />
                 <TopResultCard top={top} api={api} />
               </section>
             )}

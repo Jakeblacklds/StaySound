@@ -1,12 +1,10 @@
-# Builds the Windows desktop app and publishes it to the PUBLIC releases repo.
+# Builds the Windows desktop app and publishes it to the StaySound release.
 #
 # Windows can't be cross-compiled from macOS: rustls pulls in `ring`, whose C sources
 # need the MSVC headers. So the installer is built on a real Windows runner here rather
 # than locally.
 #
 # Required repository secrets:
-#   RELEASES_TOKEN                       PAT with `repo` scope on Jakeblacklds/staysound-releases
-#                                        (GITHUB_TOKEN can't write to another repository)
 #   TAURI_SIGNING_PRIVATE_KEY            contents of ~/.tauri/staysound-updater.key
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD   its passphrase, or "" if the key has none
 name: Build Windows
@@ -15,9 +13,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag in the public releases repo (e.g. v1.0.0)'
+        description: 'Existing StaySound release tag (e.g. v1.1.1)'
         required: true
-        default: 'v1.0.0'
       publish:
         description: 'Upload the installers to that release'
         type: boolean
@@ -27,9 +24,13 @@ jobs:
   build:
     runs-on: windows-latest
     timeout-minutes: 60
+    permissions:
+      contents: write
 
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
 
       - uses: actions/setup-node@v4
         with:
@@ -89,18 +90,19 @@ jobs:
           name: staysound-windows
           path: dist-windows/*
 
-      - name: Publish to releases repo
+      - name: Upload installers to the StaySound release
         if: ${{ inputs.publish }}
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
-          REPO: Jakeblacklds/staysound-releases
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          VERSION: ${{ steps.collect.outputs.version }}
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$REPO" \
-              --title "StaySound ${TAG#v}" \
-              --notes "Compilación de Windows."
+          if [[ "$TAG" != "v$VERSION" ]]; then
+            printf 'El tag %s y la versión del instalador %s deben coincidir.\n' "$TAG" "$VERSION" >&2
+            exit 1
           fi
+          gh release view "$TAG" --repo "$REPO" >/dev/null
           gh release upload "$TAG" --repo "$REPO" --clobber dist-windows/*

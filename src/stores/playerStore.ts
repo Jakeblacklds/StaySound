@@ -19,14 +19,40 @@ import { useNotificationStore } from './notificationStore';
 import { useLibraryStore } from './libraryStore';
 
 const MAX_RECENT = 50;
-const MAX_QUEUE_ITEMS = 500;
-const LINEAR_CONTEXT_HISTORY_BUFFER = 50;
+const MAX_QUEUE_ITEMS = 100;
+const LINEAR_CONTEXT_HISTORY_BUFFER = 20;
 const ENGINE_TRACK_GUARD_MS = 5000; // Increased significantly for slow Android JNI
 
 let expectedEngineTrackId: string | null = null;
 let expectedEngineTrackUntil = 0;
 let pendingQueueAddition: Promise<unknown> = Promise.resolve();
 let linearPlaybackContextQueue: Track[] = [];
+let activeContextKey: string | null = null;
+const userQueuedIds = new Set<string>();
+
+function computeContextKey(tracks: readonly Track[]): string | null {
+    if (tracks.length <= 1) return null;
+    return `${tracks.length}:${tracks[0]?.id ?? ''}:${tracks[tracks.length - 1]?.id ?? ''}`;
+}
+
+function preserveUserQueuedUpcoming(
+    base: { queue: Track[]; queueIndex: number },
+    pinnedUpcoming: readonly Track[],
+): { queue: Track[]; queueIndex: number } {
+    if (pinnedUpcoming.length === 0) return base;
+    const current = base.queue[base.queueIndex];
+    if (!current) return base;
+    const pinnedIds = new Set(pinnedUpcoming.map(track => track.id));
+    const history = base.queue.slice(0, base.queueIndex);
+    const autoAfter = base.queue.slice(base.queueIndex + 1).filter(track => !pinnedIds.has(track.id));
+    const availableAfter = Math.max(0, MAX_QUEUE_ITEMS - 1 - history.length);
+    const keptPinned = pinnedUpcoming.slice(0, availableAfter);
+    const keptAuto = autoAfter.slice(0, Math.max(0, availableAfter - keptPinned.length));
+    return {
+        queue: [...history, current, ...keptPinned, ...keptAuto],
+        queueIndex: history.length,
+    };
+}
 
 function armExpectedEngineTrack(id: string) {
     expectedEngineTrackId = id;
@@ -672,7 +698,11 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
         const queue = resolve(snapshot.queueIds);
         const track = library.get(snapshot.trackId);
         if (!track) return;
-        linearPlaybackContextQueue = resolve(snapshot.linearIds);
+        if (snapshot.linearIds.length > 0) {
+            linearPlaybackContextQueue = resolve(snapshot.linearIds);
+            activeContextKey = computeContextKey(linearPlaybackContextQueue);
+            userQueuedIds.clear();
+        }
         armExpectedEngineTrack(track.id);
         get().positionShared.value = 0;
         set(state => ({
@@ -705,6 +735,66 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
 
         const sourceQueue = playableQueue.queue;
         const effectivePlayableTrack = sourceQueue[playableQueue.queueIndex] ?? sourceQueue[0];
+        const nextContextKey = computeContextKey(sourceQueue);
+        const currentState = get();
+
+        // Reuse the active queue when selecting another song inside the same context
+        // instead of generating and pushing a fresh 100-item queue on every change.
+        if (nextContextKey !== null && nextContextKey === activeContextKey && currentState.queue.length > 0) {
+            const existingIndex = currentState.queue.findIndex(item => item.id === effectivePlayableTrack.id);
+            if (existingIndex >= 0) {
+                const remaining = currentState.queue.length - 1 - existingIndex;
+                const canReuse = currentState.shuffleEnabled
+                    ? (remaining >= 5 || currentState.queue.length >= sourceQueue.length)
+                    : (remaining >= 15 || currentState.queue[currentState.queue.length - 1]?.id === sourceQueue[sourceQueue.length - 1]?.id);
+                if (canReuse) {
+                    set(state => ({
+                        pendingTrackPreview: null,
+                        recentlyPlayed: [effectivePlayableTrack, ...state.recentlyPlayed.filter(t => t.id !== effectivePlayableTrack.id)].slice(0, MAX_RECENT),
+                    }));
+                    await get().skipTo(existingIndex);
+                    if (!get().isPlaying) {
+                        await get().resume();
+                    }
+                    return;
+                }
+            } else if (currentState.shuffleEnabled) {
+                armExpectedEngineTrack(effectivePlayableTrack.id);
+                void hydrateAlbumArtworkOnDemand(effectivePlayableTrack);
+                get().positionShared.value = 0;
+                const baseIdx = Math.max(0, currentState.queueIndex);
+                const working = [...currentState.queue];
+                let playIdx = Math.min(baseIdx + 1, working.length);
+                working.splice(playIdx, 0, effectivePlayableTrack);
+                if (working.length > MAX_QUEUE_ITEMS) {
+                    if (baseIdx > 0) {
+                        working.shift();
+                        playIdx--;
+                    } else {
+                        working.pop();
+                    }
+                }
+                set(state => ({
+                    currentTrack: effectivePlayableTrack,
+                    pendingTrackPreview: null,
+                    isPlaying: true,
+                    isLoading: true,
+                    duration: effectivePlayableTrack.duration,
+                    position: 0,
+                    queue: working,
+                    queueIndex: playIdx,
+                    recentlyPlayed: [effectivePlayableTrack, ...state.recentlyPlayed.filter(t => t.id !== effectivePlayableTrack.id)].slice(0, MAX_RECENT),
+                }));
+                AudioEngine.playQueue(working, playIdx).catch(error => {
+                    console.error('[PlayerStore] playQueue splice error:', error);
+                    set({ isPlaying: false, isLoading: false, pendingTrackPreview: null });
+                });
+                return;
+            }
+        }
+
+        activeContextKey = nextContextKey;
+        userQueuedIds.clear();
 
         armExpectedEngineTrack(effectivePlayableTrack.id);
         void hydrateAlbumArtworkOnDemand(effectivePlayableTrack);
@@ -784,6 +874,8 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
     stop: async () => {
         clearExpectedEngineTrack();
         linearPlaybackContextQueue = [];
+        activeContextKey = null;
+        userQueuedIds.clear();
         get().positionShared.value = 0;
         await AudioEngine.stop();
         set({
@@ -808,6 +900,8 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
         }
         const boundedLinearContext = createBoundedLinearPlaybackContext(sanitized.queue, sanitized.queueIndex);
         linearPlaybackContextQueue = boundedLinearContext.queue;
+        activeContextKey = computeContextKey(sanitized.queue);
+        userQueuedIds.clear();
         const { queue, queueIndex } = normalizeQueueWindow(linearPlaybackContextQueue, boundedLinearContext.focusIndex);
         set({ queue, queueIndex });
     },
@@ -818,10 +912,22 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
             try {
                 if (!isTrackPlayable(track)) throw new Error('Track is not playable');
                 const { queue, queueIndex } = get();
-                // Prefer discarding played history. If there is none, retain the existing
-                // bounded-queue policy of replacing the last upcoming entry.
-                const dropIndex = queue.length < MAX_QUEUE_ITEMS ? -1
-                    : queueIndex > 0 ? 0 : queue.length - 1;
+                // Prefer discarding played history. If there is none, drop the last
+                // auto-generated upcoming entry so user-queued songs never evict each other.
+                let dropIndex = -1;
+                if (queue.length >= MAX_QUEUE_ITEMS) {
+                    if (queueIndex > 0) {
+                        dropIndex = 0;
+                    } else {
+                        dropIndex = queue.length - 1;
+                        for (let i = queue.length - 1; i > queueIndex; i--) {
+                            if (!userQueuedIds.has(queue[i].id)) {
+                                dropIndex = i;
+                                break;
+                            }
+                        }
+                    }
+                }
                 await AudioEngine.appendToQueue(track, queue.map(item => item.id), dropIndex);
                 if (get().queue !== queue) throw new Error('Playback queue changed');
                 const nextQueue = dropIndex < 0 ? [...queue, track]
@@ -838,6 +944,7 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
                 if (linearPlaybackContextQueue.length > limit) {
                     linearPlaybackContextQueue = linearPlaybackContextQueue.slice(-limit);
                 }
+                userQueuedIds.add(track.id);
                 set({ queue: nextQueue, queueIndex: nextIndex });
                 return true;
             } catch (error) {
@@ -870,8 +977,13 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
         }
 
         const newQueue = queue.filter((_, i) => i !== index);
+        if (removedTrack?.id && !newQueue.some(item => item.id === removedTrack.id)) {
+            userQueuedIds.delete(removedTrack.id);
+        }
         if (newQueue.length === 0) {
             linearPlaybackContextQueue = [];
+            activeContextKey = null;
+            userQueuedIds.clear();
             set({ queue: [], queueIndex: -1, currentTrack: null, isPlaying: false, position: 0 });
             void AudioEngine.stop();
             return;
@@ -883,15 +995,18 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
             newIndex--;
         } else if (index === queueIndex) {
             newIndex = Math.min(newIndex, newQueue.length - 1);
+            void get().replaceQueue(newQueue, Math.max(0, newIndex));
+            return;
         }
 
-        // Keep native queue and visual queue in sync by fully replacing the queue.
-        // Native index-based remove can desync when native order diverges from store order.
-        void get().replaceQueue(newQueue, Math.max(0, newIndex));
+        set({ queue: newQueue, queueIndex: Math.max(0, newIndex) });
+        void AudioEngine.removeTracks([index]);
     },
 
     clearQueue: () => {
         linearPlaybackContextQueue = [];
+        activeContextKey = null;
+        userQueuedIds.clear();
         set({ queue: [], queueIndex: -1 });
     },
 
@@ -956,7 +1071,15 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
         }
 
         const reorderedQueue = moveQueueItem(queue, safeFromIndex, safeToIndex);
-        await get().replaceQueue(reorderedQueue, queueIndex);
+        set({ queue: reorderedQueue });
+        const activeId = get().currentTrack?.id ?? reorderedQueue[queueIndex]?.id;
+        if (activeId) {
+            await AudioEngine.replaceAroundCurrent(
+                reorderedQueue.slice(0, queueIndex),
+                reorderedQueue.slice(queueIndex + 1),
+                activeId,
+            );
+        }
     },
 
     next: async () => {
@@ -1099,6 +1222,9 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
 
         const currentIndex = state.queueIndex >= 0 ? state.queueIndex : 0;
         const currentTrackId = state.queue[currentIndex]?.id ?? state.currentTrack?.id;
+        const upcomingUserQueued = state.queue
+            .slice(currentIndex + 1)
+            .filter(track => userQueuedIds.has(track.id));
         const linearBaseQueue = mergeMissingTracks(
             linearPlaybackContextQueue.length > 0 ? linearPlaybackContextQueue : state.queue,
             state.queue,
@@ -1106,13 +1232,14 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
 
         linearPlaybackContextQueue = [...linearBaseQueue];
 
-        const { queue: nextQueue, queueIndex: nextQueueIndex } = nextShuffleEnabled
+        const basePlan = nextShuffleEnabled
             ? shuffleQueueKeepingCurrent(
                 linearPlaybackContextQueue,
                 Math.max(0, linearPlaybackContextQueue.findIndex(track => track.id === currentTrackId)),
                 state.recentlyPlayed.map(t => t.id),
             )
             : restoreLinearQueueKeepingCurrent(linearPlaybackContextQueue, currentTrackId);
+        const { queue: nextQueue, queueIndex: nextQueueIndex } = preserveUserQueuedUpcoming(basePlan, upcomingUserQueued);
 
         const targetTrack = nextQueue[nextQueueIndex];
         if (targetTrack?.id) {
@@ -1126,11 +1253,15 @@ export const usePlayerStore = create<PlayerStore>()(persist((set, get) => ({
             currentTrack: targetTrack || state.currentTrack,
         });
 
-        // We intentionally do NOT reorder the native engine queue here.
-        // The native engine keeps its original queue order.
-        // All navigation (skipTo/next/previous) uses skipToTrackById to find the correct
-        // track by ID, making it work regardless of native queue order.
-        // Using move() to reorder the native queue causes state corruption in the engine.
+        // Sync native upcoming/history items around the playing track without interrupting
+        // playback so Next (UI, lock screen, Bluetooth AVRCP) never falls back to playQueue.
+        if (currentTrackId) {
+            void AudioEngine.replaceAroundCurrent(
+                nextQueue.slice(0, nextQueueIndex),
+                nextQueue.slice(nextQueueIndex + 1),
+                currentTrackId,
+            );
+        }
     },
 
     playerVisible: false,

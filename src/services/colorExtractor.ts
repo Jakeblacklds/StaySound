@@ -8,6 +8,7 @@
 
 import { getColors, ImageColorsResult } from 'react-native-image-colors';
 import { FileSystemStorage } from './storage';
+import { getArtworkThumbUri } from './artworkThumbnails';
 
 export interface AlbumColors {
     primary: string;
@@ -394,6 +395,9 @@ async function ensurePersistedColorCacheLoaded() {
                     if (!Array.isArray(entry) || entry.length !== 2) return;
                     const [key, value] = entry;
                     if (typeof key !== 'string' || !value) return;
+                    // Older builds cached the default palette for covers that failed to load,
+                    // which pinned those tracks to green instead of their generated cover's colors.
+                    if (value.primary === DEFAULT_COLORS.primary && value.background === DEFAULT_COLORS.background) return;
                     colorCache.set(key, value);
                 });
             } catch (error) {
@@ -444,7 +448,17 @@ export async function getImageColors(imageUri: string): Promise<AlbumColors> {
         return cached;
     }
 
-    const colors = await extractColorsFromImage(imageUri);
+    let colors: AlbumColors;
+    try {
+        colors = await extractColorsFromImage(imageUri);
+    } catch (error) {
+        // image-colors decodes with plain BitmapFactory/URLConnection: no http→https redirects
+        // and full-size bitmaps. The small JPEG thumbnail is made by the image pipeline that also
+        // shows the cover, so a cover you can see still gives its own colors.
+        const thumb = await getArtworkThumbUri(imageUri);
+        if (!thumb) throw error;
+        colors = await extractColorsFromImage(thumb);
+    }
     colorCache.set(cacheKey, colors);
     trimColorCache();
     schedulePersistedColorCacheWrite();

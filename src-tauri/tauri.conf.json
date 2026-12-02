@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "StaySound",
-  "version": "1.0.0",
+  "version": "1.1.1",
   "identifier": "com.staysound.desktop",
   "build": {
     "frontendDist": "../web/dist",
@@ -60,7 +60,7 @@
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDEzQjBDNTkyMjIyQUI4NTMKUldSVHVDb2lrc1d3RTRnMVBtQ1FEWERmaEQyZHNWeGNLSC84b1ZTQkM1ejcrQng0d04rbkdoSlgK",
       "endpoints": [
-        "https://github.com/Jakeblacklds/staysound-releases/releases/latest/download/latest.json"
+        "https://github.com/Jakeblacklds/StaySound/releases/latest/download/latest.json"
       ]
     }
   }

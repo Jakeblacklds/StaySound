@@ -8,7 +8,7 @@
    1487x1058) and mobile web is out of scope, so nothing in this file should ever paint a
    phone-width tab. Tauri's window (min 960x640) is always above this breakpoint.
 
-   App.tsx decides which components mount (TopNav vs Sidebar, PlayerBarCirculo vs PlayerBar,
+   App.tsx decides which components mount (LibraryColumn vs Sidebar, PlayerBarCirculo vs PlayerBar,
    etc.) via useIsDesktopViewport() at the SAME 821px breakpoint, so the two never fight —
    this file only has to style what's actually in the DOM.
    ============================================================ */
@@ -32,7 +32,7 @@
     --circ-type-nav: 0.95rem;
     --circ-type-eyebrow: 0.95rem;
 
-    --circ-player-height: 150px;
+    --circ-player-height: 108px;
     --circ-ring: 1.5px;
     /* One horizontal rhythm for the whole shell, so the nav, sub-nav and every
        screen keep the same margin as the window narrows instead of each holding
@@ -101,101 +101,6 @@
 
   .circ-app-shell.has-active-track .circ-content {
     padding-bottom: var(--circ-player-height);
-  }
-
-  /* ---------- top nav ---------- */
-  .circ-top-nav {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 24px;
-    padding: 18px var(--circ-pad-x);
-    flex: 0 0 auto;
-  }
-
-  .circ-brand {
-    font-family: var(--circ-font);
-    font-size: 1.35rem;
-    font-weight: 800;
-    letter-spacing: -0.01em;
-    color: var(--text-primary);
-    margin-right: auto;
-  }
-
-  .circ-top-nav-items {
-    position: absolute;
-    left: 50%;
-    transform: translateX(-50%);
-    display: flex;
-    gap: 34px;
-  }
-
-  .circ-top-nav-items button {
-    position: relative;
-    display: inline-flex;
-    align-items: center;
-    padding: 10px 2px 14px;
-    font-family: var(--circ-font);
-    font-size: var(--circ-type-nav);
-    font-weight: 400;
-    color: var(--text-secondary);
-    transition: color var(--circ-dur-fast) var(--circ-ease-standard);
-  }
-
-  .circ-top-nav-items button:hover {
-    color: var(--text-primary);
-  }
-
-  .circ-top-nav-items button.active {
-    color: var(--text-primary);
-    font-weight: 600;
-  }
-
-  .circ-top-nav-items button::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 2px;
-    background: transparent;
-    transition: background-color var(--circ-dur-base) var(--circ-ease-standard);
-  }
-
-  .circ-top-nav-items button.active::after {
-    background: currentColor;
-  }
-
-  .circ-top-nav-trailing {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .circ-top-nav-trailing a,
-  .circ-top-nav-trailing button {
-    width: 40px;
-    height: 40px;
-    display: grid;
-    place-items: center;
-    border-radius: var(--radius-sm, 2px);
-    color: var(--text-secondary);
-    transition: color var(--circ-dur-fast) var(--circ-ease-standard), background-color var(--circ-dur-fast) var(--circ-ease-standard);
-  }
-
-  .circ-top-nav-trailing a:hover,
-  .circ-top-nav-trailing button:hover {
-    color: var(--text-primary);
-    background: var(--bg-pressed);
-  }
-
-  /* macOS Tauri overlays the webview into the native titlebar (trafficLightPosition
-     {18,18} in tauri.macos.conf.json) — TopNav is a full-width bar at the very top,
-     so its brand text would sit right under the traffic-light cluster otherwise.
-     Same fix already used for .fp-header (FullPlayer's own top bar) in app.css:205-207:
-     push the row down below the lights rather than indent it sideways. */
-  html.tauri-shell.platform-macos .circ-top-nav {
-    padding-top: 48px;
   }
 
   /* The toast is pinned top-right, which was fine when navigation lived in a left
@@ -525,7 +430,7 @@
 
   .circ-pb-art {
     flex: 0 0 auto;
-    animation: circPbArtSwap 520ms var(--circ-ease-enter) both;
+    animation: circPbArtSwap 280ms var(--circ-ease-enter) both;
   }
 
   @keyframes circPbArtSwap {
@@ -538,7 +443,7 @@
   html[data-art-flight] .circ-pb-copy > * { animation-delay: 300ms; }
 
   .circ-pb-copy > * {
-    animation: circPbCopyIn 460ms var(--circ-ease-enter) both;
+    animation: circPbCopyIn 240ms var(--circ-ease-enter) both;
   }
   .circ-pb-copy > :nth-child(2) { animation-delay: 50ms; }
   .circ-pb-copy > :nth-child(3) { animation-delay: 100ms; }
@@ -552,7 +457,7 @@
     min-width: 0;
   }
 
-  .circ-pb-copy strong {
+  .circ-pb-copy > strong {
     display: block;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -579,7 +484,7 @@
 
   .circ-pb-transporte {
     display: grid;
-    gap: 10px;
+    gap: 4px;
     align-content: center;
     min-width: 0;
   }
@@ -607,8 +512,8 @@
   }
 
   .circ-pb-controls button.circ-pb-play {
-    width: 60px;
-    height: 60px;
+    width: 48px;
+    height: 48px;
     border-radius: 50%;
     color: var(--text-on-accent);
     background: var(--accent);
@@ -650,7 +555,7 @@
   .circ-pb-divider {
     width: 1px;
     align-self: stretch;
-    margin: 34px 0;
+    margin: 30px 0;
     background: var(--border-subtle);
   }
 
@@ -675,29 +580,6 @@
 
   .circ-pb-utility.busy {
     opacity: 0.55;
-  }
-
-  /* "Agregar a playlist" moved here from under the full player's disc, so it is
-     reachable from anywhere in the app rather than only from that one screen.
-     The <select> covers the whole control invisibly: the icon and label keep the
-     shape of the buttons next to it, while the click opens the native menu. */
-  .circ-pb-playlist {
-    position: relative;
-    cursor: pointer;
-  }
-
-  .circ-pb-playlist select {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    opacity: 0;
-    cursor: inherit;
-    font: inherit;
-  }
-
-  .circ-pb-playlist:has(select:disabled) {
-    cursor: default;
   }
 
   /* Volume lives here because Círculo's full player has no transport of its own —
@@ -1099,42 +981,6 @@
 
   .circ-home-rail:hover .circ-home-rail-row::-webkit-scrollbar-thumb {
     background: var(--border-strong);
-  }
-
-  /* ---------- segmented sub-nav (Biblioteca: Álbumes/Canciones/Artistas/Radio) ---------- */
-  .circ-segmented-tabs {
-    display: flex;
-    gap: 30px;
-    padding: 10px var(--circ-pad-x) 0;
-  }
-
-  .circ-segmented-tabs button {
-    position: relative;
-    padding: 10px 2px 14px;
-    font-family: var(--circ-font);
-    font-size: 0.92rem;
-    font-weight: 500;
-    color: var(--text-secondary);
-    transition: color var(--circ-dur-fast) var(--circ-ease-standard);
-  }
-
-  .circ-segmented-tabs button:hover {
-    color: var(--text-primary);
-  }
-
-  .circ-segmented-tabs button.active {
-    color: var(--accent);
-    font-weight: 700;
-  }
-
-  .circ-segmented-tabs button.active::after {
-    content: '';
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 2px;
-    background: var(--accent);
   }
 
   /* ---------- shared: empty state + tile grid (Biblioteca, Search, etc.) ---------- */
@@ -1976,8 +1822,8 @@
   }
 
   .circ-pb-controls button.circ-pb-play {
-    width: 52px;
-    height: 52px;
+    width: 44px;
+    height: 44px;
   }
 
   .circ-pb-art {
@@ -1988,10 +1834,6 @@
   /* The sample-rate/bit-depth tail is the least load-bearing text in the bar. */
   .circ-pb-copy .circ-quality-chip span {
     display: none;
-  }
-
-  .circ-top-nav-items {
-    gap: clamp(16px, 2.4vw, 34px);
   }
 
   /* The grid owns the reading width at compact desktop sizes. */
@@ -2025,10 +1867,6 @@
     max-width: 100%;
   }
 
-
-  .circ-segmented-tabs {
-    gap: 20px;
-  }
 }
 
 /* --- Large displays: keep the composition from sprawling ------------------- */
@@ -2053,10 +1891,6 @@
 @media (min-width: 821px) {
   html:has(.circ-app-shell) { view-transition-name: none; }
   .circ-content { view-transition-name: circ-route; }
-  .circ-top-nav {
-    background: rgb(0 0 0 / 70%);
-    border-bottom: 1px solid rgb(255 255 255 / 7%);
-  }
   .global-listening-atmosphere .origin-kit-dot-matrix.ambient {
     opacity: .2;
     mask-image: linear-gradient(90deg, rgb(0 0 0 / 25%), #000);
@@ -2081,11 +1915,11 @@
   ::view-transition-old(circ-route) { animation: circRouteLeave 160ms ease-out both; }
   ::view-transition-new(circ-route) { animation: circRouteEnter 260ms var(--circ-ease-enter) both; }
   @keyframes circRouteEnter {
-    from { opacity: 0; transform: translateX(var(--motion-route-x, 12px)); }
+    from { opacity: 0; transform: translate(var(--motion-route-x, 12px), var(--motion-route-y, 0px)); }
     to { opacity: 1; transform: none; }
   }
   @keyframes circRouteLeave {
-    to { opacity: 0; transform: translateX(var(--motion-old-x, -8px)); }
+    to { opacity: 0; transform: translate(var(--motion-old-x, -8px), var(--motion-old-y, 0px)); }
   }
 }
 @media (min-width: 821px) and (prefers-reduced-motion: reduce) {

@@ -12,6 +12,8 @@ import './styles/circulo.css';
 // layout y necesita ganarle a las reglas genéricas de `.downloads-panel`.
 import './styles/downloads.css';
 import './styles/collections.css';
+import './styles/library.css';
+import './styles/discover.css';
 
 // Frame-hitch probe: idle until Cmd/Ctrl + Alt + P (or a stored opt-in).
 installPerfProbe();

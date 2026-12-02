@@ -15,8 +15,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, Linking, Platform, StyleSheet, type NativeSyntheticEvent, type ViewProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-/** The public repo (releases); the source repo is private. */
-const GITHUB_REPO_URL = 'https://github.com/Jakeblacklds/staysound-releases';
+const GITHUB_REPO_URL = 'https://github.com/Jakeblacklds/StaySound';
 
 type SettingsAction = { action: string; value: string; id: string };
 type NativeProps = ViewProps & {

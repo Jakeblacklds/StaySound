@@ -1,3 +1,4 @@
+import { queueInsert } from './queueEdits';
 import type { Track } from '@staysound/types/audio';
 
 export interface WebAudioState {
@@ -255,6 +256,18 @@ class WebAudioEngine {
         : 'No se pudo iniciar la reproducción.';
       this.patch({ isPlaying: false, isLoading: false, error: message });
     }
+  }
+
+  /** "Reproducir siguiente" / "Añadir a la cola". With nothing loaded, it just plays. */
+  enqueue(track: Track, where: 'next' | 'last'): void {
+    if (!this.state.currentTrack) {
+      void this.play(track);
+      return;
+    }
+    const linear = this.lastLinearQueue;
+    const linearIndex = linear.findIndex(item => item.id === this.state.currentTrack?.id);
+    this.lastLinearQueue = queueInsert({ queue: linear, queueIndex: linearIndex }, track, where).queue;
+    this.patch(queueInsert(this.state, track, where));
   }
 
   pause(): void {
