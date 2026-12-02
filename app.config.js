@@ -1,6 +1,6 @@
 const IS_DEV = process.env.APP_VARIANT === 'development';
-const APP_VERSION = '1.1.1';
-const ANDROID_VERSION_CODE = 5;
+const APP_VERSION = '1.1.2';
+const ANDROID_VERSION_CODE = 6;
 const EAS_PROJECT_ID = '14ef09db-f61a-4de2-a6be-b58717ac2494';
 const OTA_CHANNEL = IS_DEV ? 'development' : 'production';
 const RUNTIME_VERSION = `staysound-${IS_DEV ? 'dev' : 'prod'}-${APP_VERSION}-${ANDROID_VERSION_CODE}`;
