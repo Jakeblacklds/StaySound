@@ -81,3 +81,11 @@ design-qa.md
 
 # Next.js build output
 sites/**/.next/
+
+# Never in the public repo: local env, build outputs, scratch and release files
+.env.*
+!.env.example
+**/.next/
+out/
+tmp_*
+tmp_*/
