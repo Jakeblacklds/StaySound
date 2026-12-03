@@ -1,5 +1,6 @@
 import { getSoulseekCredentials, setSoulseekCredentials } from '@/src/services/soulseekDownloadService';
 import { useNotificationStore } from '@/src/stores';
+import { useSoulseekPromptStore } from '@/src/stores/soulseekPromptStore';
 import { useCallback, useEffect, useState } from 'react';
 
 // Another screen (a playlist download) can ask Buscar to open its Soulseek sign-in sheet.
@@ -25,6 +26,7 @@ export function useSoulseekCredentials() {
     const [hasCredentials, setHasCredentials] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const showNotification = useNotificationStore(state => state.showNotification);
+    const savedRevision = useSoulseekPromptStore(state => state.savedRevision);
 
     useEffect(() => {
         let cancelled = false;
@@ -43,7 +45,7 @@ export function useSoulseekCredentials() {
         return () => {
             cancelled = true;
         };
-    }, []);
+    }, [savedRevision]);
 
     const save = useCallback(async (credentials?: { username: string; password: string }): Promise<boolean> => {
         const normalizedUsername = (credentials?.username ?? username).trim();

@@ -26,6 +26,8 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
     private var dialogKey = ""
     private var toast: ShellToast? = null
     private var snackKey = ""
+    private var soulseek: SoulseekConnectSheet? = null
+    private var soulseekKey = ""
 
     init { addView(frame, LayoutParams(-1, -1)) }
     fun setSnapshot(raw: String) {
@@ -39,6 +41,32 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
         policy.update(overlay("confirmation", "confirmation"), overlay("sheet", "sheet"),
             (0 until (queue?.length() ?: 0)).map { Overlay("notification", queue!!.getJSONObject(it).getString("id")) })
         render()
+    }
+    private fun sendSoulseek(id: String, action: String, username: String = "", password: String = "") {
+        onAction(mapOf("kind" to "soulseek", "id" to id, "action" to action, "value" to
+            org.json.JSONObject().put("username", username).put("password", password).toString()))
+    }
+    private fun disposeSoulseek() {
+        soulseek?.dialog?.setOnDismissListener(null)
+        soulseek?.dialog?.dismiss(); soulseek = null; soulseekKey = ""
+    }
+    /** The account sheet lives beside the queue of dialogs: JS updates it in place while a login is checked. */
+    private fun renderSoulseek() {
+        val data = snapshot.optJSONObject("soulseek")
+        if (data == null) { disposeSoulseek(); return }
+        val id = data.optString("id")
+        val key = "$id:${style.dark}:${style.colors}"
+        if (key != soulseekKey) {
+            disposeSoulseek()
+            soulseekKey = key
+            val sheet = SoulseekConnectSheet(context, style, snapshot.optInt("bottomInset")) { action, user, secret ->
+                sendSoulseek(id, action, user, secret)
+            }
+            sheet.dialog.setOnDismissListener { if (soulseek === sheet) { soulseek = null; soulseekKey = ""; sendSoulseek(id, "dismiss") } }
+            soulseek = sheet
+            sheet.dialog.show()
+        }
+        soulseek?.update(SoulseekPromptState(id, data.optString("busy"), data.optString("error")))
     }
     private fun send(action: ShellAction?) {
         action ?: return
@@ -54,6 +82,7 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
     }
     private fun render() {
         if (!isAttachedToWindow || windowVisibility != VISIBLE) return
+        renderSoulseek()
         val item = policy.dialog()
         val data = snapshot.optJSONObject(if (item?.kind == "confirmation") "confirmation" else "sheet")
         val key = if (item == null) "" else "${item.kind}:${item.id}:${data}:${style.colors}"
@@ -166,8 +195,8 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
     }
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)
-        if (visibility == VISIBLE) render() else { disposeDialog(); disposeSnack() }
+        if (visibility == VISIBLE) render() else { disposeDialog(); disposeSnack(); disposeSoulseek() }
     }
     override fun onAttachedToWindow() { super.onAttachedToWindow(); render() }
-    override fun onDetachedFromWindow() { disposeDialog(); disposeSnack(); super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { disposeDialog(); disposeSnack(); disposeSoulseek(); super.onDetachedFromWindow() }
 }

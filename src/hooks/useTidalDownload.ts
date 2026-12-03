@@ -8,6 +8,7 @@ import { describeSoulseekStage, SOULSEEK_STEPS, soulseekDoneText } from '../serv
 import { downloadTidalTrack, downloadYouTubeTrack, isValidAudioFile, YouTubeNotFoundError } from '../services/tidalService';
 import { isYouTubeFallbackAvailable } from '../services/youtube/youtubeAudioService';
 import { useLibraryStore, useSettingsStore } from '../stores';
+import { ensureSoulseekAccount } from '../stores/soulseekPromptStore';
 import { DownloadState, TidalTrack, Track } from '../types/audio';
 
 const createIdleState = (): DownloadState => ({
@@ -366,6 +367,12 @@ export function useTidalDownload(
             }
         }
 
+        // No account yet: ask for one right here and carry on once it's connected.
+        if (!(await ensureSoulseekAccount())) {
+            updateDownload(tidalTrack.id, { status: 'idle', progress: 0, error: undefined });
+            return;
+        }
+
         const controller = new AbortController();
         activeSoulseekTasksRef.current.set(tidalTrack.id, controller);
         updateDownload(tidalTrack.id, { status: 'downloading', progress: 0.01, error: undefined, step: 1, stageText: undefined });
@@ -449,6 +456,12 @@ export function useTidalDownload(
                 updateDownload(tidalTrack.id, { status: 'done', progress: 1, error: undefined });
                 return;
             }
+        }
+
+        // No account yet: ask for one right here and carry on once it's connected.
+        if (!(await ensureSoulseekAccount())) {
+            updateDownload(tidalTrack.id, { status: 'idle', progress: 0, error: undefined });
+            return;
         }
 
         const controller = new AbortController();

@@ -1,3 +1,4 @@
+import { ensureSoulseekAccount } from '@/src/stores/soulseekPromptStore';
 import { useTidalDownload } from '@/src/hooks';
 import type { DownloadSource, TidalSourceTab } from '@/src/features/tidal/model/tidalScreenTypes';
 import { scoreDownloadCandidate } from '@/src/features/tidal/model/tidalScreenUtils';
@@ -329,7 +330,7 @@ export function useTidalPlaybackActions({
     }, [cancelDownload, download, downloadFromSoulseek, downloads, showNotification]);
 
     const handleSoulseekOnlyDownload = useCallback(async (track: TidalTrack) => {
-        if (!hasSoulseekCredentials) {
+        if (!hasSoulseekCredentials && !(await ensureSoulseekAccount())) {
             onRequireSoulseekCredentials();
             return;
         }

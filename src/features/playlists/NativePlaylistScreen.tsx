@@ -1,10 +1,10 @@
-import { requestSoulseekAuth } from '@/src/features/tidal/hooks/useSoulseekCredentials';
+import { ensureSoulseekAccount } from '@/src/stores/soulseekPromptStore';
 import { normalizeCardImageUri } from '@/src/features/tidal/model/tidalScreenUtils';
 import { useTidalDownload } from '@/src/hooks';
 import { useI18n } from '@/src/i18n';
 import { passTracksNearby } from '@/src/services/nearbyShareService';
 import { cloudTrackFromTidal, playResolvedRemoteTrack, resolveRemoteTrackForDownload, resolveRemoteTrackForPlayback } from '@/src/services/remotePlaybackService';
-import { getSoulseekCredentials, SoulseekCompressedFallbackError } from '@/src/services/soulseekDownloadService';
+import { SoulseekCompressedFallbackError } from '@/src/services/soulseekDownloadService';
 import { commitImportedSpotifyPlaylist, previewSpotifyPlaylistFromUrl } from '@/src/services/spotifyChartsService';
 import { searchTidal, searchTidalCatalogAll } from '@/src/services/tidalService';
 import { useLibraryStore, usePlayerStore } from '@/src/stores';
@@ -140,14 +140,8 @@ export default function NativePlaylistScreen({ screen, id = '' }: { screen: Scre
   }, [members, finished, resolved, resolving, downloads, batch]);
   const discover = useMemo(() => JSON.stringify({ search, suggestions }), [search, suggestions]);
 
-  // Soulseek needs an account; without one the listener is taken to Buscar's sign-in sheet.
-  const ensureSoulseek = useCallback(async () => {
-    if (await getSoulseekCredentials().catch(() => null)) return true;
-    reply({ message: 'Conecta tu cuenta de Soulseek para descargar.' });
-    router.navigate('/tidal');
-    setTimeout(requestSoulseekAuth, 350);
-    return false;
-  }, [reply]);
+  // Soulseek needs an account; without one the account sheet opens here and the download carries on.
+  const ensureSoulseek = useCallback(() => ensureSoulseekAccount(), []);
   // Resolves a playlist member to a catalogue song and downloads it. A batch never downgrades to MP3 by itself.
   const downloadMember = useCallback(async (memberId: string, track: Track, inBatch: boolean): Promise<'done' | 'unavailable' | 'stopped'> => {
     if (resolvingRef.current.has(memberId)) return 'stopped';

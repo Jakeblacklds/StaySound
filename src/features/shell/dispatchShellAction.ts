@@ -1,9 +1,11 @@
 import type { ShellAction } from '@/modules/android-shell/src';
 import { useNotificationStore } from '@/src/stores/notificationStore';
+import { handleSoulseekPromptAction } from '@/src/stores/soulseekPromptStore';
 import { useUIStore } from '@/src/stores/uiStore';
 
 // Close before invoking callbacks: a callback may synchronously open the next dialog.
 export function dispatchShellAction(event: ShellAction) {
+    if (event.kind === 'soulseek') { void handleSoulseekPromptAction(event); return; }
     const ui = useUIStore.getState();
     if (event.kind === 'notification' && event.action === 'dismiss') {
         useNotificationStore.getState().hideNotification(Number(event.id));

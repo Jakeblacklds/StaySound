@@ -1,6 +1,7 @@
 import { dispatchShellAction } from './dispatchShellAction';
 import { NativeOverlayHost } from '@/modules/android-shell/src';
 import { useNotificationStore } from '@/src/stores/notificationStore';
+import { useSoulseekPromptStore } from '@/src/stores/soulseekPromptStore';
 import { useUIStore } from '@/src/stores/uiStore';
 import { useTheme } from '@/src/theme';
 import React, { useMemo } from 'react';
@@ -10,6 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 export function NativeGlobalOverlays() {
     const ui = useUIStore();
     const notifications = useNotificationStore(s => s.queue);
+    const soulseek = useSoulseekPromptStore(s => s.prompt);
     const { theme, isDark } = useTheme();
     const insets = useSafeAreaInsets();
     const snapshot = useMemo(() => JSON.stringify({
@@ -25,9 +27,10 @@ export function NativeGlobalOverlays() {
             artwork: ui.actionSheetTrack?.artwork || '',
             actions: ui.actionSheetActions.map(({ label, destructive }) => ({ label, destructive })),
         } : null,
+        soulseek,
         notifications: notifications.map(n => ({ ...n, id: String(n.id) })),
         colors: theme.colors, dark: isDark, bottomInset: insets.bottom, leftInset: insets.left, rightInset: insets.right,
-    }), [ui, notifications, theme.colors, isDark, insets.bottom, insets.left, insets.right]);
+    }), [ui, notifications, soulseek, theme.colors, isDark, insets.bottom, insets.left, insets.right]);
     return NativeOverlayHost ? <NativeOverlayHost style={styles.host} pointerEvents="box-none"
         snapshot={snapshot} onAction={({ nativeEvent }) => dispatchShellAction(nativeEvent)} /> : null;
 }
