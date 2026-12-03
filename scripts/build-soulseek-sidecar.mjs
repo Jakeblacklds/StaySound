@@ -36,6 +36,9 @@ await packageExecutable([
   output,
   '--compress',
   'GZip',
+  // Tauri signs the macOS sidecar with Hardened Runtime. V8 can start under
+  // that signature without a JIT entitlement when this flag is baked in.
+  ...(process.platform === 'darwin' ? ['--options', 'jitless'] : []),
 ]);
 
 if (process.platform !== 'win32') fs.chmodSync(output, 0o755);
