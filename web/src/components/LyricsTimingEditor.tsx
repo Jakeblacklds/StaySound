@@ -47,6 +47,7 @@ import {
   type WordEdge,
   type WordRef,
 } from '../karaoke/lyricsTimingEdit';
+import { confirmTiming, reviewReason } from '../karaoke/musicAlignment';
 import { nearestBoundary } from '../karaoke/vocalBoundaries';
 import { loadVocalEnvelope, type VocalEnvelope } from '../karaoke/vocalEnvelope';
 import {
@@ -870,6 +871,18 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
   const word = line?.words[selected.word];
   const canUndo = history.past.length > 0;
   const tapWord = tapMode && tapCursor?.line === selected.line ? tapCursor.word : null;
+  const pending = useMemo(() => lines.flatMap((entry, line) => entry.words.flatMap((w, word) =>
+    w.timingReview ? [{ line, word }] : [],
+  )), [lines]);
+  const nextReview = () => {
+    const next = pending.find(ref => ref.line > selected.line
+      || (ref.line === selected.line && ref.word > selected.word)) ?? pending[0];
+    if (!next) return;
+    followRef.current = { armed: false, lastLine: -2 };
+    setLoopLine(false);
+    select(next);
+    seek(lines[next.line].words[next.word].startMs - PREROLL_MS);
+  };
   const unmarkedParenthesised = useMemo(() => countUnmarkedParenthesised(lines), [lines]);
 
   return (
@@ -927,6 +940,21 @@ export function LyricsTimingEditor({ savedLines, track, nativePath, onChange, on
                 onSubmit={submitComposer}
                 onCancel={() => setComposer(null)}
               />
+            ) : null}
+
+            {pending.length > 0 && !tapMode && !composer ? (
+              <div className="lte-notice lte-review">
+                <span aria-live="polite">
+                  <b>{pending.length} por revisar</b>
+                  {word?.timingReview ? ` · ${reviewReason(word)}` : ''}
+                </span>
+                {word?.timingReview ? (
+                  <button type="button" className="lte-chip" onClick={() => commit(current => confirmTiming(current, selected))}>
+                    Marcar revisada
+                  </button>
+                ) : null}
+                <button type="button" className="lte-chip" onClick={nextReview}>Ir a la siguiente</button>
+              </div>
             ) : null}
 
             {unmarkedParenthesised > 0 && !tapMode ? (
@@ -1173,6 +1201,7 @@ const LineList = memo(function LineList({
                 disabled={!line.words.length}
                 className={[
                   'lte-line-row',
+                  line.words.some(item => item.timingReview) ? 'needs-review' : '',
                   index === selectedLine ? 'selected' : '',
                   index === playheadLine ? 'playing' : '',
                 ].join(' ')}
@@ -1857,6 +1886,7 @@ const Timeline = memo(function Timeline({
         key={index}
         className={[
           'lte-word',
+          word.timingReview ? 'needs-review' : '',
           index === selectedWord ? 'selected' : selectedSet.has(index) || rippleGroup?.includes(index) ? 'in-selection' : '',
           index === tapWord ? 'tap' : '',
           width < 34 ? 'narrow' : '',
@@ -1868,7 +1898,10 @@ const Timeline = memo(function Timeline({
           width,
           transform: lifted?.dy ? `translateY(${lifted.dy}px)` : undefined,
         }}
-        title={`${word.text} · ${formatClock(word.startMs)} – ${formatClock(word.endMs)}`}
+        title={[`${word.text} · ${formatClock(word.startMs)} – ${formatClock(word.endMs)}`,
+          word.timingSource === 'music-sylla' ? 'Music-CTC + Sylla' : word.timingSource === 'sylla-background'
+            ? 'Sylla · Coro' : word.timingSource === 'manual' ? 'Ajuste manual' : '', reviewReason(word)]
+          .filter(Boolean).join(' · ')}
         onPointerDown={event => handleWordPointerDown(event, index)}
         onPointerMove={handleWordPointerMove}
         onPointerUp={handleWordPointerUp}

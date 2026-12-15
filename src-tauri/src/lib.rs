@@ -99,7 +99,7 @@ pub fn run() {
             playback::precise_playback_path,
             alac::migrate_flac_to_alac,
             karaoke::transcribe_karaoke_vocals,
-            karaoke::save_local_generated_lyrics,
+            karaoke::preview_local_lyrics,
             karaoke::persist_local_generated_lyrics,
             karaoke::load_local_generated_lyrics,
             lrclib::publish_lrclib_lyricsfile,

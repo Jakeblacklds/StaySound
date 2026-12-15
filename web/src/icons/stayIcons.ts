@@ -3,9 +3,9 @@
  * (modules/player-chrome/.../StayIcons.kt) is pinned to it by a golden fixture
  * (scripts/tests/stay-icons-golden-cases.ts → StayIconsGoldenTest). Change both together.
  *
- * "Corte": built on a disciplined 24-unit optical grid with a unified 2.1u stroke weight,
- * pure-fill rounded geometry (zero alpha-halo artifacts), and StaySound's 40° angled cut
- * used selectively where a bevel adds voice. Only the S logo leans.
+ * At 24 units the main stroke is 2. Short secondary marks are optically lighter.
+ * The track lines echo the angled ends of the S.
+ * Negative space separates overlapping forms even on top of album artwork.
  *
  * How an icon moves depends on what it is ({@link ROLES}):
  *  - "state": its pose follows `state` (selected tab, shuffle on, loved) and holds while it lasts;
@@ -44,7 +44,7 @@ export interface IconPen {
   strokeTrim(width: number, end: number): void;
 }
 
-const W = 2.1;
+const W = 2;
 /** Run per unit of height of the logo's terminal cut (its ends are sliced at 40°). */
 export const CUT = 1.19175;
 const DIAGONAL = 0.70710677;
@@ -108,7 +108,7 @@ export const KINDS = [
   // Dock, transport and desktop-only kinds.
   'tab-home', 'tab-library', 'tab-search', 'tab-playlists', 'play-pause', 'repeat', 'repeat-one',
   'volume', 'volume-mute', 'mic', 'seek-back', 'seek-forward', 'keyboard', 'phone', 'folder',
-  'sync', 'spinner', 'undo', 'redo',
+  'sync', 'spinner', 'undo', 'redo', 'history',
   // The one mark that is not ours: it has to be recognised, so it keeps its own shape.
   'github',
 ] as const;
@@ -151,25 +151,11 @@ export function stateOf(name: string) {
     || name === 'repeat-one' || name === 'repeat-once' || name === 'volume' ? 1 : 0;
 }
 
-/**
- * Play splits into two quads (a trapezoid and a degenerate tip) so it morphs vertex-for-vertex
- * into pause. Coordinates are inset by 0.75 (half of solid(1.5)) so the final visual bounds match
- * crisp 4.2u pause bars with a generous 4.0u center gap.
- */
-const PLAY_QUADS = [
-  6.95, 5.55, 12.8, 8.775, 12.8, 15.225, 6.95, 18.45,
-  12.8, 8.775, 18.65, 12, 18.65, 12, 12.8, 15.225,
-];
-const PAUSE_QUADS = [
-  6.55, 5.55, 9.25, 5.55, 9.25, 18.45, 6.55, 18.45,
-  14.75, 5.55, 17.45, 5.55, 17.45, 18.45, 14.75, 18.45,
-];
-const SLIDER_KNOB = [8.2, 15.8];
-const EQ_KNOB = [14.4, 8.4, 12.8];
-const PLAYING = [6.6, 13.8, 9.8];
-const COLUMNS = [10.4, 15.4, 7.6];
-const AURORA = [1, 0.72, 0.45];
-const PLAYLIST_HEADS = [20.8, 15.4, 10.6];
+const EQ_KNOB = [14.5, 8, 12];
+const PLAYING = [8, 15, 11, 6];
+const AURORA = [1, 0.8, 0.6];
+const COLUMNS = [10, 16, 12];
+const PLAYLIST_HEADS = [20.8, 12.6, 9.7];
 
 export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flourish = 1, state = 0): void {
   const p = press;
@@ -184,14 +170,14 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
     case 'forward': chevron(pen, p, f); break;
     case 'down': {
       const y = 0.8 * p + 2.0 * hop(f, 0, 0.4) - 0.5 * hop(f, 0.4, 0.25);
-      pen.begin(); pen.moveTo(5.8, 9.2 + y); pen.lineTo(12, 15.4 + y); pen.lineTo(18.2, 9.2 + y); pen.stroke(2.2);
+      pen.begin(); pen.moveTo(5.4, 9 + y); pen.lineTo(12, 15 + y); pen.lineTo(18.6, 9 + y); pen.stroke(2.1);
     } break;
     case 'close': case 'add': {
       pen.rotate(90 * outBack(seg(f, 0, 0.55)) - 90, 12, 12);
       pen.begin();
-      if (kind === 'close') { pen.moveTo(6.4, 6.4); pen.lineTo(17.6, 17.6); pen.moveTo(17.6, 6.4); pen.lineTo(6.4, 17.6); }
-      else { pen.moveTo(12, 4.8); pen.lineTo(12, 19.2); pen.moveTo(4.8, 12); pen.lineTo(19.2, 12); }
-      pen.stroke(2.2);
+      if (kind === 'close') { pen.moveTo(5.8, 5.8); pen.lineTo(18.2, 18.2); pen.moveTo(18.2, 5.8); pen.lineTo(5.8, 18.2); }
+      else { pen.moveTo(12, 4); pen.lineTo(12, 20); pen.moveTo(4, 12); pen.lineTo(20, 12); }
+      pen.stroke(2.1);
     } break;
     case 'more': case 'more-vertical':
       if (kind === 'more-vertical') pen.rotate(90, 12, 12);
@@ -199,82 +185,103 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
       for (let i = 0; i <= 2; i++) {
         const jump = hop(f, 0.08 + i * 0.1, 0.32); const land = hop(f, 0.32 + i * 0.1, 0.16);
         const y = -2.8 * jump; const sq = 0.22 * land - 0.14 * jump;
-        const cx = 5.5 + i * 6.5; const r = 1.75;
+        const cx = 5 + i * 7; const r = 1.8;
         pen.begin();
         pen.roundRect(cx - r * (1 + sq), 12 + y - r * (1 - sq), cx + r * (1 + sq), 12 + y + r * (1 - sq), r * (1 - Math.abs(sq)));
         pen.fill();
       } break;
     case 'check': {
-      pen.begin(); pen.moveTo(5.0, 12.6); pen.lineTo(9.8, 17.4); pen.lineTo(19.2, 6.8);
+      pen.begin(); pen.moveTo(4, 12.2); pen.lineTo(9.5, 17.5); pen.lineTo(20, 6.5);
       pen.strokeTrim(2.25, outCubic(seg(f, 0, 0.45)));
     } break;
     case 'check-circle': case 'circle': {
       // Ticking a box: the disc softly fills and its check draws on, and both stay.
-      pen.begin(); pen.circle(12, 12, 8.9);
+      pen.begin(); pen.circle(12, 12, 9);
       if (s > 0) pen.fill(0.2 * clamp01(s));
       pen.stroke(W);
       if (kind === 'check-circle') {
-        pen.begin(); pen.moveTo(8.0, 12.3); pen.lineTo(10.8, 15.1); pen.lineTo(16.2, 9.1);
+        pen.begin(); pen.moveTo(7.8, 12.2); pen.lineTo(10.7, 15); pen.lineTo(16.5, 9);
         pen.strokeTrim(2.15, clamp01(s));
       }
     } break;
-    case 'search': {
-      // The lens sweeps gently like an eye scanning, then settles home.
-      const dx = 1.2 * wobble(f, 0, 0.72) - 0.5 * p; const dy = -0.9 * hop(f, 0, 0.48);
-      lens(pen, 10.6 + dx, 10.6 + dy, 6.1, 0);
+    case 'search': case 'tab-search': {
+      const tab = kind === 'tab-search';
+      const t = tab ? clamp01(s) : 0;
+      const sweep = hop(f, 0.12, 0.5);
+      const scan = wobble(f, 0.28, 0.7);
+      pen.translate(0.95 * scan - 0.45 * p, -0.8 * sweep);
+      pen.rotate(-9 * sweep + 6 * scan, 12, 12);
+      const r = 6.9 + 0.35 * t;
+      pen.begin(); pen.circle(10.5, 10.5, r);
+      if (t > 0) pen.fill(0.22 * t);
+      pen.stroke(W + 0.3 * t);
+      const joint = 10.5 + r * DIAGONAL;
+      pen.begin(); pen.moveTo(joint, joint); pen.lineTo(20.4, 20.4); pen.stroke(2.65);
+      const glint = Math.max(t, sweep);
+      if (glint > 0) {
+        pen.begin(); pen.arc(10.5, 10.5, r - 3.1, 197 + 50 * sweep, 53); pen.stroke(1.75, glint);
+      }
     } break;
     case 'settings': {
-      for (let i = 0; i <= 1; i++) {
-        const y = i === 0 ? 7.6 : 16.4;
-        pen.begin(); pen.moveTo(3.4, y); pen.lineTo(20.6, y); pen.stroke(2.0, 0.36);
-        const x = SLIDER_KNOB[i] + 2.4 * wobble(f, i * 0.12, 0.68) * (i === 0 ? 1 : -1);
-        pen.begin(); pen.circle(x, y, 2.65); pen.fill();
-      }
+      // Six scallops with a circular bore. Rotate about the bore on release.
+      pen.rotate(32 * windup(f, 0, 0.72) - 9 * p, 12, 12);
+      pen.begin(); pen.moveTo(10.8, 2.6); pen.lineTo(13.2, 2.6);
+      pen.cubicTo(15.2, 2.6, 14.5, 5.5, 17.8, 5.1);
+      pen.quadTo(19.1, 4.9, 19.8, 6.1); pen.lineTo(21, 8.2);
+      pen.cubicTo(22, 9.9, 18.7, 10.5, 20.7, 13.4);
+      pen.quadTo(21.7, 14.6, 21, 15.8); pen.lineTo(19.8, 17.9);
+      pen.cubicTo(18.8, 19.6, 16.2, 17.3, 14.8, 20.3);
+      pen.quadTo(14.3, 21.4, 13.2, 21.4); pen.lineTo(10.8, 21.4);
+      pen.quadTo(9.7, 21.4, 9.2, 20.3);
+      pen.cubicTo(7.8, 17.3, 5.2, 19.6, 4.2, 17.9); pen.lineTo(3, 15.8);
+      pen.quadTo(2.3, 14.6, 3.3, 13.4);
+      pen.cubicTo(5.3, 10.5, 2, 9.9, 3, 8.2); pen.lineTo(4.2, 6.1);
+      pen.quadTo(4.9, 4.9, 6.2, 5.1);
+      pen.cubicTo(9.5, 5.5, 8.8, 2.6, 10.8, 2.6); pen.close(); pen.stroke(W);
+      pen.begin(); pen.circle(12, 12, 3.35); pen.stroke(W);
     } break;
     case 'equalizer': {
       for (let i = 0; i <= 2; i++) {
-        const x = 5.4 + i * 6.6;
-        pen.begin(); pen.moveTo(x, 4.0); pen.lineTo(x, 20.0); pen.stroke(2.0, 0.36);
-        const y = EQ_KNOB[i] + 2.4 * wobble(f, i * 0.1, 0.68) * (i === 1 ? 1 : -1);
-        pen.begin(); pen.circle(x, y, 2.2); pen.fill();
+        const x = 5 + i * 7;
+        const y = EQ_KNOB[i] + 2.6 * wobble(f, i * 0.1, 0.68);
+        pen.begin(); pen.moveTo(x, 4); pen.lineTo(x, y - 3.5);
+        pen.moveTo(x, y + 3.5); pen.lineTo(x, 20); pen.stroke(1.85);
+        pen.begin(); pen.roundRect(x - 2.65, y - 1.55, x + 2.65, y + 1.55, 1.2); pen.fill();
       }
     } break;
-    case 'refresh': {
-      pen.rotate(360 * outCubic(seg(f, 0, 0.7)) - 360 + 26 * p, 12, 12);
-      pen.begin(); pen.arc(12, 12, 7.8, -50, 282); pen.stroke(W);
-      chevronOnCircle(pen, 12, 12, 7.8, 232, 2.5, W);
-    } break;
-    case 'sync': {
-      // Two half-loops chasing each other; the pair turns half a lap on release.
-      pen.rotate(180 * outCubic(seg(f, 0, 0.7)) - 180 + 22 * p, 12, 12);
-      for (const start of [198, 18]) {
-        pen.begin(); pen.arc(12, 12, 7.6, start, 124); pen.stroke(2.05);
-        chevronOnCircle(pen, 12, 12, 7.6, start + 124, 2.25, 2.05);
+    case 'refresh': case 'sync': {
+      const sync = kind === 'sync';
+      const turn = sync ? 180 : 360;
+      pen.rotate(turn * (outCubic(seg(f, 0, 0.7)) - 1) + 22 * p, 12, 12);
+      const start = sync ? 174 : 14;
+      for (let i = 0; i <= 1; i++) {
+        pen.begin(); pen.arc(12, 12, 8, start, 324 - start); pen.stroke(W);
+        pen.begin(); pen.moveTo(14.3, 7.4); pen.lineTo(18.8, 7.4); pen.lineTo(18.8, 2.9); pen.stroke(W);
+        if (!sync) break;
+        pen.rotate(180, 12, 12);
       }
     } break;
     case 'spinner': {
-      pen.begin(); pen.arc(12, 12, 8.2, -90, 270); pen.stroke(2.15);
-      pen.begin(); pen.circle(20.2, 12, 1.3); pen.fill(0.45);
+      for (let i = 0; i <= 7; i++) {
+        pen.begin(); pen.moveTo(12, 3); pen.lineTo(12, 6.4); pen.stroke(2.35, 1 - 0.11 * i);
+        pen.rotate(-45, 12, 12);
+      }
     } break;
-    case 'download': {
-      // Lifts gently, drops cleanly into the tray (never piercing it), and the tray cushions the landing.
-      const drop = 0.8 * p + 2.4 * windup(f, 0, 0.44);
+    case 'download': case 'share': {
+      const up = kind === 'share';
+      const dir = up ? -1 : 1;
+      const toss = dir * (0.6 * p + 1.9 * windup(f, 0, 0.44));
       const land = hop(f, 0.3, 0.28);
-      pen.begin(); pen.moveTo(12, 3.8 + drop * 0.85); pen.lineTo(12, 14.8 + drop); pen.stroke(2.15);
-      pen.begin();
-      pen.moveTo(7.4 - 0.5 * land, 10.6 + drop);
-      pen.lineTo(12, 15.2 + drop - 0.3 * land);
-      pen.lineTo(16.6 + 0.5 * land, 10.6 + drop);
-      pen.stroke(2.15);
-      const ty = 0.9 * land;
-      pen.begin();
-      pen.moveTo(4.4 - 0.6 * land, 15.4 + ty);
-      pen.lineTo(4.4 - 0.6 * land, 18.0 + ty);
-      pen.quadTo(4.4 - 0.6 * land, 19.8 + ty, 6.2, 19.8 + ty);
-      pen.lineTo(17.8, 19.8 + ty);
-      pen.quadTo(19.6 + 0.6 * land, 19.8 + ty, 19.6 + 0.6 * land, 18.0 + ty);
-      pen.lineTo(19.6 + 0.6 * land, 15.4 + ty);
-      pen.stroke(2.15);
+      pen.save(); pen.translate(0, toss);
+      if (up) pen.scale(1, -1, 12, 9);
+      pen.begin(); pen.moveTo(12, 3); pen.lineTo(12, 15);
+      pen.moveTo(7.4, 10.6); pen.lineTo(12, 15); pen.lineTo(16.6, 10.6); pen.stroke(2.15);
+      pen.restore();
+      pen.translate(0, dir * 0.65 * land);
+      const rim = up ? 11.5 : 15;
+      pen.begin(); pen.moveTo(3.5, rim); pen.lineTo(3.5, 16.5);
+      pen.quadTo(3.5, 20.5, 7.5, 20.5); pen.lineTo(16.5, 20.5);
+      pen.quadTo(20.5, 20.5, 20.5, 16.5); pen.lineTo(20.5, rim); pen.stroke(W);
     } break;
     case 'heart': {
       // Loved: swells cleanly with a subtle beat and settles filled; stays filled while loved.
@@ -288,163 +295,153 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
     } break;
     case 'trash': {
       const lift = hop(f, 0, 0.48);
-      pen.save(); pen.translate(0, -1.8 * lift); pen.rotate(-15 * lift, 4.4, 6.8);
-      // Contoured lid bar + arched handle.
-      pen.begin(); pen.moveTo(4.2, 6.8); pen.lineTo(19.8, 6.8); pen.stroke(2.1);
-      pen.begin();
-      pen.moveTo(8.8, 6.8); pen.lineTo(9.3, 4.6); pen.quadTo(9.6, 3.6, 10.6, 3.6);
-      pen.lineTo(13.4, 3.6); pen.quadTo(14.4, 3.6, 14.7, 4.6); pen.lineTo(15.2, 6.8);
-      pen.stroke(1.95);
+      pen.save(); pen.translate(0, -lift); pen.rotate(-12 * lift, 5, 6);
+      pen.begin(); pen.moveTo(3.5, 6); pen.lineTo(20.5, 6);
+      pen.moveTo(9, 6); pen.quadTo(9, 3, 11, 3); pen.lineTo(13, 3);
+      pen.quadTo(15, 3, 15, 6); pen.stroke(W);
       pen.restore();
-      // Tapered architectural body with subtle duotone fill and twin ribs.
-      pen.begin();
-      pen.moveTo(6.0, 6.8); pen.lineTo(7.0, 18.8); pen.quadTo(7.15, 20.4, 8.75, 20.4);
-      pen.lineTo(15.25, 20.4); pen.quadTo(16.85, 20.4, 17.0, 18.8); pen.lineTo(18.0, 6.8);
-      pen.fill(0.14);
-      pen.stroke(2.05);
-      pen.begin(); pen.moveTo(10.1, 10.4); pen.lineTo(10.4, 16.6); pen.moveTo(13.9, 10.4); pen.lineTo(13.6, 16.6);
-      pen.stroke(1.65, 0.65);
+      pen.begin(); pen.moveTo(5.2, 6); pen.lineTo(6, 17.4);
+      pen.quadTo(6.25, 21, 9.8, 21); pen.lineTo(14.2, 21);
+      pen.quadTo(17.75, 21, 18, 17.4); pen.lineTo(18.8, 6); pen.stroke(W);
+      pen.begin(); pen.moveTo(10, 10.4); pen.lineTo(10.2, 16.5);
+      pen.moveTo(14, 10.4); pen.lineTo(13.8, 16.5); pen.stroke(1.75);
     } break;
     case 'drag': {
-      pen.begin(); pen.moveTo(5.0, 9.2); pen.lineTo(19.0, 9.2); pen.moveTo(5.0, 14.8); pen.lineTo(19.0, 14.8); pen.stroke(2.1);
+      pen.begin(); pen.moveTo(5, 9.5); pen.lineTo(19, 9.5);
+      pen.moveTo(5, 14.5); pen.lineTo(19, 14.5); pen.stroke(W);
     } break;
     case 'queue': {
-      // "This one, then these": each song a disc, the playing one holed and lit, the next ones stepping up.
-      const pulse = hop(f, 0, 0.35);
-      pen.begin(); pen.circle(6, 5.8, 2.25 + 0.35 * pulse - 0.2 * p); pen.stroke(2.3);
-      pen.begin(); pen.roundRect(11.4, 4.6, 21 - 0.6 * p, 7.0, 1.2); pen.fill();
-      QUEUE_NEXT.forEach(([y, right, o], i) => {
-        const up = hop(f, 0.3 + i * 0.1, 0.38); const lift = 0.9 * up;
-        pen.begin(); pen.circle(6, y - lift, 2.2); pen.fill(o + (1 - o) * up);
-        pen.begin(); pen.roundRect(11.4, y - 1.2 - lift, right - 0.6 * p, y + 1.2 - lift, 1.2); pen.fill(o + (1 - o) * up);
-      });
-    } break;
-    case 'playlist': case 'playlist-add': {
-      // Sleek Corte-bevelled track bars with crisp vinyl badge or + sign.
-      const rows = 3;
-      for (let i = 0; i < rows; i++) {
-        const head = PLAYLIST_HEADS[i] + 1.2 * wobble(f, i * 0.09, 0.58) - 0.9 * p;
-        const cutR = i < 2;
-        if (cutR) {
-          slab(pen, 2.8, head, 5.0 + i * 5.2, 2.2, false, true, 0.72); pen.fill();
-        } else {
-          pen.begin(); pen.roundRect(2.8, 5.0 + i * 5.2, head, 5.0 + i * 5.2 + 2.2, 1.1); pen.fill();
-        }
+      // The current track leads the rows. The upcoming tracks advance one beat apart.
+      pen.save(); pen.translate(1.1 * windup(f, 0, 0.42), 0);
+      pen.begin(); pen.moveTo(3, 3.6); pen.lineTo(8.2, 6.6); pen.lineTo(3, 9.6); pen.close(); pen.solid(1.6);
+      pen.restore();
+      for (let i = 0; i <= 2; i++) {
+        const y = 6.6 + 6 * i - 0.85 * hop(f, 0.14 + 0.09 * i, 0.36);
+        const x = i === 0 ? 12 : 3.3;
+        const end = i === 2 ? 15.6 : 20.6;
+        pen.begin(); pen.moveTo(x, y); pen.lineTo(end - p, y); pen.stroke(2.2);
       }
-      if (kind === 'playlist') {
-        miniDisc(pen, 17.2, 16.8, 4.0, 360 * outCubic(seg(f, 0.1, 0.7)));
+    } break;
+    case 'playlist': case 'playlist-add': case 'tab-playlists': {
+      const tab = kind === 'tab-playlists';
+      const t = tab ? clamp01(s) : 1;
+      const pull = hop(f, 0, 0.28);
+      for (let i = 0; i <= 2; i++) {
+        const reach = clamp01(t * 1.4 - i * 0.2);
+        const head = PLAYLIST_HEADS[i] - 1.6 * (1 - reach) - 0.6 * p - pull + 1.45 * hop(f, 0.14 + i * 0.07, 0.36);
+        trackLine(pen, 2.5, head, 4.9 + i * 5.8, 2.2 + 0.45 * t);
+      }
+      if (kind === 'playlist-add') {
+        pen.rotate(90 * outBack(seg(f, 0, 0.55)) - 90, 17.2, 15.6);
+        pen.begin(); pen.moveTo(17.2, 11.6); pen.lineTo(17.2, 19.6);
+        pen.moveTo(13.2, 15.6); pen.lineTo(21.2, 15.6); pen.stroke(2.2);
       } else {
-        pen.save(); pen.rotate(90 * outBack(seg(f, 0, 0.55)) - 90, 17.4, 16.8);
-        pen.begin(); pen.moveTo(17.4, 13.4); pen.lineTo(17.4, 20.2); pen.moveTo(14.0, 16.8); pen.lineTo(20.8, 16.8);
-        pen.stroke(2.15); pen.restore();
+        const jump = windup(f, 0.08, 0.54);
+        pen.translate(0, -1.35 * jump);
+        pen.rotate(-12 * wobble(f, 0.2, 0.74), 16, 18);
+        pen.begin(); pen.moveTo(17.5, 18); pen.lineTo(17.5, 10);
+        pen.cubicTo(17.5, 8.7, 18.5, 8.4, 19.3, 9);
+        pen.quadTo(22.5, 10.5, 22, 13.8); pen.lineTo(19.7, 12.35);
+        pen.lineTo(19.7, 18); pen.close(); pen.fill();
+        notehead(pen, 16.25, 18.25);
       }
     } break;
     case 'lyrics': {
-      // A karaoke mic held mid-song: its grille lit by the words' angled sweep, which runs across it on a tap.
-      const tilt = 38 + 7 * wobble(f, 0.05, 0.75) - 3 * p;
-      pen.save(); pen.rotate(tilt, 12, 12);
-      const lit = 0.6 + 4.6 * hop(f, 0, 0.55) - 0.8 * p;
-      pen.begin(); pen.circle(12, 6.4, 4.7); pen.fill(0.32);
-      micSweep(pen, 12, 6.4, 4.7, lit);
-      pen.begin(); pen.roundRect(9.3, 11.3, 14.7, 13.4, 0.7); pen.fill();
-      pen.begin(); pen.moveTo(9.9, 14.1); pen.lineTo(14.1, 14.1); pen.lineTo(13.1, 21.4); pen.quadTo(12, 22.6, 10.9, 21.4); pen.close(); pen.fill();
+      // Pivot at the grip. The two halves of the grille roll slightly on the beat.
+      pen.translate(15.55, 8.4);
+      pen.rotate(43, 0, 0);
+      pen.rotate(8 * wobble(f, 0, 0.76) - 3 * p, 0, 13);
+      pen.save();
+      pen.rotate(-13 * wobble(f, 0.06, 0.74), 0, 0);
+      pen.begin(); pen.arc(0, 0, 5.6, 188, 164);
+      pen.quadTo(0, 0.85, -5.546, -0.78); pen.close(); pen.fill();
+      pen.begin(); pen.arc(0, 0, 5.6, 8, 164);
+      pen.quadTo(0, 2.45, 5.546, 0.78); pen.close(); pen.fill();
       pen.restore();
+
+      // The collar follows the grille. Reverse the switch contour to leave a clear slot.
+      pen.begin(); pen.moveTo(-2.92, 6.43); pen.quadTo(0, 7.78, 2.92, 6.43);
+      pen.quadTo(3.46, 6.18, 3.36, 6.8); pen.lineTo(1.83, 15.55);
+      pen.quadTo(1.6, 16.9, 0.5, 16.9); pen.lineTo(-0.5, 16.9);
+      pen.quadTo(-1.6, 16.9, -1.83, 15.55); pen.lineTo(-3.36, 6.8);
+      pen.quadTo(-3.46, 6.18, -2.92, 6.43); pen.close();
+      pen.moveTo(-0.8, 9.5); pen.lineTo(-0.8, 11);
+      pen.cubicTo(-0.8, 12.1, 0.8, 12.1, 0.8, 11); pen.lineTo(0.8, 9.5);
+      pen.cubicTo(0.8, 8.4, -0.8, 8.4, -0.8, 9.5); pen.close(); pen.fill();
     } break;
     case 'disc': {
       const turn = 720 * outCubic(seg(f, 0, 0.85));
-      pen.begin(); pen.circle(12, 12, 8.8); pen.fill(0.12); pen.stroke(W);
-      pen.begin(); pen.circle(12, 12, 2.5); pen.stroke(1.85);
-      // Twin opposite sheen arcs so the disc reads unmistakably as spinning vinyl/CD.
-      pen.begin(); pen.arc(12, 12, 5.6, 205 + turn, 54); pen.stroke(1.5, 0.65);
-      pen.begin(); pen.arc(12, 12, 5.6, 25 + turn, 54); pen.stroke(1.5, 0.4);
+      pen.begin(); pen.circle(12, 12, 9.2); pen.stroke(W);
+      pen.begin(); pen.circle(12, 12, 2.25); pen.stroke(2.15);
+      for (let i = 0; i <= 1; i++) {
+        pen.begin(); pen.arc(12, 12, 5.85, 186 + turn + 180 * i, 58); pen.stroke(1.7);
+      }
     } break;
     case 'artist': {
-      const bob = -1.4 * hop(f, 0, 0.34) + 0.4 * hop(f, 0.34, 0.2);
-      pen.begin(); pen.circle(12, 7.4 + bob, 3.7); pen.fill();
-      // Smooth modern shoulder arch with clean rounded bottom ends.
-      pen.begin();
-      pen.moveTo(4.4, 19.2);
-      pen.cubicTo(4.6, 15.2, 7.8, 13.4, 12, 13.4);
-      pen.cubicTo(16.2, 13.4, 19.4, 15.2, 19.6, 19.2);
-      pen.quadTo(19.6, 20.6, 18.0, 20.6);
-      pen.lineTo(6.0, 20.6);
-      pen.quadTo(4.4, 20.6, 4.4, 19.2);
-      pen.close(); pen.fill();
+      const bob = -1.15 * hop(f, 0, 0.34) + 0.4 * hop(f, 0.34, 0.2);
+      pen.begin(); pen.circle(12, 7.25 + bob, 4.2); pen.stroke(W);
+      pen.begin(); pen.moveTo(4, 20.5);
+      pen.cubicTo(4.3, 16.5, 7.8, 14.8, 12, 14.8);
+      pen.cubicTo(16.2, 14.8, 19.7, 16.5, 20, 20.5); pen.stroke(W);
     } break;
     case 'music': {
-      // Sculpted beamed eighth-note with StaySound's sloped top beam and tilted oval noteheads.
       const air = hop(f, 0, 0.42); const land = hop(f, 0.42, 0.2);
-      pen.translate(0, -2.4 * air);
-      pen.rotate(-5 * air + 3 * land, 12, 18);
+      pen.translate(0, -1.8 * air); pen.rotate(-5 * air + 3 * land, 12, 18);
       pen.scale(1 + 0.06 * land, 1 - 0.1 * land, 12, 19.6);
-      // Sloped beam connecting the two stems.
-      roundedPoly(pen, [[8.4, 5.8], [19.8, 3.8], [19.8, 6.4], [8.4, 8.4]], 0.85, 1);
-      // Stems.
-      pen.begin(); pen.moveTo(9.4, 7.0); pen.lineTo(9.4, 17.4); pen.moveTo(18.8, 5.2); pen.lineTo(18.8, 15.6); pen.stroke(2.0);
-      // Tilted oval noteheads.
-      notehead(pen, 6.8, 17.8);
-      notehead(pen, 16.2, 16.0);
+      pen.begin(); pen.moveTo(7.8, 18.4); pen.lineTo(7.8, 6.9);
+      pen.quadTo(7.8, 5.3, 9.4, 5); pen.lineTo(18.9, 3);
+      pen.quadTo(20.6, 2.65, 20.6, 4.3); pen.lineTo(20.6, 16.1);
+      pen.lineTo(18.4, 16.1); pen.lineTo(18.4, 7.1);
+      pen.lineTo(10, 8.9); pen.lineTo(10, 18.4); pen.close(); pen.fill();
+      notehead(pen, 6.55, 18.5); notehead(pen, 17.15, 16.2);
     } break;
     case 'mic': {
-      // Recording: the capsule fills cleanly while live; distinct cradle, stem and base.
-      pen.begin(); pen.roundRect(9.0, 3.0, 15.0, 13.2, 3.0); pen.fill(0.18 + 0.82 * clamp01(s)); pen.stroke(2.0);
-      pen.begin(); pen.moveTo(5.8, 10.6); pen.cubicTo(5.8, 14.6, 8.4, 16.8, 12, 16.8); pen.cubicTo(15.6, 16.8, 18.2, 14.6, 18.2, 10.6); pen.stroke(2.0);
-      pen.begin(); pen.moveTo(12, 16.8); pen.lineTo(12, 20.4); pen.stroke(2.0);
-      pen.begin(); pen.moveTo(8.6, 20.4); pen.lineTo(15.4, 20.4); pen.stroke(2.1);
+      pen.begin(); pen.roundRect(8.75, 2.5, 15.25, 13.1, 3.25);
+      if (s > 0) pen.fill(clamp01(s));
+      pen.stroke(W);
+      pen.begin(); pen.moveTo(5.1, 10); pen.cubicTo(5.1, 14.3, 8, 16.9, 12, 16.9);
+      pen.cubicTo(16, 16.9, 18.9, 14.3, 18.9, 10);
+      pen.moveTo(12, 17); pen.lineTo(12, 21); pen.moveTo(9, 21); pen.lineTo(15, 21); pen.stroke(W);
     } break;
     case 'edit': {
-      pen.save();
-      pen.rotate(-10 * wobble(f, 0, 0.68), 5.2, 18.8);
-      // Sleek architectural pencil with inner ferrule cut.
-      pen.begin();
-      pen.moveTo(15.8, 4.0); pen.lineTo(20.0, 8.2); pen.lineTo(9.2, 19.0);
-      pen.lineTo(4.4, 20.0); pen.lineTo(5.4, 15.2); pen.close();
-      pen.fill(0.14); pen.stroke(2.0);
-      pen.begin(); pen.moveTo(13.6, 6.2); pen.lineTo(17.8, 10.4); pen.stroke(1.7);
-      pen.restore();
-      pen.begin(); pen.moveTo(13.2, 20.0); pen.lineTo(20.0, 20.0); pen.stroke(2.0, 0.45);
+      pen.rotate(-10 * wobble(f, 0, 0.68), 4, 20);
+      pen.begin(); pen.moveTo(3, 21); pen.lineTo(4.4, 15.4); pen.lineTo(15.7, 4.1);
+      pen.quadTo(17.8, 2, 19.9, 4.1); pen.quadTo(22, 6.2, 19.9, 8.3);
+      pen.lineTo(8.6, 19.6); pen.close(); pen.moveTo(13.4, 6.4); pen.lineTo(17.6, 10.6); pen.stroke(W);
     } break;
     case 'playing': {
-      // The now-playing bars stand up while the track plays and rest low when paused.
-      for (let i = 0; i <= 2; i++) {
-        const x = 4.9 + i * 5.7;
-        const h = mix(2.8, PLAYING[i], clamp01(s)) * (1 + 0.22 * wobble(f, i * 0.08, 0.6));
-        pen.begin(); pen.roundRect(x, 20.0 - h, x + 2.8, 20.0, 1.4); pen.fill();
+      for (let i = 0; i <= 3; i++) {
+        const x = 4.5 + i * 5;
+        const h = mix(3, PLAYING[i], clamp01(s));
+        pen.begin(); pen.roundRect(x - 1.45, 12 - h / 2, x + 1.45, 12 + h / 2, 1.45); pen.fill();
       }
     } break;
     case 'columns': {
       for (let i = 0; i <= 2; i++) {
-        const x = 4.9 + i * 5.7;
-        const h = COLUMNS[i] * (1 + 0.22 * wobble(f, i * 0.08, 0.6));
-        pen.begin(); pen.roundRect(x, 20.0 - h, x + 2.8, 20.0, 1.4); pen.fill(0.55 + 0.45 * (i % 2));
+        const x = 4 + i * 6;
+        const h = COLUMNS[i] * (1 + 0.14 * wobble(f, i * 0.08, 0.6));
+        pen.begin(); pen.roundRect(x, 20 - h, x + 4, 20, 1.5); pen.fill(0.64 + 0.36 * (i % 2));
       }
     } break;
-    case 'play': case 'pause': {
-      const go = windup(f, 0, 0.4);
-      pen.translate(-0.8 * p + 1.6 * go, 0);
-      pen.scale(1 + 0.08 * Math.max(0, go), 1 - 0.06 * Math.max(0, go), 12, 12);
-      if (kind === 'play') {
-        wedge(pen, 6.2, 4.8, 6.2, 19.2, 19.4, 12, 1, 1.5);
-      } else {
-        pen.begin(); pen.roundRect(5.8, 4.8, 10.0, 19.2, 1.5); pen.roundRect(14.0, 4.8, 18.2, 19.2, 1.5); pen.fill();
-      }
-    } break;
-    case 'play-pause': {
-      // The wedge splits into two crisp pause bars (state 0 = play, 1 = pause); spring may overshoot.
-      pen.save();
-      const mid = between(s);
-      pen.scale((1 - 0.07 * p) * (1 + 0.08 * mid), (1 - 0.07 * p) * (1 - 0.06 * mid), 12, 12);
-      for (let half = 0; half <= 1; half++) {
-        pen.begin();
-        for (let corner = 0; corner <= 3; corner++) {
-          const i = half * 8 + corner * 2;
-          const x = mix(PLAY_QUADS[i], PAUSE_QUADS[i], s);
-          const y = mix(PLAY_QUADS[i + 1], PAUSE_QUADS[i + 1], s);
-          if (corner === 0) pen.moveTo(x, y); else pen.lineTo(x, y);
-        }
-        pen.close(); pen.solid(1.5);
-      }
-      pen.restore();
+    case 'play': case 'pause': case 'play-pause': {
+      // Build both halves in one path so the split never leaves a hairline.
+      const morph = kind === 'play-pause';
+      const t = morph ? clamp01(s) : Number(kind === 'pause');
+      const go = morph ? 0 : windup(f, 0, 0.4);
+      const stretch = between(t) + Math.max(0, go);
+      pen.translate(-0.65 * p + 1.45 * go, 0);
+      pen.scale(1 + 0.07 * stretch, 1 - 0.06 * stretch, 12, 12);
+      const left = mix(7, 6.8, t);
+      const split = mix(12.75, 8.8, t);
+      const right = mix(12.75, 15.2, t);
+      const tip = mix(18.5, 17.2, t);
+      const shoulder = mix(8.75, 5.5, t);
+      const nose = mix(12, 5.5, t);
+      pen.begin(); pen.moveTo(left, 5.5); pen.lineTo(split, shoulder);
+      pen.lineTo(split, 24 - shoulder); pen.lineTo(left, 18.5); pen.close();
+      pen.moveTo(right, shoulder); pen.lineTo(tip, nose);
+      pen.lineTo(tip, 24 - nose); pen.lineTo(right, 24 - shoulder); pen.close();
+      pen.solid(2.65);
     } break;
     case 'next': case 'previous': {
       if (kind === 'previous') pen.scale(-1, 1, 12, 12);
@@ -454,128 +451,135 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
       const stretch = 1 + 0.24 * hop(f, 0.08, 0.36);
       const leaving = 1 - seg(f, 0.12, 0.28);
       if (leaving > 0.01) {
-        wedge(pen, 4.4 + out, 5.6 + 1.1 * (stretch - 1), 4.4 + out, 18.4 - 1.1 * (stretch - 1), 4.4 + out + 10.2 * stretch, 12, leaving, 1.35);
+        wedge(pen, 4 + out, 4.6 + 1.1 * (stretch - 1), 4 + out, 19.4 - 1.1 * (stretch - 1), 4 + out + 11.3 * stretch, 12, leaving, 2.25);
       }
       const arriving = seg(f, 0.34, 0.2);
       if (arriving > 0.01) {
         const x = -6.2 * (1 - outBack(seg(f, 0.34, 0.5))) - 1.0 * p;
-        wedge(pen, 4.4 + x, 5.6, 4.4 + x, 18.4, 14.6 + x, 12, arriving, 1.35);
+        wedge(pen, 4 + x, 4.6, 4 + x, 19.4, 15.3 + x, 12, arriving, 2.25);
       }
       const hit = hop(f, 0.2, 0.3);
-      pen.begin(); pen.roundRect(16.4 + 0.9 * hit, 5.6 - 0.8 * hit, 19.0 + 0.9 * hit, 18.4 + 0.8 * hit, 1.2); pen.fill();
+      pen.begin(); pen.roundRect(16.7 + 0.9 * hit, 5 - 0.8 * hit, 20 + 0.9 * hit, 19 + 0.8 * hit, 1.5); pen.fill();
     } break;
     case 'seek-back': case 'seek-forward': {
-      // Ten seconds either way: clean outer loop + sharp typographic "10" with generous air.
+      // Mirror the loop only. The digits keep their reading direction.
       pen.save();
       if (kind === 'seek-back') pen.scale(-1, 1, 12, 12);
       pen.rotate(-22 * p + 26 * wobble(f, 0, 0.7), 12, 12);
-      pen.begin(); pen.arc(12, 12, 8.6, -12, 282); pen.stroke(2.0);
-      chevronOnCircle(pen, 12, 12, 8.6, 270, 2.2, 2.0);
+      pen.begin(); pen.arc(12, 12.7, 8.65, -18, 288); pen.stroke(W);
+      arrow(pen, 12.4, 4.05, 2.45, W);
       pen.restore();
-      // Typographic "1" with subtle top flag + sleek oval "0".
-      pen.begin(); pen.moveTo(8.1, 10.6); pen.lineTo(9.4, 9.5); pen.lineTo(9.4, 14.9); pen.stroke(1.65);
-      pen.begin(); pen.roundRect(11.9, 9.5, 15.7, 14.9, 1.9); pen.stroke(1.65);
+      pen.begin(); pen.moveTo(7.5, 11.1); pen.lineTo(9.2, 9.9); pen.lineTo(9.2, 15.7); pen.stroke(1.65);
+      pen.begin(); pen.roundRect(12.1, 9.8, 16.1, 15.8, 2); pen.stroke(1.65);
     } break;
     case 'shuffle': {
-      // Symmetric S-curves with crisp open chevrons; horizontal lead/trail separates the heads as they cross.
-      const mid = between(s);
-      for (let lane = 0; lane <= 1; lane++) {
-        const from = lane === 0 ? 16.8 : 7.2; const to = mix(from, lane === 0 ? 7.2 : 16.8, s);
-        const bow = (lane === 0 ? 2.0 : -2.0) * mid; const head = 19.0 + (lane === 0 ? 1.3 : -0.9) * mid;
-        pen.begin(); pen.moveTo(3.2, from); pen.cubicTo(9.8, from + bow, 12.2, to + bow, head, to); pen.stroke(2.15);
-        pen.begin(); pen.moveTo(head - 2.6, to - 2.6); pen.lineTo(head + 0.4, to); pen.lineTo(head - 2.6, to + 2.6); pen.stroke(2.15);
+      // Both states cross. Break the descending lane where it passes under the other one.
+      const t = clamp01(s);
+      const dx = 0.6 * t + 0.8 * between(t);
+      const weight = W + 0.25 * t;
+      pen.begin(); pen.moveTo(3, 17.5);
+      pen.cubicTo(10, 17.5, 10.5, 6.5, 17.5, 6.5); pen.lineTo(19.8 + dx, 6.5);
+      pen.moveTo(3, 6.5); pen.quadTo(6, 6.5, 8.1, 9.2);
+      pen.moveTo(12.5, 14.8); pen.quadTo(14.6, 17.5, 17.5, 17.5);
+      pen.lineTo(19.8 + dx, 17.5); pen.stroke(weight);
+      for (let i = 0; i <= 1; i++) {
+        arrow(pen, 20.2 + dx, 6.5 + 11 * i, 2.85, weight);
       }
     } break;
     case 'repeat': case 'repeat-one': {
-      // Clean stadium loop with horizontal top arrowhead; closes smoothly when on, with ample room for "1".
       const t = clamp01(s);
-      pen.save(); pen.rotate(20 * between(s), 12, 12);
-      pen.begin();
-      const from = 0.25; const to = from + mix(0.77, 0.89, t);
-      for (let i = 0; i <= LOOP_SAMPLES; i++) {
-        const [x, y] = loopPoint(from + ((to - from) * i) / LOOP_SAMPLES)[0];
-        if (i === 0) pen.moveTo(x, y); else pen.lineTo(x, y);
+      const weight = W + 0.15 * t;
+      pen.save(); pen.rotate(16 * between(t), 12, 12);
+      for (let i = 0; i <= 1; i++) {
+        pen.begin(); pen.moveTo(3, 13 + 1.2 * t); pen.lineTo(3, 11);
+        pen.quadTo(3, 6, 8, 6); pen.lineTo(17.6, 6); pen.stroke(weight);
+        arrow(pen, 17.9, 6, 2.65, weight);
+        pen.rotate(180, 12, 12);
       }
-      pen.stroke(W);
-      const [[hx, hy], angle] = loopPoint(to);
-      pen.save(); pen.translate(hx, hy); pen.rotate(angle, 0, 0);
-      pen.begin(); pen.moveTo(-2.2, -2.2); pen.lineTo(0.6, 0); pen.lineTo(-2.2, 2.2); pen.stroke(W);
-      pen.restore();
       pen.restore();
       if (kind === 'repeat-one') {
-        pen.begin(); pen.moveTo(10.7, 11.2); pen.lineTo(12.2, 10.0); pen.lineTo(12.2, 15.0); pen.stroke(1.85);
+        pen.begin(); pen.moveTo(10.8, 10.9); pen.lineTo(12.45, 9.75); pen.lineTo(12.45, 14.25); pen.stroke(1.7);
       }
     } break;
     case 'github':
       pen.scale(0.88, 0.88, 12, 12);
       pen.begin(); pen.svgPath(GITHUB_MARK); pen.fill();
       break;
+    case 'history': {
+      pen.begin(); pen.arc(12, 12, 8.8, 199, 307); pen.stroke(W);
+      pen.begin(); pen.moveTo(3.2, 4.9); pen.lineTo(3.2, 9.4); pen.lineTo(7.7, 9.4); pen.stroke(W);
+      pen.rotate(-360 * outCubic(seg(f, 0, 0.75)) + 360, 12, 12);
+      pen.begin(); pen.moveTo(12, 7.6); pen.lineTo(12, 12); pen.lineTo(15.4, 14.3); pen.stroke(W);
+    } break;
     case 'undo': case 'redo': {
       if (kind === 'redo') pen.scale(-1, 1, 12, 12);
       const dash = -1.5 * hop(f, 0, 0.4) + 1.0 * p;
-      pen.begin(); pen.moveTo(5.0 + dash, 9.2); pen.lineTo(14.4, 9.2); pen.cubicTo(18.0, 9.2, 20.0, 11.4, 20.0, 14.5);
-      pen.cubicTo(20.0, 17.6, 18.0, 19.8, 14.4, 19.8); pen.lineTo(10.0, 19.8); pen.stroke(W);
-      pen.begin(); pen.moveTo(8.2 + dash, 5.8); pen.lineTo(4.6 + dash, 9.2); pen.lineTo(8.2 + dash, 12.6); pen.stroke(W);
+      pen.begin(); pen.moveTo(3.9 + dash, 8.5); pen.lineTo(14.4, 8.5); pen.cubicTo(18.6, 8.5, 20.8, 10.5, 20.8, 14);
+      pen.cubicTo(20.8, 17.5, 18.6, 19.5, 14.4, 19.5); pen.lineTo(8.7, 19.5); pen.stroke(W);
+      pen.begin(); pen.moveTo(7.6 + dash, 4.5); pen.lineTo(3.6 + dash, 8.5); pen.lineTo(7.6 + dash, 12.5); pen.stroke(W);
     } break;
     case 'error': case 'alert': case 'info': case 'warning': {
-      if (kind === 'error') { pen.begin(); pen.circle(12, 12, 8.9); pen.stroke(W); }
-      if (kind === 'warning') {
-        pen.begin(); pen.moveTo(12, 3.8); pen.lineTo(20.8, 19.4); pen.lineTo(3.2, 19.4); pen.close(); pen.stroke(W);
+      if (kind === 'error' || kind === 'info') {
+        pen.begin(); pen.circle(12, 12, 9); pen.stroke(W);
       }
-      const [top, bottom, dot] = kind === 'info' ? [11.0, 16.8, 7.2] : kind === 'warning' ? [9.8, 14.0, 16.8]
-        : kind === 'error' ? [7.4, 13.0, 16.4] : [5.2, 13.8, 18.2];
-      pen.begin(); pen.moveTo(12, top); pen.lineTo(12, bottom); pen.stroke(2.15);
-      pen.begin(); pen.circle(12, dot, 1.3); pen.fill();
-    } break;
-    case 'share': {
-      const launch = -2.4 * hop(f, 0, 0.42) + 0.9 * p;
-      pen.begin(); pen.moveTo(4.6, 12.8); pen.lineTo(4.6, 18.0); pen.quadTo(4.6, 20.0, 6.6, 20.0);
-      pen.lineTo(17.4, 20.0); pen.quadTo(19.4, 20.0, 19.4, 18.0); pen.lineTo(19.4, 12.8); pen.stroke(2.15);
-      pen.begin(); pen.moveTo(12, 4.4 + launch); pen.lineTo(12, 14.8 + launch * 0.85); pen.stroke(2.15);
-      pen.begin(); pen.moveTo(7.6, 8.6 + launch); pen.lineTo(12, 4.2 + launch); pen.lineTo(16.4, 8.6 + launch); pen.stroke(2.15);
+      if (kind === 'warning') {
+        pen.begin(); pen.moveTo(10.1, 5); pen.quadTo(12, 1.5, 13.9, 5);
+        pen.lineTo(21, 17.3); pen.quadTo(22.8, 20.5, 19, 20.5);
+        pen.lineTo(5, 20.5); pen.quadTo(1.2, 20.5, 3, 17.3); pen.close(); pen.stroke(W);
+      }
+      if (kind === 'info') pen.rotate(180, 12, 12);
+      if (kind === 'alert') pen.scale(1.18, 1.45, 12, 12);
+      const warn = kind === 'warning';
+      const top = warn ? 9.5 : 7.5;
+      const bottom = warn ? 13.1 : 12.7;
+      const dot = warn ? 16.7 : 16.5;
+      pen.begin(); pen.moveTo(12, top); pen.lineTo(12, bottom); pen.stroke(2.1);
+      pen.begin(); pen.circle(12, dot, 1.2); pen.fill();
     } break;
     case 'layers': {
-      // Iconic stacked isometric planes that lift cleanly in cascade on tap.
-      const l0 = -1.2 * hop(f, 0, 0.36);
-      const l1 = -1.0 * hop(f, 0.1, 0.36);
-      const l2 = -0.8 * hop(f, 0.2, 0.36);
-      // Top solid plane.
-      roundedPoly(pen, [[12, 3.6 + l0], [20.4, 8.2 + l0], [12, 12.8 + l0], [3.6, 8.2 + l0]], 0.9, 1);
-      // Middle plane chevron.
-      pen.begin(); pen.moveTo(3.8, 12.4 + l1); pen.lineTo(12, 16.8 + l1); pen.lineTo(20.2, 12.4 + l1); pen.stroke(2.05, 0.72);
-      // Bottom plane chevron.
-      pen.begin(); pen.moveTo(3.8, 16.4 + l2); pen.lineTo(12, 20.6 + l2); pen.lineTo(20.2, 16.4 + l2); pen.stroke(2.05, 0.42);
+      // The planes lift in sequence, keeping a clear gap between the edges.
+      const y = 7.3 - 0.95 * hop(f, 0, 0.36);
+      pen.begin(); pen.moveTo(3, y); pen.lineTo(12, y - 4.3);
+      pen.lineTo(21, y); pen.lineTo(12, y + 4.3); pen.close(); pen.stroke(W);
+      for (let i = 0; i <= 1; i++) {
+        const row = 12 + 4.6 * i - 0.85 * hop(f, 0.1 + 0.1 * i, 0.36);
+        pen.begin(); pen.moveTo(3, row); pen.lineTo(12, row + 4.3); pen.lineTo(21, row);
+        pen.stroke(W, 0.86 - 0.22 * i);
+      }
     } break;
     case 'font': {
-      pen.begin(); pen.moveTo(5.0, 19.6); pen.lineTo(12, 4.4); pen.lineTo(19.0, 19.6); pen.moveTo(7.8, 14.2); pen.lineTo(16.2, 14.2);
-      pen.stroke(2.2);
+      pen.begin(); pen.moveTo(4.9, 19.6); pen.lineTo(12, 4.4); pen.lineTo(19.0, 19.6); pen.moveTo(7.5, 14.2); pen.lineTo(16.5, 14.2);
+      pen.stroke(2.1);
     } break;
     case 'keyboard': {
-      pen.begin(); pen.roundRect(2.8, 6.2, 21.2, 17.8, 2.4); pen.fill(0.1); pen.stroke(W);
-      for (let i = 0; i <= 3; i++) { const x = 6.1 + i * 3.5; pen.begin(); pen.roundRect(x, 9.1, x + 1.8, 10.9, 0.6); pen.fill(); }
-      pen.begin(); pen.roundRect(7.8, 13.4, 16.2, 15.0, 0.8); pen.fill();
+      pen.begin(); pen.roundRect(2.2, 5, 21.8, 19, 3.2); pen.fill(0.1); pen.stroke(W);
+      for (let i = 0; i <= 3; i++) { const x = 5 + i * 4; pen.begin(); pen.roundRect(x, 8.9, x + 2, 10.9, 0.7); pen.fill(); }
+      pen.begin(); pen.roundRect(7, 13.4, 17, 15.4, 1); pen.fill();
     } break;
     case 'phone': {
-      pen.begin(); pen.roundRect(6.8, 2.8, 17.2, 21.2, 2.6); pen.fill(0.1); pen.stroke(W);
+      pen.begin(); pen.roundRect(6, 2.5, 18, 21.5, 3.3); pen.fill(0.1); pen.stroke(W);
       pen.begin(); pen.moveTo(10.2, 17.8); pen.lineTo(13.8, 17.8); pen.stroke(1.9);
     } break;
     case 'folder': {
-      pen.begin(); pen.moveTo(3.2, 7.2); pen.quadTo(3.2, 5.2, 5.2, 5.2); pen.lineTo(9.4, 5.2); pen.lineTo(11.4, 7.6);
-      pen.lineTo(18.8, 7.6); pen.quadTo(20.8, 7.6, 20.8, 9.6); pen.lineTo(20.8, 17.2); pen.quadTo(20.8, 19.2, 18.8, 19.2);
-      pen.lineTo(5.2, 19.2); pen.quadTo(3.2, 19.2, 3.2, 17.2); pen.close(); pen.fill(0.18); pen.stroke(W);
+      pen.begin(); pen.moveTo(2.5, 8); pen.quadTo(2.5, 4.5, 6, 4.5);
+      pen.lineTo(8.6, 4.5); pen.quadTo(9.8, 4.5, 10.8, 5.6); pen.lineTo(12.1, 7);
+      pen.lineTo(18, 7); pen.quadTo(21.5, 7, 21.5, 10.5); pen.lineTo(21.5, 16);
+      pen.quadTo(21.5, 20, 17.5, 20); pen.lineTo(6.5, 20); pen.quadTo(2.5, 20, 2.5, 16);
+      pen.close(); pen.stroke(W);
+      pen.begin(); pen.moveTo(3, 10.7); pen.lineTo(21, 10.7); pen.stroke(1.7);
     } break;
     case 'volume': case 'volume-mute': {
       speaker(pen);
       if (kind === 'volume-mute') {
-        pen.save(); pen.rotate(90 * outBack(seg(f, 0, 0.55)) - 90, 17.6, 12);
-        pen.begin(); pen.moveTo(15.2, 9.6); pen.lineTo(20.0, 14.4); pen.moveTo(20.0, 9.6); pen.lineTo(15.2, 14.4); pen.stroke(W);
+        pen.save(); pen.rotate(90 * outBack(seg(f, 0, 0.55)) - 90, 18.1, 12);
+        pen.begin(); pen.moveTo(15.7, 9.6); pen.lineTo(20.5, 14.4); pen.moveTo(20.5, 9.6); pen.lineTo(15.7, 14.4); pen.stroke(W);
         pen.restore();
       } else {
         // state is the level: the near wave shows from 0, the far one fades in past half.
         for (let i = 0; i <= 1; i++) {
           const level = i === 0 ? Math.min(1, s * 3) : Math.max(0, s * 2 - 1);
           if (level <= 0.01) continue;
-          pen.begin(); pen.arc(11.2, 12, i === 0 ? 4.0 : 7.3, -46, 92); pen.stroke(2.05, level);
+          pen.begin(); pen.arc(11.2, 12, i === 0 ? 5.3 : 9.2, -42, 84); pen.stroke(W, clamp01(level));
         }
       }
     } break;
@@ -590,7 +594,7 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
       pen.translate(12 + 0.4 * mid, 12 - 0.9 * t + 0.9 * crouch - 2.6 * air);
       pen.rotate(-7 * hop(f, 0.14, 0.42) + 3 * sway, 0, 6.2);
       pen.scale(1 + 0.1 * crouch - 0.07 * stretch + 0.09 * land, 1 - 0.13 * crouch + 0.12 * stretch - 0.11 * land, 0, 6.2);
-      const k = mix(0.88, 1.0, t) * (1 - 0.05 * p);
+      const k = mix(0.95, 1.03, t) * (1 - 0.05 * p);
       pen.scale(k * (1 + 0.08 * mid), k * (1 - 0.06 * mid), 0, 0);
       pen.scale(S_SCALE, S_SCALE, 0, 0);
       pen.translate(-503, -511);
@@ -598,79 +602,34 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
       pen.restore();
       const floor = clamp01(t * 1.35 - 0.35);
       const spread = floor * (1 - 0.42 * air + 0.24 * land);
-      if (floor > 0.01 && spread > 0.12) {
+      if (floor > 0.01 && spread > 0.16) {
         slab(pen, 12 - 5.4 * spread, 12 + 5.0 * spread, 19.8, 1.65, true, true, 0.8);
         pen.fill(floor * (0.55 - 0.25 * air + 0.3 * land));
       }
     } break;
     case 'tab-library': {
-      // The jacket and its record. Held: the record has slid out and turned. Arriving (f): the
-      // record tucks in, shoots out past its mark with a light running over its grooves, and the
-      // whole jacket rocks on its foot as it comes back.
-      const t = s; const mid = between(s);
-      const tuck = hop(f, 0, 0.3); const shoot = hop(f, 0.16, 0.42); const rock = wobble(f, 0.3, 0.7);
-      pen.save(); pen.rotate(3 * tuck - 4 * rock, 8.4, 18);
-      const recoil = -0.6 * mid;
-      const clipX = 15.1 + recoil;
-      const cx = 14.8 + 2.0 * t - 0.6 * p - 1.6 * tuck + 1.2 * shoot;
-      const cy = 12.0 - 0.3 * mid - 0.5 * shoot;
-      const r = 5.3;
-      clippedVinyl(pen, cx, cy, r, clipX, 160 * t + 90 * mid, clamp01(t));
-      const shine = hop(f, 0.2, 0.5);
-      if (shine > 0.01 && cx > clipX + 1) {
-        const gr = r * 0.62;
-        const gHalf = (Math.acos(Math.min(0.95, Math.max(-0.95, (clipX - cx) / gr))) * 180) / Math.PI;
-        const a0 = -gHalf + 6 + (2 * gHalf - 34) * seg(f, 0.2, 0.5);
-        pen.begin(); pen.arc(cx, cy, gr, a0, 22); pen.stroke(1.4, 0.95 * shine);
+      // Two record spines and an LP sliding off the shelf.
+      const tuck = hop(f, 0, 0.29);
+      const roll = hop(f, 0.14, 0.48);
+      const rock = wobble(f, 0.31, 0.67);
+      const t = clamp01(s);
+      const cx = 16.1 + 0.35 * t - 0.45 * tuck + 0.45 * roll;
+      const cy = 13.6 - t - 1.65 * roll;
+      pen.begin(); pen.moveTo(3, 4); pen.lineTo(3, 19.8); pen.stroke(2.2);
+      pen.save(); pen.rotate(-5 * tuck + 4 * rock - 5 * t, 7, 19.8);
+      pen.begin(); pen.moveTo(7, 5.8); pen.lineTo(7, 19.8); pen.stroke(2.2); pen.restore();
+      pen.begin(); pen.circle(cx, cy, 5.45); pen.stroke(W);
+      if (t > 0) pen.fill(0.24 * t);
+      pen.begin(); pen.circle(cx, cy, 1.45 + 0.2 * t); pen.fill();
+      const light = Math.max(t, roll);
+      if (light > 0) {
+        pen.begin(); pen.arc(cx, cy, 3.2, 195 + 360 * inOut(seg(f, 0.1, 0.8)), 62); pen.stroke(1.25, light);
       }
-      pen.save(); pen.translate(recoil, 0);
-      pen.begin(); pen.roundRect(2.4, 6.0, 14.4, 18.0, 2.0); pen.fill(0.14 + 0.18 * clamp01(t)); pen.stroke(2.0);
-      pen.begin(); pen.moveTo(5.4, 6.4); pen.lineTo(5.4, 17.6); pen.stroke(1.4, 0.42);
-      pen.restore();
-      pen.restore();
-    } break;
-    case 'tab-search': {
-      // The lens. Held: tilted into focus with tinted glass and a glint. Arriving (f): it cocks
-      // back, swings forward, a shine crosses the glass and a focus ring opens out while it
-      // scans left and right before settling.
-      const t = s; const mid = between(s);
-      const cock = hop(f, 0, 0.28); const swing = hop(f, 0.12, 0.5); const scan = wobble(f, 0.36, 0.64);
-      pen.save(); pen.rotate(-8 * t - 7 * mid + 12 * cock - 10 * swing, 19.2, 19.2);
-      const cx = 10.6 - 0.35 * p - 0.7 * mid - 0.6 * swing + 1.5 * scan;
-      const cy = 10.6 - 0.35 * p - 0.7 * mid - 0.6 * swing;
-      const r = 6.1 + 0.3 * t + 0.45 * mid - 0.5 * cock + 0.35 * swing;
-      lens(pen, cx, cy, r, 0.18 * clamp01(t));
-      const glint = clamp01(t * 1.5 - 0.5);
-      if (glint > 0.01) { pen.begin(); pen.arc(cx, cy, r - 2.3, 204, 56 * glint); pen.stroke(1.5, 0.78 * glint); }
-      const shine = hop(f, 0.2, 0.42);
-      if (shine > 0.01) { pen.begin(); pen.arc(cx, cy, r - 2.3, 150 + 150 * seg(f, 0.2, 0.42), 34); pen.stroke(1.5, 0.9 * shine); }
-      const ping = seg(f, 0.34, 0.46);
-      const ring = 0.45 * (1 - ping) * Math.min(1, ping * 6);
-      if (ring > 0.01) { pen.begin(); pen.circle(cx, cy, r + 0.4 + 3.2 * outCubic(ping)); pen.stroke(0.4 + 1.3 * (1 - ping), ring); }
-      pen.restore();
-    } break;
-    case 'tab-playlists': {
-      // Corte track bars and a disc. Held: the bars reach out and the disc has turned. Arriving
-      // (f): the bars pull in and fire out one after another; the disc hops, spins and bounces.
-      const t = s; const mid = between(s);
-      const pull = hop(f, 0, 0.28);
-      for (let i = 0; i <= 2; i++) {
-        const reach = clamp01(t * 1.4 - i * 0.2);
-        const head = PLAYLIST_HEADS[i] - 1.8 + 1.8 * reach + 1.2 * between(reach) - 0.8 * p
-          - 1.4 * pull + 1.8 * hop(f, 0.14 + i * 0.07, 0.36);
-        if (i < 2) {
-          slab(pen, 2.8, head, 5.0 + i * 5.2, 2.2, false, true, 0.72); pen.fill();
-        } else {
-          pen.begin(); pen.roundRect(2.8, 5.0 + i * 5.2, head, 5.0 + i * 5.2 + 2.2, 1.1); pen.fill();
-        }
-      }
-      const spin = (360 * inOut(seg(f, 0.1, 0.8))) % 360;
-      miniDisc(pen, 17.2, 16.8 - 1.8 * mid - 3.2 * hop(f, 0.1, 0.34) - 0.9 * hop(f, 0.44, 0.16), 4.0, 150 * t + 90 * mid + spin);
     } break;
     case 'stardust': {
-      const tw = 1 + 0.24 * hop(f, 0, 0.35); const tw2 = 1 + 0.4 * hop(f, 0.18, 0.35);
-      star(pen, 10.2, 13.0, 7.6 * tw); pen.fill();
-      star(pen, 18.4, 5.4, 3.2 * tw2); pen.fill(0.72);
+      star(pen, 10, 12.7, 7.9 + 1.45 * hop(f, 0, 0.35)); pen.fill();
+      star(pen, 18.6, 5.1, 3.35 + 0.95 * hop(f, 0.18, 0.35)); pen.fill();
+      pen.begin(); pen.circle(18.7, 18.7, 1.5 + 0.55 * hop(f, 0.31, 0.38)); pen.fill();
     } break;
     case 'aurora': case 'silk': case 'caustics': {
       const phase = 2.6 * wobble(f, 0, 0.78);
@@ -681,36 +640,42 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
           pen.stroke(2.15, AURORA[i]);
         }
       } else if (kind === 'silk') {
-        for (let i = 0; i <= 1; i++) {
-          const y = 9.2 + i * 5.6;
-          pen.begin(); pen.moveTo(3.2, y); pen.cubicTo(8.2 + phase, y - 4.6, 12.2 - phase, y + 4.6, 20.8, y - 1.6);
-          pen.stroke(i === 0 ? 2.2 : 1.8, i === 0 ? 1 : 0.6);
-        }
+        // A ribbon folding back on itself.
+        pen.begin(); pen.moveTo(3, 10.3); pen.cubicTo(6 + phase, 3, 21, 2.9, 17, 8.6);
+        pen.cubicTo(14, 12.4, 5, 12, 5, 16.6); pen.cubicTo(5, 20.9, 17 - phase, 19.3, 21, 12.8);
+        pen.stroke(2.15);
       } else {
-        pen.begin(); pen.moveTo(2.8, 12); pen.cubicTo(5.6, 5.0 + phase, 8.8, 5.0 + phase, 12, 12);
-        pen.cubicTo(15.2, 19.0 - phase, 18.4, 19.0 - phase, 21.2, 12); pen.stroke(2.2);
+        pen.begin(); pen.moveTo(2.5, 12); pen.cubicTo(5.8, 3 + phase, 8.7, 3 + phase, 12, 12);
+        pen.cubicTo(15.3, 21 - phase, 18.2, 21 - phase, 21.5, 12); pen.stroke(2.1);
       }
     } break;
     case 'neon': {
       const flick = 1 - 0.55 * hop(f, 0.05, 0.12) + 0.35 * hop(f, 0.2, 0.2);
-      pen.begin(); pen.moveTo(3.2, 15.0); pen.lineTo(7.6, 8.6); pen.lineTo(12.0, 15.0); pen.lineTo(16.4, 8.6); pen.lineTo(20.8, 13.0);
+      pen.begin(); pen.moveTo(3, 13); pen.lineTo(7, 13); pen.lineTo(10, 5); pen.lineTo(14, 19); pen.lineTo(17, 11); pen.lineTo(21, 11);
       pen.stroke(4.8, 0.18 * flick); pen.stroke(2.15, Math.min(1, flick));
     } break;
     case 'ember': {
       const flick = hop(f, 0, 0.3) - 0.5 * hop(f, 0.3, 0.3);
       pen.scale(1 - 0.05 * flick, 1 + 0.12 * flick, 12, 20.2);
-      pen.begin(); pen.moveTo(12, 3.4); pen.cubicTo(16.0, 7.8, 18.2, 11.0, 18.2, 14.3);
-      pen.cubicTo(18.2, 17.8, 15.4, 20.4, 12, 20.4); pen.cubicTo(8.6, 20.4, 5.8, 17.8, 5.8, 14.3);
-      pen.cubicTo(5.8, 11.6, 7.4, 9.6, 9.0, 8.4); pen.cubicTo(9.4, 10.6, 10.4, 11.5, 11.5, 11.9);
-      pen.cubicTo(10.8, 9.0, 11.0, 6.2, 12, 3.4); pen.close(); pen.fill();
+      pen.begin(); pen.moveTo(10.6, 2.4);
+      pen.cubicTo(11.7, 8, 4.6, 10, 4.6, 15);
+      pen.cubicTo(4.6, 18.5, 7.5, 21.4, 12, 21.4);
+      pen.cubicTo(17.5, 21.4, 21, 16.6, 18.6, 10.6);
+      pen.quadTo(17.8, 12.5, 16.1, 13.1);
+      pen.cubicTo(17.7, 8.1, 14.9, 4, 10.6, 2.4); pen.close();
+      // Opposite winding punches the smaller flame through the silhouette.
+      pen.moveTo(12, 19.2); pen.cubicTo(10.5, 19.2, 9.4, 18.2, 9.4, 16.7);
+      pen.quadTo(9.4, 14.8, 12.6, 11.5);
+      pen.cubicTo(12.2, 14.5, 14.6, 15.1, 14.6, 16.8);
+      pen.quadTo(14.6, 19.2, 12, 19.2); pen.close(); pen.fill();
     } break;
     case 'refraction': {
       pen.rotate(7 * wobble(f, 0, 0.7), 12, 12);
-      pen.begin(); pen.moveTo(4.6, 9.4); pen.lineTo(8.4, 4.6); pen.lineTo(15.6, 4.6); pen.lineTo(19.4, 9.4);
+      pen.begin(); pen.moveTo(2.8, 9.4); pen.lineTo(7.2, 4); pen.lineTo(16.8, 4); pen.lineTo(21.2, 9.4);
       pen.lineTo(12, 19.8); pen.close(); pen.fill(0.2); pen.stroke(2.0);
       pen.begin();
-      pen.moveTo(4.6, 9.4); pen.lineTo(19.4, 9.4);
-      pen.moveTo(8.4, 4.6); pen.lineTo(12, 9.4); pen.lineTo(15.6, 4.6);
+      pen.moveTo(2.8, 9.4); pen.lineTo(21.2, 9.4);
+      pen.moveTo(7.2, 4); pen.lineTo(12, 9.4); pen.lineTo(16.8, 4);
       pen.moveTo(12, 9.4); pen.lineTo(12, 19.8);
       pen.stroke(1.4, 0.58);
     } break;
@@ -719,24 +684,25 @@ export function drawStayIcon(pen: IconPen, kind: StayIconKind, press = 0, flouri
 }
 
 const S_SCALE = 20.2 / 610;
-const LOOP_SAMPLES = 72;
 
 /** A chevron: winds back, dashes forward stretched thin, then recoils softly before settling. */
 function chevron(pen: IconPen, p: number, f: number) {
   const go = windup(f, 0, 0.45);
   const x = -0.9 * p + 2.8 * go - 0.55 * hop(f, 0.45, 0.25);
   const reach = 1.2 * Math.max(0, go);
-  pen.begin(); pen.moveTo(9.2 + x - reach, 5.4 + reach * 0.5); pen.lineTo(15.4 + x, 12); pen.lineTo(9.2 + x - reach, 18.6 - reach * 0.5);
-  pen.stroke(2.2);
+  pen.begin(); pen.moveTo(9 + x - reach, 5.4 + reach * 0.5); pen.lineTo(15 + x, 12); pen.lineTo(9 + x - reach, 18.6 - reach * 0.5);
+  pen.stroke(2.1);
 }
 
-/** Sleek magnifying lens: consistent stroke ring joined seamlessly to its handle. */
-function lens(pen: IconPen, cx: number, cy: number, r: number, glass: number) {
-  pen.begin(); pen.circle(cx, cy, r);
-  if (glass > 0) pen.fill(glass);
-  pen.stroke(2.15);
-  const hx = cx + r * DIAGONAL; const hy = cy + r * DIAGONAL;
-  pen.begin(); pen.moveTo(hx, hy); pen.lineTo(hx + 4.4, hy + 4.4); pen.stroke(2.35);
+function arrow(pen: IconPen, x: number, y: number, r: number, weight: number) {
+  pen.begin(); pen.moveTo(x - r, y - r); pen.lineTo(x, y); pen.lineTo(x - r, y + r); pen.stroke(weight);
+}
+
+/** A rounded lead-in and a cut following the S terminal. */
+function trackLine(pen: IconPen, x: number, end: number, y: number, h: number) {
+  const r = h / 2;
+  pen.begin(); pen.arc(x + r, y, r, 90, 180);
+  pen.lineTo(end, y - r); pen.lineTo(end - CUT * h, y + r); pen.close(); pen.fill();
 }
 
 /** One of the S's bars from x0 to x1, with optional bevelled ends on StaySound's angle. */
@@ -744,51 +710,6 @@ function slab(pen: IconPen, x0: number, x1: number, y: number, h: number, cutLef
   const k = h * ratio;
   pen.begin(); pen.moveTo(x0 + (cutLeft ? k : 0), y); pen.lineTo(x1, y);
   pen.lineTo(x1 - (cutRight ? k : 0), y + h); pen.lineTo(x0, y + h); pen.close();
-}
-
-/** Crisp compact vinyl badge with clear negative space at 24px (no muddy rim-groove collisions). */
-/** The lit part of a mic grille: the circle left of the chord at x = cx + edge (all of it once edge reaches r). */
-function micSweep(pen: IconPen, cx: number, cy: number, r: number, edge: number) {
-  if (edge <= -r) return;
-  pen.begin();
-  if (edge >= r) { pen.circle(cx, cy, r); pen.fill(); return; }
-  const half = (Math.acos(edge / r) * 180) / Math.PI;
-  pen.arc(cx, cy, r, half, 360 - 2 * half); pen.close(); pen.fill();
-}
-
-/** The queue's waiting songs: centre y, bar end, resting opacity. */
-const QUEUE_NEXT = [[12.2, 21, 0.6], [18.6, 18, 0.4]];
-
-function miniDisc(pen: IconPen, cx: number, cy: number, r: number, turn: number) {
-  pen.begin(); pen.circle(cx, cy, r); pen.fill(0.14); pen.stroke(1.9);
-  pen.begin(); pen.circle(cx, cy, 1.25); pen.fill();
-  pen.begin(); pen.arc(cx, cy, r * 0.62, 200 + turn, 56); pen.stroke(1.05, 0.65);
-}
-
-/** Vinyl disc emerging to the right of x = clipX: draws only the visible arcs so it never bleeds into the sleeve. */
-function clippedVinyl(pen: IconPen, cx: number, cy: number, r: number, clipX: number, turn: number, tint: number) {
-  const ratio = Math.min(0.98, Math.max(-0.98, (clipX - cx) / r));
-  const half = (Math.acos(ratio) * 180) / Math.PI;
-  // Subtle disc fill clipped along the vertical chord at clipX.
-  pen.begin(); pen.arc(cx, cy, r, -half, 2 * half); pen.close(); pen.fill(0.12 + 0.1 * tint);
-  // Crisp outer vinyl rim arc.
-  pen.begin(); pen.arc(cx, cy, r, -half, 2 * half); pen.stroke(2.0);
-  // Rotating specular groove sheen clamped to the visible right-hand arc.
-  const gr = r * 0.62;
-  const gRatio = Math.min(0.95, Math.max(-0.95, (clipX - cx) / gr));
-  const gHalf = (Math.acos(gRatio) * 180) / Math.PI;
-  const raw = (((turn % 360) + 360) % 360) - 180;
-  const a0 = Math.max(-gHalf + 10, Math.min(gHalf - 44, -22 + raw * 0.14));
-  const sweep = Math.min(44, gHalf - a0 - 6);
-  if (sweep > 12) {
-    pen.begin(); pen.arc(cx, cy, gr, a0, sweep); pen.stroke(1.3, 0.65);
-  }
-  // Center spindle label reveals cleanly once the record slides past the sleeve edge.
-  if (cx > clipX + 0.4) {
-    const lr = 1.25;
-    const vis = clamp01((cx - (clipX + 0.4)) / 0.8);
-    pen.begin(); pen.circle(cx, cy, lr); pen.fill(0.85 * vis);
-  }
 }
 
 /** Pure-fill polygon with smooth quadratic corner fillets (zero double-alpha stroke halo). */
@@ -814,59 +735,30 @@ function wedge(pen: IconPen, ax: number, ay: number, bx: number, by: number, tip
   roundedPoly(pen, [[ax, ay], [tipX, tipY], [bx, by]], radius, opacity);
 }
 
-/** A crisp open chevron sitting on a circle at `angle`, optically tucked 10° into the arc curvature. */
-function chevronOnCircle(pen: IconPen, cx: number, cy: number, r: number, angle: number, size: number, strokeWidth: number) {
-  const a = (angle * Math.PI) / 180; const c = Math.cos(a); const s = Math.sin(a);
-  const ex = cx + r * c; const ey = cy + r * s;
-  pen.save(); pen.translate(ex, ey); pen.rotate(angle + 80, 0, 0);
-  pen.begin(); pen.moveTo(-size, -size); pen.lineTo(0.2, 0); pen.lineTo(-size, size); pen.stroke(strokeWidth);
-  pen.restore();
-}
-
 function speaker(pen: IconPen) {
-  roundedPoly(pen, [[3.4, 9.2], [7.0, 9.2], [11.2, 5.4], [11.2, 18.6], [7.0, 14.8], [3.4, 14.8]], 1.05, 1);
+  pen.begin(); pen.moveTo(3.8, 8.3); pen.lineTo(6.2, 8.3); pen.lineTo(10.6, 4.6);
+  pen.quadTo(12, 3.5, 12, 5.4); pen.lineTo(12, 18.6);
+  pen.quadTo(12, 20.5, 10.6, 19.4); pen.lineTo(6.2, 15.7); pen.lineTo(3.8, 15.7);
+  pen.quadTo(2.1, 15.7, 2.1, 14); pen.lineTo(2.1, 10); pen.quadTo(2.1, 8.3, 3.8, 8.3);
+  pen.close(); pen.fill();
 }
 
 function notehead(pen: IconPen, cx: number, cy: number) {
-  pen.save(); pen.translate(cx, cy); pen.rotate(-20, 0, 0); pen.scale(1, 0.76, 0, 0);
-  pen.begin(); pen.circle(0, 0, 2.85); pen.fill();
-  pen.restore();
+  pen.save(); pen.translate(cx, cy); pen.rotate(-18, 0, 0); pen.scale(1, 0.78, 0, 0);
+  pen.begin(); pen.circle(0, 0, 3.52); pen.fill(); pen.restore();
 }
 
 function heart(pen: IconPen) {
-  pen.moveTo(12, 20.0);
-  pen.cubicTo(5.6, 15.6, 3.2, 12.2, 3.2, 8.8); pen.cubicTo(3.2, 6.0, 5.3, 4.0, 7.8, 4.0);
-  pen.cubicTo(9.6, 4.0, 11.0, 5.0, 12, 6.5); pen.cubicTo(13.0, 5.0, 14.4, 4.0, 16.2, 4.0);
-  pen.cubicTo(18.7, 4.0, 20.8, 6.0, 20.8, 8.8); pen.cubicTo(20.8, 12.2, 18.4, 15.6, 12, 20.0); pen.close();
+  pen.moveTo(12, 6.6);
+  pen.cubicTo(8.8, 2, 2.6, 4, 2.6, 9.3);
+  pen.cubicTo(2.6, 13.9, 7.4, 17.8, 11.1, 20);
+  pen.quadTo(12, 20.55, 12.9, 20);
+  pen.cubicTo(16.6, 17.8, 21.4, 13.9, 21.4, 9.3);
+  pen.cubicTo(21.4, 4, 15.2, 2, 12, 6.6); pen.close();
 }
 
 function star(pen: IconPen, x: number, y: number, r: number) {
   pen.begin(); pen.moveTo(x, y - r);
   pen.quadTo(x + r * 0.16, y - r * 0.16, x + r, y); pen.quadTo(x + r * 0.16, y + r * 0.16, x, y + r);
   pen.quadTo(x - r * 0.16, y + r * 0.16, x - r, y); pen.quadTo(x - r * 0.16, y - r * 0.16, x, y - r); pen.close();
-}
-
-/** The repeat loop (a stadium rounded rect) walked clockwise from its top-left straight: [x, y] and tangent angle at `u` laps. */
-function loopPoint(u: number): [[number, number], number] {
-  const x0 = 3.8; const y0 = 5.8; const x1 = 20.2; const y1 = 18.2; const r = 4.4;
-  const w = x1 - x0 - 2 * r; const h = y1 - y0 - 2 * r; const q = (Math.PI * r) / 2;
-  const total = 2 * w + 2 * h + 4 * q;
-  let d = (((u % 1) + 1) % 1) * total;
-  const parts: Array<[number, number, number, number, number]> = [
-    [0, w, x0 + r, y0, 0], [1, q, x1 - r, y0 + r, -90], [0, h, x1, y0 + r, 90],
-    [1, q, x1 - r, y1 - r, 0], [0, w, x1 - r, y1, 180], [1, q, x0 + r, y1 - r, 90],
-    [0, h, x0, y1 - r, 270], [1, q, x0 + r, y0 + r, 180],
-  ];
-  for (const [arc, length, ox, oy, angle] of parts) {
-    if (d <= length) {
-      if (arc === 1) {
-        const theta = ((angle + (90 * d) / length) * Math.PI) / 180;
-        return [[ox + r * Math.cos(theta), oy + r * Math.sin(theta)], angle + (90 * d) / length + 90];
-      }
-      const rad = (angle * Math.PI) / 180;
-      return [[ox + d * Math.cos(rad), oy + d * Math.sin(rad)], angle];
-    }
-    d -= length;
-  }
-  return [[x0 + r, y0], 0];
 }

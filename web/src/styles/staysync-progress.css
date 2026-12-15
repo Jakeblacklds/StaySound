@@ -1,0 +1,93 @@
+.local-lyrics-modal.compact.ss-loading {
+  --ss-ink: var(--circ-text, #fafafa);
+  --ss-muted: #aaa;
+  --ss-key: var(--accent, var(--fp-primary, #ffa31a));
+  width: min(598px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  color: var(--ss-ink);
+  background: var(--circ-panel, #141414);
+  border: 1px solid var(--circ-border, #292929);
+  border-radius: 16px;
+  box-shadow: none;
+  font-family: var(--circ-font, inherit);
+  font-variant-numeric: tabular-nums;
+}
+.ss-track, .ss-status, .ss-clock, .ss-caption, .ss-stamp {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.ss-track { padding: 22px 26px 0; gap: 14px; }
+.ss-track > div { flex: 1; min-width: 0; }
+.ss-track h2, .ss-track p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin: 0; }
+.ss-track h2 { font-size: 17px; font-weight: 750; letter-spacing: -.02em; }
+.ss-track p { font-size: 14px; margin-top: 3px; color: var(--ss-muted); }
+.ss-track .circ-art { position: relative; flex: none; border-color: var(--ss-key); }
+.ss-track .circ-art-disc { animation: ss-spin 12s linear infinite; }
+.ss-track .circ-art::after {
+  content: '';
+  position: absolute;
+  inset: 44%;
+  background: #111;
+  border: 1px solid #ffffff75;
+  border-radius: 50%;
+}
+.ss-stamp { gap: 6px; font-size: 14px; letter-spacing: -.03em; font-weight: 760; }
+.ss-stamp::before {
+  display: block;
+  content: '';
+  width: 24px;
+  height: 20px;
+  background: var(--ss-key);
+  mask: url('/staysound-mark.png') center / contain no-repeat;
+  -webkit-mask: url('/staysound-mark.png') center / contain no-repeat;
+}
+.ss-operation { padding: 28px 26px 23px; }
+.ss-status { align-items: baseline; gap: 14px; margin-bottom: 11px; }
+.ss-status h3 { margin: 0; font-size: 22px; line-height: 1.18; letter-spacing: -.026em; font-weight: 700; overflow-wrap: anywhere; }
+.ss-status output { font-size: 30px; font-weight: 720; letter-spacing: -.035em; line-height: 1; color: var(--ss-key); }
+.ss-status small { font-size: .7em; margin-left: 2px; }
+.ss-rail { position: relative; height: 6px; border-radius: 3px; background: #373737; overflow: hidden; }
+.ss-rail div {
+  background: var(--ss-key); height: 100%; transform-origin: left;
+  transition: transform 420ms var(--circ-ease-standard, ease);
+}
+.ss-rail::after {
+  position: absolute;
+  content: '';
+  inset: 0 auto 0 0;
+  width: 20%;
+  background: linear-gradient(90deg, transparent, #fff9);
+  animation: ss-reading 1.65s linear infinite;
+}
+.ss-editor { border-top: 1px solid #2b2b2b; background: #0a0a0a; padding: 18px 26px 0; }
+.ss-clock, .ss-caption { font-size: 12px; font-weight: 550; color: var(--ss-muted); }
+.ss-clock b { color: var(--ss-ink); font-weight: 650; }
+.ss-ticks { display: flex; align-items: end; justify-content: space-between; margin: 10px 0 4px; }
+.ss-ticks i { width: 1px; height: 3px; background: #353535; }
+.ss-ticks i:nth-child(5n+1) { height: 7px; background: #666; }
+.ss-signal { position: relative; height: 76px; color: #494949; margin-bottom: 14px; }
+.ss-signal svg, .ss-scanned { position: absolute; inset: 0; width: 100%; height: 100%; }
+.ss-scanned { color: var(--ss-key); transition: clip-path 570ms linear; }
+.ss-needle { position: absolute; top: -7px; bottom: -3px; width: 2px; margin-left: -1px; background: white; transition: left 570ms linear; }
+.ss-needle::before { content: ''; position: absolute; left: -4px; top: 0; border: 5px solid transparent; border-top: 6px solid white; }
+.ss-caption { min-height: 58px; gap: 16px; border-top: 1px solid #252525; }
+.ss-caption > span:last-child { flex: none; }
+.ss-fragment { display: flex; flex-wrap: wrap; max-height: 54px; align-items: center; gap: 4px; min-width: 0; overflow: hidden; }
+.ss-fragment span {
+  flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 14px;
+  font-weight: 650;
+  padding: 4px 6px;
+  background: color-mix(in srgb, var(--ss-key) 15%, #0a0a0a);
+  color: var(--ss-ink);
+  border-radius: 4px;
+  animation: ss-lock 220ms var(--circ-ease-enter, ease-out) both;
+}
+@keyframes ss-reading { from { transform: translateX(-100%); } to { transform: translateX(500%); } }
+@keyframes ss-spin { to { transform: rotate(360deg); } }
+@keyframes ss-lock { from { opacity: 0; transform: translateY(65%); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .local-lyrics-modal.ss-loading, .ss-loading *, .ss-loading *::after { animation: none !important; transition: none !important; }
+}
