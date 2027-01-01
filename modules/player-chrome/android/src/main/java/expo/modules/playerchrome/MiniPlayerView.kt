@@ -6,12 +6,10 @@ import android.view.View
 import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import android.content.Context
-import android.content.res.ColorStateList
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ProgressBar
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
@@ -31,7 +29,7 @@ class MiniPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     private val nextGlyph = TransportGlyph(context, "next")
     private val playGlyph = TransportGlyph(context, "play")
     private val pill = FrameLayout(context)
-    private val loadingIndicator = ProgressBar(context).apply { visibility = GONE }
+    private val loadingIndicator = StaySpinner(context).apply { visibility = GONE }
     private var lightweight = false
     private val motionEnabled get() = !lightweight && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled())
     private val skipPresses = mutableListOf<ChromeMotion>()
@@ -147,7 +145,7 @@ class MiniPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
     fun setColors(playInk: Int, controlInk: Int, playFill: Int) {
         if (pill.background !== pillSurface) { pillSurface.cornerRadius = dp(20f); pill.background = pillSurface }
         pillSurface.setColor(playFill)
-        if (playGlyph.ink != playInk) { playGlyph.ink = playInk; loadingIndicator.indeterminateTintList = ColorStateList.valueOf(playInk) }
+        if (playGlyph.ink != playInk) { playGlyph.ink = playInk; loadingIndicator.ink = playInk }
         previousGlyph.ink = controlInk; nextGlyph.ink = controlInk
     }
     fun setTitleColor(value: Int) { title.setTextColor(value); artist.setTextColor(value) }

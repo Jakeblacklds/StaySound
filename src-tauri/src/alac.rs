@@ -41,7 +41,7 @@ impl AlacMigration {
 /// The ffmpeg the lyrics and stem runtimes already installed.
 fn find_ffmpeg(app: &AppHandle) -> Option<PathBuf> {
     let data = app.path().app_data_dir().ok()?;
-    ["mfa-runtime/bin/ffmpeg", "demucs-runtime/bin/ffmpeg"]
+    ["lyrics-music/runtime/bin/ffmpeg", "demucs-runtime/bin/ffmpeg"]
         .iter()
         .map(|relative| data.join(relative))
         .chain(["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].map(PathBuf::from))

@@ -1279,3 +1279,17 @@
   .dl-browse .dl-section { transition: none; }
 }
 .dl-top-result-art-btn:disabled { opacity: 1; cursor: default; }
+
+.dl-replacement { display: grid; gap: 16px; padding: 16px 0; }
+.dl-replacement h2, .dl-replacement p { margin: 0; }
+.dl-replacement .dl-search-field { max-width: 620px; }
+.dl-replacement-files.dl-track-list { list-style: none; padding: 0; margin: 0; }
+.dl-replacement-files li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border-subtle, #303030);
+}
+.dl-replacement-files small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

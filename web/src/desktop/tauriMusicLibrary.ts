@@ -36,6 +36,10 @@ export async function scanDesktopMusicFolder(): Promise<NativeMusicFile[]> {
   return invoke<NativeMusicFile[]>('scan_music_folder');
 }
 
+export async function trashDesktopMusicFile(path: string): Promise<void> {
+  return invoke('trash_music_file', { path });
+}
+
 export async function readDesktopMusicFile(path: string): Promise<Uint8Array> {
   const response = await invoke<ArrayBuffer | Uint8Array | number[]>('read_music_file', { path });
   if (response instanceof Uint8Array) return response;

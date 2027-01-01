@@ -20,6 +20,7 @@ interface LibraryColumnProps {
   desktopApp: boolean;
   onNavigate: (tab: Tab) => void;
   onOpenPlaylist: (playlistId: string) => void;
+  settingsOpen: boolean;
   onSettings: () => void;
   /** Update / install buttons, when there is something to offer. */
   footer?: ReactNode;
@@ -27,7 +28,7 @@ interface LibraryColumnProps {
 
 /** The whole app's navigation: one column with the library and its playlists. */
 export function LibraryColumn({
-  tab, selectedPlaylistId, playlists, tracks, counts, desktopApp, onNavigate, onOpenPlaylist, onSettings, footer,
+  tab, selectedPlaylistId, playlists, tracks, counts, desktopApp, onNavigate, onOpenPlaylist, settingsOpen, onSettings, footer,
 }: LibraryColumnProps) {
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
@@ -50,7 +51,7 @@ export function LibraryColumn({
     onOpenPlaylist(playlist.id);
   }
 
-  const section = (id: Tab, icon: string, label: string, count?: number, iconState?: number) => (
+  const section = (id: Tab, icon: string, label: string, count?: number) => (
     <button
       type="button"
       className={`lib-section ${tab === id ? 'on' : ''}`}
@@ -58,7 +59,7 @@ export function LibraryColumn({
       aria-current={tab === id ? 'page' : undefined}
       onClick={() => onNavigate(id)}
     >
-      <StayIcon name={icon} size={22} state={iconState} />
+      <StayIcon name={icon} size={22} state={tab === id ? 1 : id === 'radio' ? 0.25 : 0} />
       <span>{label}</span>
       {id === 'downloads' && downloads.active > 0 ? (
         <em className="lib-badge" style={{ '--p': Math.max(.04, downloads.progress) } as CSSProperties} aria-label={`${downloads.active} en curso`}>
@@ -75,26 +76,29 @@ export function LibraryColumn({
         <a href={GITHUB_REPO_URL} target="_blank" rel="noreferrer noopener" aria-label="Dale una estrella a StaySound en GitHub" title="Dale una estrella en GitHub">
           <StayIcon name="github" size={18} />
         </a>
-        <button type="button" onClick={onSettings} aria-label="Ajustes de biblioteca" title="Ajustes de biblioteca">
-          <StayIcon name="settings" size={20} />
+        <button type="button" onClick={onSettings} aria-expanded={settingsOpen} aria-label="Ajustes de biblioteca" title="Ajustes de biblioteca">
+          <StayIcon name="settings" size={20} state={settingsOpen ? 1 : 0} />
         </button>
       </div>
 
       <div className="lib-column-scroll" ref={scrollRef}>
         <span className="lib-thumb" data-thumb aria-hidden="true" />
-        {section('home', 'tab-home', 'Inicio', undefined, tab === 'home' ? 1 : 0)}
+        {section('home', 'tab-home', 'Inicio')}
         {section('downloads', 'download', 'Descargas')}
 
-        <h2>Biblioteca</h2>
+        <h2>
+          <StayIcon name="tab-library" size={18} state={['songs', 'albums', 'artists', 'radio'].includes(tab) ? 1 : 0} />
+          Biblioteca
+        </h2>
         {section('songs', 'music', 'Canciones', counts.songs)}
         {section('albums', 'disc', 'Álbumes', counts.albums)}
         {section('artists', 'artist', 'Artistas', counts.artists)}
-        {section('radio', 'playing', 'Radio', undefined, 1)}
+        {section('radio', 'playing', 'Radio')}
 
         <div className="lib-playlists-head">
-          <span>Tus playlists</span>
+          <span><StayIcon name="tab-playlists" size={18} state={tab === 'playlists' ? 1 : 0} />Tus playlists</span>
           <button type="button" onClick={() => setNaming(value => !value)} aria-expanded={naming}>
-            <StayIcon name="add" size={14} />
+            <StayIcon name="add" size={14} state={naming ? 1 : 0} />
             Nueva
           </button>
         </div>

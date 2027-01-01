@@ -35,7 +35,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
+
+      - uses: oven-sh/setup-bun@v2
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -46,17 +47,17 @@ jobs:
       # postinstall runs patch-package, which the Soulseek sidecar depends on
       # (patches/slsk-client+1.1.0.patch).
       - name: Install dependencies
-        run: npm ci
+        run: bun install --frozen-lockfile
 
       # Bundles scripts/staysound-soulseek-bridge.mjs into a self-contained .exe.
       # `--target host` means the Windows runner produces the Windows sidecar that
       # tauri.conf.json's externalBin expects.
       - name: Build Soulseek sidecar
-        run: npm run desktop:sidecar
+        run: bun run desktop:sidecar
 
-      # Also runs `npm run web:build` via tauri.conf.json's beforeBuildCommand.
+      # Also runs `bun run web:build` via tauri.conf.json's beforeBuildCommand.
       - name: Build installers
-        run: npx tauri build
+        run: bunx tauri build
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}

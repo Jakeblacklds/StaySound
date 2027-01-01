@@ -37,6 +37,7 @@ export const NativeNavigationBarView = hasNativePlayerChrome
     : null;
 
 export type FullPlayerAction = {
+    name?: string;
     action: string; trackId: string; id?: string; index?: number; from?: number; to?: number;
     revision?: string; position?: number; value?: string | number; enabled?: boolean; visible?: boolean; step?: number;
 };

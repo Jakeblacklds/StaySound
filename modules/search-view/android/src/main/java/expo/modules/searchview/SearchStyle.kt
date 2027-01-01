@@ -71,6 +71,7 @@ internal class SearchStyle(val context: Context) {
         ReactFontManager.getInstance().getTypeface("SpaceMono", 400, false, context.assets)
     }.getOrNull() ?: android.graphics.Typeface.MONOSPACE
     fun font(weight: Int) = ReactFontManager.getInstance().getTypeface("StaySound", weight, false, context.assets)
+    fun palette(on: String) = expo.modules.playerchrome.StayPalette(color(on), ink("onSurface", on), ink("onSurfaceVariant", on), color("primary"), dark, color("error"))
     fun text(size: Float, weight: Int = 500) = TextView(context).apply {
         textSize = size; typeface = font(weight); includeFontPadding = false; setTextColor(ink())
     }

@@ -1,18 +1,14 @@
 const IS_DEV = process.env.APP_VARIANT === 'development';
-const APP_VERSION = '1.1.2';
-const ANDROID_VERSION_CODE = 6;
+const APP_VERSION = '1.1.5';
+const ANDROID_VERSION_CODE = 8;
 const EAS_PROJECT_ID = '14ef09db-f61a-4de2-a6be-b58717ac2494';
 const OTA_CHANNEL = IS_DEV ? 'development' : 'production';
 const RUNTIME_VERSION = `staysound-${IS_DEV ? 'dev' : 'prod'}-${APP_VERSION}-${ANDROID_VERSION_CODE}`;
 const OTA_URL = `https://u.expo.dev/${EAS_PROJECT_ID}`;
 const BINARY_CHANNEL = IS_DEV ? 'development' : 'prod';
-const RELEASES_BUCKET = process.env.APP_RELEASES_STORAGE_BUCKET || 'staysound-releases';
-const SUPABASE_URL = (process.env.EXPO_PUBLIC_AUTH_SUPABASE_URL || '').replace(/\/+$/, '');
 const RELEASE_MANIFEST_URL =
     process.env.EXPO_PUBLIC_APP_RELEASES_URL ||
-    (SUPABASE_URL
-        ? `${SUPABASE_URL}/storage/v1/object/public/${RELEASES_BUCKET}/android/${BINARY_CHANNEL}/manifest.json`
-        : '');
+    'https://github.com/Jakeblacklds/StaySound/releases/latest/download/android-latest.json';
 
 module.exports = {
     expo: {

@@ -503,6 +503,8 @@
     transition: color var(--circ-dur-fast) var(--circ-ease-standard);
   }
 
+  .circ-pb-controls button.circ-pb-skip { color: var(--text-primary); }
+
   .circ-pb-controls button:hover {
     color: var(--text-primary);
   }
@@ -512,8 +514,8 @@
   }
 
   .circ-pb-controls button.circ-pb-play {
-    width: 48px;
-    height: 48px;
+    width: 56px;
+    height: 56px;
     border-radius: 50%;
     color: var(--text-on-accent);
     background: var(--accent);
@@ -1576,6 +1578,50 @@
     box-shadow: none;
   }
 
+  /* Slow movement follows the shared loudness envelope. Only transform
+     and opacity change, so the radial gradients can stay rasterized. */
+  @media (prefers-reduced-motion: no-preference) {
+    .circ .fp-bg-halo {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: calc(.18 + var(--atmo-swell, 0) * .32);
+      transform: scale(calc(1 + var(--atmo-swell, 0) * .16));
+      transition: transform 900ms ease-out, opacity 720ms ease-out;
+    }
+
+    .circ .fp-bg-halo::before,
+    .circ .fp-bg-halo::after {
+      content: '';
+      position: absolute;
+      width: 72%;
+      height: 98%;
+      left: -14%;
+      top: -20%;
+      background: radial-gradient(ellipse, var(--fp-secondary), transparent 69%);
+      animation: fp-halo-drift 21s ease-in-out infinite alternate;
+    }
+
+    .circ .fp-bg-halo::after {
+      left: 42%;
+      top: 24%;
+      background: radial-gradient(ellipse, var(--fp-accent), transparent 69%);
+      animation-duration: 29s;
+      animation-direction: alternate-reverse;
+    }
+
+    .circ .fp-bg-halo[data-playing="false"]::before,
+    .circ .fp-bg-halo[data-playing="false"]::after {
+      animation-play-state: paused;
+    }
+
+    @keyframes fp-halo-drift {
+      from { transform: translate3d(-7%, 6%, 0); }
+      46% { transform: translate3d(13%, -9%, 0); }
+      to { transform: translate3d(5%, 18%, 0); }
+    }
+  }
+
   /* The stock scrim is a blue-black (#03060a) that greys out Círculo's true black;
      re-tint it to neutral and lighten it, since there's no bright wash left to
      darken — only the orbs, which the copy already sits clear of. */
@@ -1681,8 +1727,15 @@
     padding-left: 88px;
   }
 
-  .full-player-overlay.circ .fp-chip-btn {
+  .full-player-overlay.circ .fp-header-actions .fp-chip-btn {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
     font-size: 0.8rem;
+  }
+
+  .full-player-overlay.circ .fp-header-actions .fp-chip-btn:is(:hover, :focus-visible) svg {
+    color: var(--text-primary);
   }
 
   /* The lyric viewport used to end on a hard edge, slicing the verse leaving at
@@ -1822,8 +1875,8 @@
   }
 
   .circ-pb-controls button.circ-pb-play {
-    width: 44px;
-    height: 44px;
+    width: 50px;
+    height: 50px;
   }
 
   .circ-pb-art {

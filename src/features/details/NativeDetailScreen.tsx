@@ -13,7 +13,7 @@ import { Platform, StatusBar, StyleSheet, type NativeSyntheticEvent, type ViewPr
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type Kind = 'artist' | 'album';
-type DetailAction = { action: 'play' | 'queue' | 'album' | 'back' | 'nearbySend'; kind: Kind; detailId: string; id: string; trackIds: string[] };
+type DetailAction = { action: 'play' | 'shuffle' | 'artist' | 'queue' | 'album' | 'back' | 'nearbySend'; kind: Kind; detailId: string; id: string; trackIds: string[] };
 interface NativeProps extends ViewProps {
     catalog: string;
     selection: string;
@@ -21,6 +21,7 @@ interface NativeProps extends ViewProps {
     appearance: Record<string, string>;
     labels: Record<string, string>;
     currentTrackId: string;
+    playing: boolean;
     topInset: number;
     bottomInset: number;
     onAction: (event: NativeSyntheticEvent<DetailAction>) => void;
@@ -31,20 +32,18 @@ export const hasNativeDetails = Platform.OS === 'android'
     && requireOptionalNativeModule('StaySoundDetailView') !== null;
 const NativeView = hasNativeDetails ? requireNativeViewManager<NativeProps>('StaySoundDetailView') : null;
 const labelsByLanguage = {
-    es: { artist: 'ARTISTA', album: 'ÁLBUM', songs: 'canciones', albums: 'Álbumes', tracks: 'CANCIONES',
-        topSongs: 'Top Songs', play: 'Reproducir', back: 'Volver', queue: 'Agregar a cola', cancel: 'Cancelar',
-        about: 'Acerca del artista', more: 'Leer más', less: 'Leer menos', loading: 'Buscando información del artista…',
-        noBiography: 'Artista verificado en Deezer. No hay biografía disponible.',
-        notFound: 'No se encontró este detalle en la biblioteca.', empty: 'No hay canciones disponibles.',
-        error: 'No se pudo cargar el detalle.', retry: 'Reintentar', actionError: 'No se pudo completar la acción.',
-        nowPlaying: 'Reproduciéndose ahora', favorite: 'Favorita', pass: 'Pasar' },
-    en: { artist: 'ARTIST', album: 'ALBUM', songs: 'songs', albums: 'Albums', tracks: 'TRACKS',
-        topSongs: 'Top Songs', play: 'Play', back: 'Back', queue: 'Add to queue', cancel: 'Cancel',
-        about: 'About the Artist', more: 'Read more', less: 'Read less', loading: 'Searching artist info…',
-        noBiography: 'Artist verified on Deezer. No biography available.',
-        notFound: 'This detail was not found in your library.', empty: 'No songs available.',
-        error: 'Could not load this detail.', retry: 'Retry', actionError: 'Could not complete this action.',
-        nowPlaying: 'Now playing', favorite: 'Favorite', pass: 'Pass on' },
+    es: { song: 'canción', songs: 'canciones', album: 'Álbum', albums: 'Álbumes',
+        topSongs: 'Canciones', play: 'Reproducir', shuffle: 'Aleatorio', back: 'Volver', queue: 'Agregar a cola', cancel: 'Cerrar',
+        about: 'Biografía', more: 'Leer más', less: 'Leer menos',
+        notFound: 'Ya no está en tu biblioteca', empty: 'Sin canciones',
+        error: 'No se pudo cargar', retry: 'Reintentar', actionError: 'No se pudo completar la acción',
+        nowPlaying: 'Reproduciéndose ahora', favorite: 'Favorita', pass: 'Pasar a alguien cerca' },
+    en: { song: 'song', songs: 'songs', album: 'Album', albums: 'Albums',
+        topSongs: 'Songs', play: 'Play', shuffle: 'Shuffle', back: 'Back', queue: 'Add to queue', cancel: 'Close',
+        about: 'Biography', more: 'Read more', less: 'Read less',
+        notFound: 'No longer in your library', empty: 'No songs',
+        error: 'Could not load', retry: 'Retry', actionError: 'Could not complete this action',
+        nowPlaying: 'Now playing', favorite: 'Favorite', pass: 'Pass to someone nearby' },
 };
 
 export default function NativeDetailScreen({ kind, id }: { kind: Kind; id: string }) {
@@ -56,6 +55,7 @@ export default function NativeDetailScreen({ kind, id }: { kind: Kind; id: strin
     const albums = useLibraryStore(s => s.albums);
     const artists = useLibraryStore(s => s.artists);
     const currentTrackId = usePlayerStore(s => s.currentTrack?.id || '');
+    const playing = usePlayerStore(s => s.isPlaying);
     const artist = kind === 'artist' ? artists.get(id) : undefined;
     const album = kind === 'album' ? albums.get(id) : undefined;
     const { info, isLoading } = useArtistInfo(artist?.name);
@@ -125,6 +125,10 @@ export default function NativeDetailScreen({ kind, id }: { kind: Kind; id: strin
                 }
                 return;
             }
+            if (event.action === 'artist') {
+                if (library.artists.has(event.id)) router.push({ pathname: '/artist/[id]', params: { id: event.id } });
+                return;
+            }
             // Validate stale taps against live state. Native order remains the playback context.
             const members = kind === 'artist' ? library.getTracksByArtist(id) : library.getTracksByAlbum(id);
             const allowed = new Set(members.map(track => track.id));
@@ -137,7 +141,8 @@ export default function NativeDetailScreen({ kind, id }: { kind: Kind; id: strin
             const track = library.tracks.get(event.id);
             if (!track || !allowed.has(track.id)) return;
             if (event.action === 'queue') { await player.addToQueue(track); return; }
-            if (event.action === 'play') {
+            if (event.action === 'play' || event.action === 'shuffle') {
+                if (event.action === 'shuffle' && !player.shuffleEnabled) player.toggleShuffle();
                 const context = Array.from(new Set(event.trackIds))
                     .filter(trackId => allowed.has(trackId)).map(trackId => library.tracks.get(trackId))
                     .filter((item): item is Track => !!item);
@@ -155,7 +160,7 @@ export default function NativeDetailScreen({ kind, id }: { kind: Kind; id: strin
     return <>
         <StatusBar barStyle={isDark ? 'light-content' : 'dark-content'} />
         <NativeView style={styles.screen} catalog={catalog} selection={selection} artistInfo={artistInfo}
-            appearance={appearance} labels={labelsByLanguage[language]} currentTrackId={currentTrackId}
+            appearance={appearance} labels={labelsByLanguage[language]} currentTrackId={currentTrackId} playing={playing}
             topInset={insets.top} bottomInset={120 + insets.bottom} onAction={onAction} />
     </>;
 }

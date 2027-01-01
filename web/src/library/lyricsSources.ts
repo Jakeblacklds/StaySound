@@ -16,6 +16,7 @@
  */
 
 import type { Track } from '@staysound/types/audio';
+import { canonicalPhrases } from '../karaoke/candidateLyrics';
 import { useSyncExternalStore } from 'react';
 import {
   getKaraokeTrackPath,
@@ -29,7 +30,8 @@ import {
   writeCachedLyrics,
   type CachedLyricsEntry,
 } from '../storage/webLyricsCache';
-import { fetchLyricsFromLrclib } from './lrclibLyrics';
+import { fetchLyricsFromLrclib, lookupLyricsFromLrclib } from './lrclibLyrics';
+import { cleanLyricsLookupMetadata } from './lyricsLookupMetadata';
 import { fetchLyricsFromLrcRed } from './lrcRedLyrics';
 
 export type LyricsSyncKind = 'word' | 'line' | 'plain';
@@ -138,6 +140,7 @@ type AmLyricsElement = HTMLElement & {
 
 /** Runtime view of the private members this module drives. */
 type AmLyricsInternals = {
+  fetchAbortController?: AbortController;
   isLoading?: boolean;
   lyrics?: EngineLine[];
   lyricsSource?: string | null;
@@ -208,73 +211,6 @@ function buildPreview(lines: EngineLine[]): string {
     }
   }
   return '';
-}
-
-function lineText(line: EngineLine): string {
-  return (line.text ?? []).map(part => part.text ?? '').join('').trim();
-}
-
-function removeRepeatedParentheticalEcho(value: string): string {
-  const match = value.match(/^(.*?)\s+\(([^()]*)\)\s*$/);
-  if (!match) return value;
-  const normalize = (text: string) => text
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9ñ]+/g, ' ')
-    .trim();
-  const main = normalize(match[1]);
-  const echo = normalize(match[2]);
-  return echo && main.endsWith(echo) ? match[1].trim() : value;
-}
-
-function splitDisplayPhrase(value: string): string[] {
-  const words = value.split(/\s+/).filter(Boolean);
-  if (words.length <= 8 && value.length <= 52) return [value];
-  const minimum = Math.max(2, Math.min(4, words.length - 3));
-  const maximum = Math.max(minimum, Math.min(words.length - 3, 8));
-  const target = Math.min(7, Math.ceil(words.length / 2));
-  const preferred: number[] = [];
-  for (let index = minimum; index <= maximum; index += 1) {
-    const previous = words[index - 1];
-    const next = words[index]?.toLowerCase().replace(/[^a-záéíóúüñ]/g, '');
-    if (/[,:;.!?…]$/.test(previous) || ['pero', 'porque', 'aunque', 'cuando', 'mientras'].includes(next)) {
-      preferred.push(index);
-    }
-  }
-  const splitAt = (preferred.length ? preferred : Array.from(
-    { length: maximum - minimum + 1 },
-    (_, index) => minimum + index,
-  )).reduce((best, index) => (
-    Math.abs(index - target) < Math.abs(best - target) ? index : best
-  ));
-  return [words.slice(0, splitAt).join(' '), ...splitDisplayPhrase(words.slice(splitAt).join(' '))];
-}
-
-function canonicalPhrases(candidate: LyricsCandidate): CanonicalLyricsDraft['phrases'] {
-  return candidate.lines
-    .filter(line => !line.background)
-    .flatMap(line => {
-      const text = lineText(line)
-        .replace(/^\s*[[(](?:verse|verso|chorus|coro|bridge|puente|intro|outro|estribillo)[^\])]*[\])]\s*$/i, '')
-        .trim();
-      if (!text || /^\s*\([^()]+\)\s*$/.test(text)) return [];
-      const pieces = splitDisplayPhrase(removeRepeatedParentheticalEcho(text));
-      const startMs = line.timestamp ?? 0;
-      const endMs = line.endtime ?? 0;
-      if (startMs <= 0 || endMs <= startMs) return pieces.map(piece => ({ text: piece }));
-      const weights = pieces.map(piece => Math.max(1, piece.replace(/\s+/g, '').length));
-      const total = weights.reduce((sum, weight) => sum + weight, 0);
-      let cursor = startMs;
-      return pieces.map((piece, index) => {
-        const pieceEnd = index === pieces.length - 1
-          ? endMs
-          : Math.round(cursor + (endMs - startMs) * weights[index] / total);
-        const phrase = { text: piece, startMs: cursor, endMs: pieceEnd };
-        cursor = pieceEnd;
-        return phrase;
-      });
-    });
 }
 
 function canonicalProviderRank(candidate: LyricsCandidate): number {
@@ -555,6 +491,69 @@ async function sweepProviders(
 }
 
 /**
+ * Looks a song up without a player, for the background library download. Asks
+ * in stages and stops at the first word-synced letter, so most songs cost one
+ * or two requests. `complete` is false when the providers could not be reached,
+ * so an empty answer does not mean the song has no lyrics.
+ */
+export async function findLyricsForTrack(
+  track: Track,
+): Promise<{ candidates: LyricsCandidate[]; complete: boolean }> {
+  const engine = getEngineClass();
+  if (!engine) return { candidates: [], complete: false };
+
+  const title = cleanLyricsLookupMetadata(track.title) || track.title.trim();
+  const artist = cleanLyricsLookupMetadata(track.artist) || track.artist.trim();
+  const metadata: EngineMetadata = {
+    title,
+    artist,
+    album: cleanLyricsLookupMetadata(track.album) || undefined,
+    durationMs: track.duration ? Math.round(track.duration) : undefined,
+  };
+  let complete = false;
+  const stages: Array<() => Promise<EngineSource | EngineSource[] | null | undefined>> = [
+    () => fetchLyricsFromLrcRed(metadata, track.isrc, engine),
+    async () => engine.fetchLyricsFromBiniLyrics?.(title, artist, track.isrc, metadata),
+    async () => engine.fetchLyricsFromUnison?.(metadata),
+    async () => engine.fetchLyricsFromYouLyPlus?.(title, artist, track.isrc, metadata, true),
+    async () => {
+      const lookup = await lookupLyricsFromLrclib(metadata);
+      complete = lookup.complete;
+      return lookup.source;
+    },
+  ];
+
+  const collected: EngineSource[] = [];
+  for (const stage of stages) {
+    const result = await stage().catch(() => null);
+    const sources = (Array.isArray(result) ? result : [result])
+      .filter((source): source is EngineSource => Boolean(source?.lines?.length));
+    collected.push(...sources);
+    if (sources.some(source => classifySync(source.lines) === 'word')) break;
+  }
+  if (collected.length === 0) {
+    const genius = await engine.fetchLyricsFromGenius?.(metadata).catch(() => null);
+    if (genius?.lines?.length) collected.push(genius);
+  }
+  return {
+    candidates: toCandidates(engine.mergeAndSortSources?.(collected) ?? collected),
+    complete,
+  };
+}
+
+/**
+ * Adds the saved candidates a new sweep did not return. A provider that is down
+ * or unreachable must not erase a letter that was already found.
+ */
+export function mergeWithSaved(
+  found: LyricsCandidate[],
+  saved: LyricsCandidate[],
+): LyricsCandidate[] {
+  const ids = new Set(found.map(candidate => candidate.id));
+  return [...found, ...saved.filter(candidate => !ids.has(candidate.id))];
+}
+
+/**
  * Installs a candidate and returns the source list it installed, so the caller
  * can later tell its own list apart from one the element replaced.
  */
@@ -567,6 +566,9 @@ function applyToElement(
   if (!candidate) return null;
 
   const internal = element as AmLyricsInternals;
+  // Stops the element's own chain if it is still resolving metadata. Past that
+  // point it ignores the signal, which is what the selection hold is for.
+  internal.fetchAbortController?.abort();
   const sources: EngineSource[] = candidates.map(entry => ({
     lines: entry.lines,
     source: entry.source,
@@ -602,6 +604,28 @@ const EMPTY_STATE: LyricsSourcesState = {
   fromCache: false,
   canSearch: false,
 };
+
+export function toCacheEntry(
+  trackKey: string,
+  candidates: LyricsCandidate[],
+  selectedId: string | null,
+  fetchedAt: number,
+): CachedLyricsEntry {
+  return {
+    trackKey,
+    fetchedAt,
+    selectedId,
+    candidates: candidates.map(entry => ({
+      id: entry.id,
+      source: entry.source,
+      syncKind: entry.syncKind,
+      lineCount: entry.lineCount,
+      preview: entry.preview,
+      songwriters: entry.songwriters,
+      lines: entry.lines as unknown[],
+    })),
+  };
+}
 
 class LyricsSourcesStore {
   private listeners = new Set<() => void>();
@@ -663,11 +687,14 @@ class LyricsSourcesStore {
     for (const listener of this.listeners) listener();
   }
 
+  private cancelApplyTimer(): void {
+    if (!this.applyTimer) return;
+    window.clearInterval(this.applyTimer);
+    this.applyTimer = 0;
+  }
+
   private cancelPendingApply(): void {
-    if (this.applyTimer) {
-      window.clearInterval(this.applyTimer);
-      this.applyTimer = 0;
-    }
+    this.cancelApplyTimer();
     this.releaseSelection();
   }
 
@@ -713,7 +740,9 @@ class LyricsSourcesStore {
 
       const internal = element as AmLyricsInternals;
       if (internal.lyrics === held.lines) return;
-      if (internal.availableSources === held.sources) {
+      // A chain that found nothing clears `lyrics` but leaves our list in place;
+      // only a different letter from that list is the user's own choice.
+      if (internal.availableSources === held.sources && internal.lyrics?.length) {
         this.releaseSelection();
         return;
       }
@@ -781,20 +810,11 @@ class LyricsSourcesStore {
         return;
       }
 
-      // Do not restore an old fallback over the element's own live lookup.
-      // In particular, this prevents a cached Genius response from replacing a
-      // freshly available BiniLyrics/Apple result. Re-run the independent
-      // provider sweep so a temporary KPoe outage heals itself automatically.
-      if (!hasWordSyncedCandidate(candidates) && !generated?.lines?.length) {
-        void this.refresh();
-        return;
-      }
-
       const selectedId = generated?.lines?.length
         ? LOCAL_GENERATED_CANDIDATE_ID
         : entry?.selectedId && candidates.some(c => c.id === entry.selectedId)
           ? entry.selectedId
-          : null;
+          : candidates[0].id;
 
       this.setState({
         status: 'ready',
@@ -804,7 +824,18 @@ class LyricsSourcesStore {
         fromCache: Boolean(entry),
       });
 
-      if (selectedId) this.applyWhenSettled(selectedId, token);
+      if (generated?.lines?.length) {
+        this.applyWhenSettled(selectedId, token);
+        return;
+      }
+
+      // Show the saved letter right away: waiting for the element's lookup is
+      // slow online and leaves the view empty offline.
+      this.applyAndHold(candidates, candidates.findIndex(c => c.id === selectedId), token);
+
+      // A plain or line-only letter is still a fallback, so look for a
+      // word-synced one behind it. Finding nothing keeps the saved one.
+      if (!hasWordSyncedCandidate(candidates)) void this.refresh({ background: true });
     });
   }
 
@@ -849,26 +880,36 @@ class LyricsSourcesStore {
     }, APPLY_POLL_MS);
   }
 
-  async refresh(): Promise<void> {
+  async refresh({ background = false } = {}): Promise<void> {
     const element = this.element;
     const track = this.track;
     if (!element || !track || this.state.status === 'loading') return;
 
     const token = this.token;
     const trackKey = this.state.trackKey;
-    this.cancelPendingApply();
+    // Keep any held selection: it is what stays on screen during the search.
+    this.cancelApplyTimer();
     this.setState({ status: 'loading' });
 
     let candidates: LyricsCandidate[] = [];
     try {
       candidates = await sweepProviders(element, track);
     } catch {
-      if (token === this.token) this.setState({ status: 'error' });
+      if (token === this.token) {
+        this.setState({ status: this.state.candidates.length ? 'ready' : 'error' });
+      }
       return;
     }
     if (token !== this.token) return;
 
-    const localCandidate = this.state.candidates.find(
+    const saved = this.state.candidates;
+    if (candidates.length === 0 && saved.length > 0) {
+      this.setState({ status: 'ready' });
+      return;
+    }
+    candidates = mergeWithSaved(candidates, saved);
+
+    const localCandidate = saved.find(
       candidate => candidate.id === LOCAL_GENERATED_CANDIDATE_ID,
     );
     if (localCandidate) {
@@ -902,8 +943,9 @@ class LyricsSourcesStore {
       fromCache: false,
     });
 
-    this.applyAndHold(candidates, selectedIndex, token);
-    void writeCachedLyrics(this.toCacheEntry(trackKey, candidates, selected.id, fetchedAt));
+    // Re-applying the letter already on screen would only reset its scroll.
+    if (!background || shouldUpgrade) this.applyAndHold(candidates, selectedIndex, token);
+    void writeCachedLyrics(toCacheEntry(trackKey, candidates, selected.id, fetchedAt));
   }
 
   select(candidateId: string): void {
@@ -915,7 +957,7 @@ class LyricsSourcesStore {
     this.setState({ selectedId: candidateId });
     this.applyAndHold(this.state.candidates, index, this.token);
     void writeCachedLyrics(
-      this.toCacheEntry(
+      toCacheEntry(
         this.state.trackKey,
         this.state.candidates,
         candidateId,
@@ -979,7 +1021,7 @@ class LyricsSourcesStore {
         fromCache: false,
       });
       this.applyAndHold(candidates, 0, this.token);
-      void writeCachedLyrics(this.toCacheEntry(trackKey, candidates, generated.id, fetchedAt));
+      void writeCachedLyrics(toCacheEntry(trackKey, candidates, generated.id, fetchedAt));
       return;
     }
 
@@ -990,31 +1032,9 @@ class LyricsSourcesStore {
       const previous = ((entry?.candidates ?? []) as unknown as LyricsCandidate[])
         .filter(candidate => candidate.id !== generated.id);
       void writeCachedLyrics(
-        this.toCacheEntry(trackKey, [generated, ...previous], generated.id, fetchedAt),
+        toCacheEntry(trackKey, [generated, ...previous], generated.id, fetchedAt),
       );
     });
-  }
-
-  private toCacheEntry(
-    trackKey: string,
-    candidates: LyricsCandidate[],
-    selectedId: string | null,
-    fetchedAt: number,
-  ): CachedLyricsEntry {
-    return {
-      trackKey,
-      fetchedAt,
-      selectedId,
-      candidates: candidates.map(entry => ({
-        id: entry.id,
-        source: entry.source,
-        syncKind: entry.syncKind,
-        lineCount: entry.lineCount,
-        preview: entry.preview,
-        songwriters: entry.songwriters,
-        lines: entry.lines as unknown[],
-      })),
-    };
   }
 }
 

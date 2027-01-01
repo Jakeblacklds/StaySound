@@ -355,6 +355,21 @@ async function loadBytes(track: Track, uri: string | null): Promise<ArrayBuffer 
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 }
 
+/**
+ * Decodes a track's file at `sampleRate`, for analyses that need the samples.
+ * Null for remote streams, oversized files and anything the decoder refuses.
+ */
+export async function decodeTrack(track: Track, sampleRate: number): Promise<AudioBuffer | null> {
+  const OfflineCtor =
+    window.OfflineAudioContext ??
+    (window as Window & { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
+  if (!OfflineCtor) return null;
+  const uri = await webAudioEngine.resolvePlayableUri(track);
+  const bytes = await loadBytes(track, uri);
+  if (!bytes || bytes.byteLength === 0 || bytes.byteLength > MAX_SOURCE_BYTES) return null;
+  return decodeAudio(new OfflineCtor(1, 1, sampleRate), bytes);
+}
+
 async function analyse(track: Track): Promise<TrackWaveform | null> {
   const OfflineCtor =
     window.OfflineAudioContext ??

@@ -26,6 +26,7 @@ import {
   migrateDesktopFlacToAlac,
   readDesktopMusicFile,
   scanDesktopMusicFolder,
+  trashDesktopMusicFile,
 } from '../desktop/tauriMusicLibrary';
 import {
   clearTrackFileHandles,
@@ -65,6 +66,7 @@ interface WebLibraryState {
   audio: WebAudioState;
   addImportedTracks: (tracks: ImportedWebTrack[], skipped: number, options?: { silent?: boolean }) => Promise<void>;
   addTrack: (track: Track, message?: string) => Promise<void>;
+  trashTrack: (track: Track) => Promise<void>;
   createPlaylist: (name: string, trackIds?: string[], description?: string) => Playlist | null;
   deletePlaylist: (playlistId: string) => void;
   renamePlaylist: (playlistId: string, name: string) => void;
@@ -403,6 +405,15 @@ webAudioEngine.setVolume(initialSettings.volume);
 webAudioEngine.setRepeatMode(initialSettings.repeatMode);
 webAudioEngine.setShuffleEnabled(initialSettings.shuffleEnabled);
 
+// Downloads can finish in parallel. Commit each catalog snapshot before building the next.
+let libraryWrite: Promise<unknown> = Promise.resolve();
+
+function writeLibrary<T>(write: () => Promise<T>): Promise<T> {
+  const next = libraryWrite.then(write);
+  libraryWrite = next.catch(() => undefined);
+  return next;
+}
+
 export const useWebLibraryStore = create<WebLibraryState>((set, get) => ({
   tracks: initialTracks,
   albums: initialCollections.albums,
@@ -415,7 +426,7 @@ export const useWebLibraryStore = create<WebLibraryState>((set, get) => ({
   recentlyPlayedIds: loadRecentlyPlayed(),
   audio: webAudioEngine.getState(),
 
-  addImportedTracks: async (tracks, skipped, options = {}) => {
+  addImportedTracks: (tracks, skipped, options = {}) => writeLibrary(async () => {
     const previousTracks = get().tracks;
     const nextTracks = new Map(previousTracks);
 
@@ -462,7 +473,7 @@ export const useWebLibraryStore = create<WebLibraryState>((set, get) => ({
             ? 'No encontré audio reproducible en esa selección.'
             : null,
     });
-  },
+  }),
 
   addTrack: async (incoming, message) => {
     let track = incoming;
@@ -474,28 +485,59 @@ export const useWebLibraryStore = create<WebLibraryState>((set, get) => ({
       const migration = await migrateDesktopFlacToAlac(downloadedPath).catch(() => null);
       if (migration?.newPath) track = withAlacFile(incoming, migration.newPath);
     }
-    const nextTracks = new Map(get().tracks);
-    // addTrack is only used by completed downloads in the desktop/web shell.
-    // Keep a separate timestamp so imported files are not mislabeled as downloads.
-    nextTracks.set(track.id, { ...track, downloadedAt: Date.now() } as Track);
-    const consolidated = consolidateDuplicateTracks(nextTracks);
-    const nextPlaylists = remapPlaylistTrackIds(get().playlists, consolidated.idRemap);
-    const collections = rebuildCollections(consolidated.tracks, get().artists);
-    const importedTrack = track as ImportedWebTrack;
-    const handles = importedTrack.fileHandle ? [[track.id, importedTrack.fileHandle] as const] : [];
-    await saveImportedLibrary(
-      Array.from(consolidated.tracks.values()).map(toPersistedTrack),
-      handles,
-    );
-    if (nextPlaylists !== get().playlists) savePersistedPlaylists(nextPlaylists);
-    set({
-      tracks: consolidated.tracks,
-      albums: collections.albums,
-      artists: collections.artists,
-      playlists: nextPlaylists,
-      importMessage: message ?? `Listo: ${track.title} agregado a tu biblioteca.`,
+    await writeLibrary(async () => {
+      const nextTracks = new Map(get().tracks);
+      // addTrack is only used by completed downloads in the desktop/web shell.
+      // Keep a separate timestamp so imported files are not mislabeled as downloads.
+      nextTracks.set(track.id, { ...track, downloadedAt: Date.now() } as Track);
+      const consolidated = consolidateDuplicateTracks(nextTracks);
+      const nextPlaylists = remapPlaylistTrackIds(get().playlists, consolidated.idRemap);
+      const collections = rebuildCollections(consolidated.tracks, get().artists);
+      const importedTrack = track as ImportedWebTrack;
+      const handles = importedTrack.fileHandle ? [[track.id, importedTrack.fileHandle] as const] : [];
+      await saveImportedLibrary(
+        Array.from(consolidated.tracks.values()).map(toPersistedTrack),
+        handles,
+      );
+      if (nextPlaylists !== get().playlists) savePersistedPlaylists(nextPlaylists);
+      set({
+        tracks: consolidated.tracks,
+        albums: collections.albums,
+        artists: collections.artists,
+        playlists: nextPlaylists,
+        importMessage: message ?? `Listo: ${track.title} agregado a tu biblioteca.`,
+      });
     });
   },
+
+  trashTrack: track => writeLibrary(async () => {
+    const path = (track as ImportedWebTrack).nativePath;
+    const current = get().tracks.get(track.id) as ImportedWebTrack | undefined;
+    if (!path || current?.nativePath !== path || current.dateAdded !== track.dateAdded) {
+      throw new Error('La canción cambió. Abre de nuevo su menú.');
+    }
+    if (get().isImporting) throw new Error('Espera a que termine la importación.');
+    await trashDesktopMusicFile(path);
+
+    const tracks = new Map(get().tracks);
+    const removedIds = new Set<string>();
+    for (const [id, item] of tracks) {
+      if ((item as ImportedWebTrack).nativePath !== path) continue;
+      tracks.delete(id);
+      removedIds.add(id);
+    }
+    await saveImportedLibrary(Array.from(tracks.values()).map(toPersistedTrack), [], removedIds);
+    const playlists = get().playlists.map(playlist => (
+      playlist.trackIds.some(id => removedIds.has(id))
+        ? { ...playlist, trackIds: playlist.trackIds.filter(id => !removedIds.has(id)), updatedAt: Date.now() }
+        : playlist
+    ));
+    const recentlyPlayedIds = get().recentlyPlayedIds.filter(id => !removedIds.has(id));
+    savePersistedPlaylists(playlists);
+    saveRecentlyPlayed(recentlyPlayedIds);
+    webAudioEngine.removeTracks(removedIds);
+    set({ tracks, playlists, recentlyPlayedIds, ...rebuildCollections(tracks, get().artists) });
+  }),
 
   migrateLibraryToAlac: async (onProgress) => {
     const files = (await scanDesktopMusicFolder()).filter(file => isFlacPath(file.path));

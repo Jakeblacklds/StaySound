@@ -1,8 +1,8 @@
 import { type CSSProperties, memo, type RefObject, useEffect, useRef } from 'react';
 import { spectrumEngine } from '../audio/spectrumEngine';
+import { rhythmClock } from '../audio/trackRhythm';
 import type { DotMatrixSignal } from '../audio/dotMatrixReactor';
 import { useBeatCssVars, useBeatSignal } from '../audio/useBeatSignal';
-import { extractionCandidates } from '../library/dynamicColors';
 import { DISC_FX_FRAGMENT } from './discFxShader';
 import {
   DiscFxModel,
@@ -10,6 +10,7 @@ import {
   type DiscGeometry,
   discFxMargin,
   type EffectSignal,
+  type GlassLight,
   effectTint,
   SPECTRUM_BANDS,
   StageLightsModel,
@@ -39,7 +40,12 @@ function ambientView(signal: DotMatrixSignal): EffectSignal {
   };
 }
 
+const quiet: EffectSignal = {
+  bass: 0, mid: 0, treble: 0, level: 0, pulse: 0, swell: 0, pulseAge: 8,
+};
+
 interface FrameClock {
+  still: boolean;
   /** Seconds since the loop started. */
   time: number;
   /** Seconds since the previous drawn frame. */
@@ -50,21 +56,26 @@ interface FrameClock {
 
 /**
  * One rAF loop capped to a frame rate. A paused player still gets a slow frame
- * so the picture settles and resting motion (sheen, breath) keeps going.
+ * so the spectrum can settle and layout and cover updates still reach the canvas.
  */
 function runFrames(isPlaying: () => boolean, idleFps: number, draw: (clock: FrameClock) => void): () => void {
-  const started = performance.now();
+  const preference = window.matchMedia('(prefers-reduced-motion: reduce)');
+  let time = 0;
   let rafId = 0;
   let last = 0;
   let index = 0;
   const tick = (now: number) => {
     rafId = requestAnimationFrame(tick);
     if (document.hidden) return;
-    const interval = 1000 / (isPlaying() ? 60 : idleFps);
+    const still = preference.matches;
+    const interval = 1000 / (isPlaying() && !still ? 60 : idleFps);
     const elapsed = last === 0 ? interval : now - last;
     if (elapsed < interval - 1) return;
     last = now;
-    draw({ time: (now - started) / 1000, dt: Math.min(0.1, Math.max(1 / 240, elapsed / 1000)), index });
+    // Integrate visible time only. Returning from sleep must not jump the lights.
+    const dt = Math.min(0.1, Math.max(1 / 240, elapsed / 1000));
+    if (!still && isPlaying()) time += dt;
+    draw({ time, dt, index, still });
     index += 1;
   };
   rafId = requestAnimationFrame(tick);
@@ -72,6 +83,9 @@ function runFrames(isPlaying: () => boolean, idleFps: number, draw: (clock: Fram
 }
 
 interface StageLightsProps {
+  glassLight?: GlassLight;
+  effect?: 'escenario' | 'waveform' | 'refraccion';
+  reactiveTarget?: RefObject<HTMLElement | null>;
   /** The disc the rig aims at. */
   anchorRef: RefObject<HTMLElement | null>;
   isPlaying: boolean;
@@ -84,8 +98,11 @@ interface StageLightsProps {
   className?: string;
 }
 
-/** "Escenario": concert fixtures aimed at the disc, filling whatever box the canvas is given. */
+/** Full-window illumination, with the record as the light source. */
 export const StageLights = memo(function StageLights({
+  glassLight,
+  effect = 'escenario',
+  reactiveTarget,
   anchorRef,
   isPlaying,
   motionKey,
@@ -96,20 +113,24 @@ export const StageLights = memo(function StageLights({
 }: StageLightsProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const signal = useBeatSignal(isPlaying, motionKey);
-  const live = useRef({ isPlaying, tint, tint2 });
-  live.current = { isPlaying, tint, tint2 };
+  useBeatCssVars(reactiveTarget);
+  const live = useRef({ isPlaying, tint, tint2, motionKey });
+  live.current = { isPlaying, tint, tint2, motionKey };
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const surface = new EffectSurface(canvas, STAGE_LIGHTS_FRAGMENT);
-    const model = new StageLightsModel(compact);
+    // Vary the initial lighting once per opening. Only music steers it after that.
+    const startOffset = !compact && effect === 'escenario' ? Math.random() * 12 : 0;
+    const model = new StageLightsModel(compact, effect, startOffset, glassLight);
+    let track = live.current.motionKey;
+    const sheen = anchorRef.current?.querySelector<HTMLElement>('.stage-sheen');
     const bands = new Float32Array(SPECTRUM_BANDS);
     // Soft light survives a coarse canvas; the full stage is drawn below CSS
     // resolution and scaled up, which is most of what keeps it cheap.
     const scale = compact ? Math.min(window.devicePixelRatio || 1, 2) : 0.75;
     const disc: DiscGeometry = { x: 0, y: 0, r: 0 };
-    const calm = ambientView(signal);
     let tintColor = effectTint(live.current.tint ?? rootColor('--dyn-accent'));
     let tint2Color = effectTint(live.current.tint2 ?? rootColor('--dyn-secondary'));
 
@@ -134,7 +155,11 @@ export const StageLights = memo(function StageLights({
       // checks a second follow it without measuring layout every frame.
       if (clock.index % 12 === 0) measure();
       if (disc.r <= 0) return;
-      spectrumEngine.readBands(bands);
+      if (track !== live.current.motionKey) {
+        model.resetSpectrum();
+        track = live.current.motionKey;
+      }
+      if (!clock.still) spectrumEngine.readBands(bands);
       surface.draw(model.frame({
         width: canvas.width,
         height: canvas.height,
@@ -142,35 +167,40 @@ export const StageLights = memo(function StageLights({
         time: clock.time,
         dt: clock.dt,
         disc,
-        signal: calm,
+        signal: clock.still ? quiet : signal,
+        beat: clock.still ? null : rhythmClock.position(),
         bands,
-        isPlaying: live.current.isPlaying,
+        isPlaying: live.current.isPlaying && !clock.still,
         tint: tintColor,
         tint2: tint2Color,
       }));
+      if (sheen) {
+        const opacity = clock.still || !live.current.isPlaying ? '0' : '1';
+        if (sheen.style.opacity !== opacity) sheen.style.opacity = opacity;
+        const { position, optics } = model.phrase;
+        const transform = 'translate(' + (50 * position[0]).toFixed(3) + '%, ' +
+          (50 * position[1]).toFixed(3) + '%) rotate(' + optics[0].toFixed(4) + 'rad)';
+        sheen.style.setProperty('--reflection', transform);
+      }
     });
     return () => {
       stop();
       surface.dispose();
     };
-  }, [anchorRef, compact, signal]);
+  }, [anchorRef, compact, effect, signal, glassLight]);
 
   return <canvas ref={canvasRef} className={`player-fx-stage ${compact ? 'compact' : ''} ${className ?? ''}`} aria-hidden="true" />;
 });
 
 interface DiscFxProps {
+  glassLight?: GlassLight;
   mode: DiscFxMode;
   isPlaying: boolean;
   motionKey?: string | null;
   tint?: string;
   tint2?: string;
-  /** The 64px disc in the bar: fewer, shorter bars and a finer wake. */
+  /** The 64px disc in the bar: fewer, shorter bars and fewer glass facets. */
   compact?: boolean;
-  /**
-   * The cover the glass refracts. Leave empty while a live cover is playing or
-   * the picture failed: the glass then lays only its highlights over the disc.
-   */
-  artworkSrc?: string | null;
 }
 
 /**
@@ -179,64 +209,33 @@ interface DiscFxProps {
  * much as its mode needs.
  */
 export const DiscFx = memo(function DiscFx({
+  glassLight,
   mode,
   isPlaying,
   motionKey,
   tint,
   tint2,
   compact = false,
-  artworkSrc,
 }: DiscFxProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const signal = useBeatSignal(isPlaying, motionKey);
   const live = useRef({ isPlaying, tint, tint2 });
   live.current = { isPlaying, tint, tint2 };
-  const cover = useRef<{ image: HTMLImageElement | null; scale: [number, number]; uploaded: boolean }>({
-    image: null,
-    scale: [1, 1],
-    uploaded: false,
-  });
   const margin = discFxMargin(mode, compact);
 
-  // The glass replaces the cover it sits on, so it only goes opaque once it has
-  // the same picture, and only after the artwork's own swap animation is done.
   useEffect(() => {
     const canvas = canvasRef.current;
-    cover.current = { image: null, scale: [1, 1], uploaded: false };
     if (mode !== 'glass' || !canvas) return;
     canvas.classList.remove('is-settled');
-    let cancelled = false;
-    const settle = window.setTimeout(() => {
-      if (!cancelled) canvas.classList.add('is-settled');
-    }, 700);
-    if (!artworkSrc) return () => { cancelled = true; window.clearTimeout(settle); };
-
-    const candidates = extractionCandidates(artworkSrc);
-    const tryNext = (index: number) => {
-      if (cancelled || index >= candidates.length) return;
-      const image = new Image();
-      image.crossOrigin = 'anonymous';
-      image.onload = () => {
-        if (cancelled) return;
-        const { naturalWidth: w, naturalHeight: h } = image;
-        if (!w || !h) return;
-        cover.current = { image, scale: w > h ? [h / w, 1] : [1, w / h], uploaded: false };
-      };
-      image.onerror = () => tryNext(index + 1);
-      image.src = candidates[index];
-    };
-    tryNext(0);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(settle);
-    };
-  }, [artworkSrc, mode]);
+    const settle = window.setTimeout(() => canvas.classList.add('is-settled'), 700);
+    return () => window.clearTimeout(settle);
+  }, [motionKey, mode]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const surface = new EffectSurface(canvas, DISC_FX_FRAGMENT);
-    const model = new DiscFxModel(mode, compact);
+    const model = new DiscFxModel(mode, compact, glassLight);
     const bands = new Float32Array(SPECTRUM_BANDS);
     const disc: DiscGeometry = { x: 0, y: 0, r: 0 };
     const spec = discFxMargin(mode, compact);
@@ -245,8 +244,6 @@ export const DiscFx = memo(function DiscFx({
     const heard: EffectSignal = mode === 'glass' ? signal : ambientView(signal);
     let tintColor = effectTint(live.current.tint ?? rootColor('--dyn-accent'));
     let tint2Color = effectTint(live.current.tint2 ?? rootColor('--dyn-secondary'));
-    let hasCover = false;
-    surface.onRestored = () => { cover.current.uploaded = false; };
 
     const measure = () => {
       const size = canvas.clientWidth;
@@ -254,7 +251,6 @@ export const DiscFx = memo(function DiscFx({
         disc.r = 0;
         return;
       }
-      // Sharp enough for a cover the glass redraws, never more than ~4M pixels.
       scale = Math.min(window.devicePixelRatio || 1, 2, 2048 / size);
       surface.resize(size * scale, size * scale);
       const diameter = (size - 2 * spec.px) / (1 + 2 * spec.ratio);
@@ -269,13 +265,7 @@ export const DiscFx = memo(function DiscFx({
       if (!surface.ready) return;
       if (clock.index % 12 === 0) measure();
       if (disc.r <= 0) return;
-      const pending = cover.current;
-      if (mode === 'glass' && !pending.uploaded) {
-        pending.uploaded = true;
-        // A tainted image throws here; the glass falls back to highlights only.
-        hasCover = pending.image ? surface.setCover(pending.image) : false;
-      }
-      if (mode === 'ring') spectrumEngine.readBands(bands);
+      if (!clock.still && (mode === 'ring' || (mode === 'glass' && !glassLight))) spectrumEngine.readBands(bands);
       surface.draw(model.frame({
         width: canvas.width,
         height: canvas.height,
@@ -283,18 +273,19 @@ export const DiscFx = memo(function DiscFx({
         time: clock.time,
         dt: clock.dt,
         disc,
-        signal: heard,
+        signal: clock.still ? quiet : heard,
+        beat: clock.still ? null : rhythmClock.position(),
         bands,
-        isPlaying: live.current.isPlaying,
+        isPlaying: live.current.isPlaying && !clock.still,
         tint: tintColor,
         tint2: tint2Color,
-      }, hasCover, pending.scale));
+      }));
     });
     return () => {
       stop();
       surface.dispose();
     };
-  }, [compact, mode, signal]);
+  }, [compact, mode, signal, glassLight]);
 
   return (
     <canvas
@@ -305,19 +296,3 @@ export const DiscFx = memo(function DiscFx({
     />
   );
 });
-
-interface BeatVarsProps {
-  target: RefObject<HTMLElement | null>;
-  isPlaying: boolean;
-  motionKey?: string | null;
-}
-
-/**
- * Keeps the beat's CSS variables flowing when no canvas background is mounted
- * to write them — the full player's edge glow breathes with them in every theme.
- */
-export function BeatVars({ target, isPlaying, motionKey }: BeatVarsProps) {
-  useBeatSignal(isPlaying, motionKey);
-  useBeatCssVars(target);
-  return null;
-}

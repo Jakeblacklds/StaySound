@@ -38,10 +38,9 @@ const trackNeedsMetadataRepair = (track: Track) =>
     !hasMeaningfulLibraryValue(track.title)
     || !hasMeaningfulLibraryValue(track.artist);
 
-const normalizeRequestedScanPath = (value?: unknown) =>
-    typeof value === 'string' && value.trim().length > 0
-        ? value.trim()
-        : MUSIC_FOLDERS.download;
+// '' is a real choice (every folder); only a missing value falls back to the folder chosen last.
+const normalizeRequestedScanPath = (value: unknown, fallback: string) =>
+    typeof value === 'string' ? value.trim() : fallback;
 
 const MEDIASTORE_AUDIO_URI_PATTERN = /content:\/\/media\/[^/]+\/audio\/media\/(\d+)/i;
 
@@ -240,6 +239,7 @@ const initialState: LibraryState = {
     isScanning: false,
     scanProgress: null,
     lastScanDate: null,
+    scanFolder: MUSIC_FOLDERS.download,
     _hasHydrated: false,
 };
 
@@ -253,12 +253,12 @@ export const useLibraryStore = create<LibraryStore>()(
 
             scanLibrary: async (folderPath?: string) => {
                 const startTime = Date.now();
-                set({ isScanning: true, scanProgress: { total: 0, scanned: 0, currentPath: 'Scanning...' } });
+                const scanPath = normalizeRequestedScanPath(folderPath, get().scanFolder);
+                set({ isScanning: true, scanFolder: scanPath, scanProgress: { total: 0, scanned: 0, currentPath: 'Scanning...' } });
 
                 try {
                     // PHASE 1: Fast scan â€” collect ALL tracks from MediaStore instantly
-                    const scanPath = normalizeRequestedScanPath(folderPath);
-                    console.log(`[LibraryStore] FAST SCAN starting: ${scanPath || 'DOWNLOAD ONLY'}`);
+                    console.log(`[LibraryStore] FAST SCAN starting: ${scanPath || 'ALL FOLDERS'}`);
 
                     const collectedTracks = new Map<string, Track>();
                     const currentTracks = get().tracks;
@@ -1317,6 +1317,7 @@ export const useLibraryStore = create<LibraryStore>()(
                 cloudPlaylistTracks: Array.from(state.cloudPlaylistTracks.entries()).map(([playlistId, tracks]) => [playlistId, Array.from(tracks.entries())]),
                 recentSearches: state.recentSearches,
                 lastScanDate: state.lastScanDate,
+                scanFolder: state.scanFolder,
             } as any),
             // Custom hydration to convert arrays back to Maps
             onRehydrateStorage: () => (state) => {

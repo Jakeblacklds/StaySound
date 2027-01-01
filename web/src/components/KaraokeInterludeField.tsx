@@ -2,11 +2,11 @@ import DottedBackground, {
   type DottedAudioSignal,
 } from '@staysound/components/originkit/ui/dotmatrix';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { KaraokeMixer } from '../karaoke/KaraokeMixer';
+import type { KaraokeSpectrumSource } from '../karaoke/karaokeSpectrum';
 import type { WebDynamicPalette } from '../library/dynamicColors';
 
 interface KaraokeInterludeFieldProps {
-  mixer: KaraokeMixer;
+  spectrum: KaraokeSpectrumSource;
   palette: WebDynamicPalette;
   isPlaying: boolean;
   /** `false` starts the fade-out; the parent unmounts once it has finished. */
@@ -31,12 +31,12 @@ function withAlpha(color: string, alpha: string): string {
  * over the screen and keeps moving with the instrumental until the voice comes
  * back.
  *
- * It reads the karaoke mixer rather than the app's shared reactor, because in
- * karaoke the audio runs through the stem mixer's own graph — the global
- * spectrum engine hears silence there.
+ * It reads the karaoke's own spectrum source rather than the app's shared
+ * reactor: without the voice, the audio runs through the stem mixer's graph and
+ * the global engine hears silence.
  */
 export function KaraokeInterludeField({
-  mixer,
+  spectrum,
   palette,
   isPlaying,
   active,
@@ -83,12 +83,12 @@ export function KaraokeInterludeField({
       if (document.hidden) return;
 
       const audible = playingRef.current && !reduceMotion;
-      const sampled = audible ? mixer.sampleSpectrum() : null;
+      const sampled = audible ? spectrum.sampleSpectrum() : null;
       const bass = sampled?.bass ?? 0;
       const mid = sampled?.mid ?? 0;
       const treble = sampled?.treble ?? 0;
       const level = sampled?.level ?? 0;
-      // The mixer already hands out a percussive `kick`, so the onset work the
+      // The source already hands out a percussive `kick`, so the onset work the
       // app reactor does against a rolling bass floor is done for us here.
       const onset = sampled?.kick ?? 0;
 
@@ -109,7 +109,7 @@ export function KaraokeInterludeField({
 
     rafId = requestAnimationFrame(frame);
     return () => cancelAnimationFrame(rafId);
-  }, [mixer]);
+  }, [spectrum]);
 
   return (
     <div

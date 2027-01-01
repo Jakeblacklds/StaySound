@@ -16,7 +16,6 @@ export class EffectSurface {
   private gl: WebGL2RenderingContext | null;
   private program: WebGLProgram | null = null;
   private vertexArray: WebGLVertexArrayObject | null = null;
-  private cover: WebGLTexture | null = null;
   private readonly locations = new Map<string, WebGLUniformLocation | null>();
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly fragment: string) {
@@ -41,17 +40,13 @@ export class EffectSurface {
     // Without preventDefault the browser never offers the context back.
     event.preventDefault();
     this.program = null;
-    this.cover = null;
     this.locations.clear();
   };
 
   private readonly handleRestored = () => {
     this.build();
-    this.onRestored?.();
   };
 
-  /** Called after a lost context comes back, so the owner can re-upload its cover. */
-  onRestored: (() => void) | null = null;
 
   private build(): void {
     const gl = this.gl;
@@ -75,10 +70,6 @@ export class EffectSurface {
     this.vertexArray = gl.createVertexArray();
     this.locations.clear();
 
-    // A 1x1 stand-in so the sampler is always complete, cover or not.
-    this.cover = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.cover);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255]));
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
   }
@@ -105,27 +96,6 @@ export class EffectSurface {
     if (this.canvas.height !== h) this.canvas.height = h;
   }
 
-  /**
-   * Uploads the picture the glass refracts. Returns false when the browser will
-   * not let the page read it (a cross-origin image served without CORS).
-   */
-  setCover(source: TexImageSource): boolean {
-    const gl = this.gl;
-    if (!gl || !this.program || !this.cover) return false;
-    try {
-      gl.bindTexture(gl.TEXTURE_2D, this.cover);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
   draw(uniforms: UniformMap): void {
     const gl = this.gl;
     const program = this.program;
@@ -133,9 +103,6 @@ export class EffectSurface {
     gl.viewport(0, 0, this.canvas.width, this.canvas.height);
     gl.useProgram(program);
     gl.bindVertexArray(this.vertexArray);
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.cover);
-    gl.uniform1i(this.location('uCover'), 0);
     for (const name in uniforms) {
       const location = this.location(name);
       if (!location) continue;
@@ -163,7 +130,6 @@ export class EffectSurface {
   dispose(): void {
     this.canvas.removeEventListener('webglcontextlost', this.handleLost);
     this.canvas.removeEventListener('webglcontextrestored', this.handleRestored);
-    this.onRestored = null;
     const gl = this.gl;
     this.program = null;
     this.gl = null;

@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npm install --ignore-scripts",
-  "buildCommand": "npm run site:build",
+  "installCommand": "bun install --frozen-lockfile --ignore-scripts",
+  "buildCommand": "bun run site:build",
   "outputDirectory": "web/dist"
 }

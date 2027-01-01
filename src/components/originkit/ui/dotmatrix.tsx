@@ -144,6 +144,7 @@ uniform float uPaletteA[10];
 uniform float uCellSize;
 uniform float uGamma;
 uniform float uPaletteBias;
+uniform float uAccent;
 uniform int uUseGlyphAtlas;
 uniform sampler2D uGlyphAtlas;
 uniform ivec2 uGlyphGrid;
@@ -185,6 +186,14 @@ void main() {
   // radius 0.5, which is where neighbouring dots touch and fuse into blobs.
   float density = clamp(uAudio.w, 0.0, 1.0) * 0.030 * uReactivity;
   float bloom = 1.0 + swell * 0.035 + pulse * 0.030 + ring * 0.090;
+
+  // A soft pressure wave centred on the record in the left column.
+  // Only change the printed radius, never displace the grid on a kick.
+  vec2 offset = (cellCenter / uResolution.xy - vec2(.26,.59)) * vec2(aspect,1.);
+  float distanceToDisc = length(offset);
+  float crest = (distanceToDisc - .18 - age * .78) / .19;
+  float pressure = uAccent * smoothstep(.0,.085,age) * (1.-smoothstep(.13,.43,age));
+  bloom *= 1. + .075*uAccent + .19*pressure*exp(-crest*crest);
 
   // Resolved before the mark so the dot's size can follow its opacity.
   float g2 = clamp(gray + uPaletteBias + density, 0.0, 1.0);
@@ -430,6 +439,8 @@ export interface DottedAudioSignal {
     swell?: number;
     /** Seconds since the last onset — drives the outgoing wavefront. */
     pulseAge?: number;
+    /** Optional percussive energy for the player, independent of drift. */
+    accent?: number;
 }
 
 interface DottedBackgroundProps {
@@ -734,6 +745,7 @@ export default function DottedBackground({
                 uPaletteA: { value: palette.alpha },
                 uCellSize: { value: mapCellSizeUiToShader(cellSize) },
                 uGamma: { value: mapGammaUiToShader(gamma) },
+                uAccent: { value: 0 },
                 uPaletteBias: { value: mapPaletteBiasUiToShader(paletteBias) },
                 uUseGlyphAtlas: { value: useGlyphAtlasFlag ? 1 : 0 },
                 uGlyphAtlas: { value: dummyGlyphTexture },
@@ -845,6 +857,7 @@ export default function DottedBackground({
             dotPulse[0] = pulse;
             dotPulse[1] = swell;
             dotPulse[2] = pulseAge;
+            dotProgram.uniforms.uAccent.value = audio?.accent ?? 0;
             dotProgram.uniforms.uReactivity.value = react;
 
             const submitStart = performance.now();

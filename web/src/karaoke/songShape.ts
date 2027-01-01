@@ -3,16 +3,14 @@
  * compared with the rest of the same song, and a handful of numbers that say
  * what kind of song it is.
  *
- * Read once from the Demucs instrumental stem, which is already on disk when
- * the stage opens. The voice is left out on purpose: a chorus is "bigger"
- * because the band opens up, and a loud singer over a quiet guitar should not
- * set the room on fire.
+ * Read once from the song's own file while the lyrics are already on screen.
  *
  * `lift` is the stage's slow intensity (verse low, chorus high). It is smoothed
  * with a centred window, so it starts rising a moment before a chorus lands
  * instead of catching up after it.
  */
-import { decodeAudio } from '../audio/trackWaveform';
+import type { Track } from '@staysound/types/audio';
+import { decodeTrack } from '../audio/trackWaveform';
 
 export interface SongProfile {
   /** Overall loudness, 0 (quiet ballad) .. 1 (wall of sound). */
@@ -42,7 +40,6 @@ const HOP_MS = 20;
 const LIFT_BIN_MS = 250;
 /** Centred smoothing window for `lift`: long enough to ignore single bars. */
 const LIFT_WINDOW_MS = 4_000;
-const MAX_SOURCE_BYTES = 200 * 1024 * 1024;
 const SLICE_BUDGET_MS = 6;
 
 const cache = new Map<string, Promise<SongShape | null>>();
@@ -64,17 +61,6 @@ function percentile(sorted: ArrayLike<number>, fraction: number): number {
 function smoothstep(value: number): number {
   const t = clamp(value);
   return t * t * (3 - 2 * t);
-}
-
-async function fetchBytes(url: string): Promise<ArrayBuffer | null> {
-  try {
-    const response = await fetch(url);
-    if (!response.ok) return null;
-    const bytes = await response.arrayBuffer();
-    return bytes.byteLength > 0 && bytes.byteLength <= MAX_SOURCE_BYTES ? bytes : null;
-  } catch {
-    return null;
-  }
 }
 
 /** Tempo and beat strength from the autocorrelation of the onset curve. */
@@ -230,22 +216,16 @@ export async function shapeFromBuffer(buffer: AudioBuffer): Promise<SongShape> {
   };
 }
 
-async function analyse(url: string): Promise<SongShape | null> {
-  const OfflineCtor = window.OfflineAudioContext
-    ?? (window as Window & { webkitOfflineAudioContext?: typeof OfflineAudioContext }).webkitOfflineAudioContext;
-  if (!OfflineCtor) return null;
-  const bytes = await fetchBytes(url);
-  if (!bytes) return null;
-  const context = new OfflineCtor(1, 1, SAMPLE_RATE);
-  const buffer = await decodeAudio(context, bytes);
-  return shapeFromBuffer(buffer);
+async function analyse(track: Track): Promise<SongShape | null> {
+  const buffer = await decodeTrack(track, SAMPLE_RATE);
+  return buffer ? shapeFromBuffer(buffer) : null;
 }
 
-export function loadSongShape(stemUrl: string): Promise<SongShape | null> {
-  const pending = cache.get(stemUrl);
+export function loadSongShape(track: Track): Promise<SongShape | null> {
+  const pending = cache.get(track.id);
   if (pending) return pending;
-  const request = analyse(stemUrl).catch(() => null);
-  cache.set(stemUrl, request);
+  const request = analyse(track).catch(() => null);
+  cache.set(track.id, request);
   for (const key of cache.keys()) {
     if (cache.size <= 3) break;
     cache.delete(key);

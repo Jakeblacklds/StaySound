@@ -1,32 +1,13 @@
 import { karaokeStemUrl, type KaraokeStems } from './karaokeDesktop';
-
-export interface KaraokeSpectrumFrame {
-  bass: number;
-  mid: number;
-  treble: number;
-  level: number;
-  vocalPitch: number;
-  vocalEnergy: number;
-  kick: number;
-  midHit: number;
-  sparkle: number;
-}
+import {
+  SpectrumFollower,
+  type KaraokeSpectrumFrame,
+  type KaraokeSpectrumSource,
+} from './karaokeSpectrum';
 
 export type KaraokePlaybackMode = 'instrumental' | 'original';
 
 type PositionListener = (positionMs: number, durationMs: number) => void;
-
-const ZERO_FRAME: KaraokeSpectrumFrame = {
-  bass: 0,
-  mid: 0,
-  treble: 0,
-  level: 0,
-  vocalPitch: 0.5,
-  vocalEnergy: 0,
-  kick: 0,
-  midHit: 0,
-  sparkle: 0,
-};
 
 function waitForMedia(media: HTMLMediaElement): Promise<void> {
   if (media.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) return Promise.resolve();
@@ -52,7 +33,7 @@ function nextPaint(): Promise<void> {
   return new Promise(resolve => window.requestAnimationFrame(() => resolve()));
 }
 
-export class KaraokeMixer {
+export class KaraokeMixer implements KaraokeSpectrumSource {
   private instrumental = new Audio();
   private vocals = new Audio();
   private context: AudioContext | null = null;
@@ -70,14 +51,17 @@ export class KaraokeMixer {
   private playing = false;
   private aligning = false;
   private destroyed = false;
-  private smoothedFrame = { ...ZERO_FRAME };
-  private previousBands = { bass: 0, mid: 0, treble: 0 };
-  private bandFloor = { bass: 0.08, mid: 0.08, treble: 0.045 };
-  private lastSampleAt = 0;
+  private follower = new SpectrumFollower();
+  private endedListener: (() => void) | null = null;
 
   constructor() {
     this.instrumental.preload = 'auto';
     this.vocals.preload = 'auto';
+    this.instrumental.addEventListener('ended', () => {
+      if (this.destroyed) return;
+      this.pause();
+      this.endedListener?.();
+    });
   }
 
   async load(stems: KaraokeStems, startPositionMs: number): Promise<void> {
@@ -196,6 +180,10 @@ export class KaraokeMixer {
     this.applyLevels();
   }
 
+  onEnded(listener: () => void): void {
+    this.endedListener = listener;
+  }
+
   onPosition(listener: PositionListener): void {
     this.positionListener = listener;
   }
@@ -213,89 +201,14 @@ export class KaraokeMixer {
   }
 
   sampleSpectrum(): KaraokeSpectrumFrame {
-    // The envelopes below advance once per call with fixed rates, so more than
-    // one visual layer sampling the same frame would smooth twice as fast.
-    // Everything painted inside a single animation frame shares one reading.
-    const now = performance.now();
-    if (now - this.lastSampleAt < 8) return this.smoothedFrame;
-    this.lastSampleAt = now;
-    const mixAnalyser = this.mixAnalyser;
-    const vocalAnalyser = this.vocalAnalyser;
-    const mixData = this.mixData;
-    const vocalData = this.vocalData;
-    const context = this.context;
+    if (this.follower.isFresh()) return this.follower.frame;
+    const { mixAnalyser, vocalAnalyser, mixData, vocalData, context } = this;
     if (!mixAnalyser || !vocalAnalyser || !mixData || !vocalData || !context) {
-      return this.smoothedFrame;
+      return this.follower.frame;
     }
     mixAnalyser.getByteFrequencyData(mixData);
     vocalAnalyser.getByteFrequencyData(vocalData);
-    const binHz = context.sampleRate / 2 / mixData.length;
-    const energy = (data: Uint8Array, from: number, to: number, gain = 1) => {
-      const start = Math.max(0, Math.floor(from / binHz));
-      const end = Math.min(data.length - 1, Math.ceil(to / binHz));
-      let sum = 0;
-      for (let index = start; index <= end; index += 1) sum += data[index];
-      return Math.min(1, (sum / Math.max(1, end - start + 1) / 255) * gain);
-    };
-    const bass = energy(mixData, 35, 170, 1.25);
-    const mid = energy(mixData, 180, 2_400, 1.5);
-    const treble = energy(mixData, 2_600, 12_000, 2.2);
-    const vocalEnergy = energy(vocalData, 80, 2_000, 1.6);
-    const pitchStart = Math.floor(80 / binHz);
-    const pitchEnd = Math.min(vocalData.length - 1, Math.ceil(1_200 / binHz));
-    let peakIndex = pitchStart;
-    let peakValue = 0;
-    for (let index = pitchStart; index <= pitchEnd; index += 1) {
-      if (vocalData[index] > peakValue) {
-        peakValue = vocalData[index];
-        peakIndex = index;
-      }
-    }
-    const peakHz = peakIndex * binHz;
-    const vocalPitch = vocalEnergy < 0.08
-      ? this.smoothedFrame.vocalPitch
-      : Math.max(0, Math.min(1, (Math.log2(Math.max(80, peakHz)) - Math.log2(80)) / Math.log2(1_200 / 80)));
-    const raw = {
-      bass,
-      mid,
-      treble,
-      level: Math.min(1, bass * 0.45 + mid * 0.38 + treble * 0.17),
-      vocalPitch,
-      vocalEnergy,
-    };
-    const transient = (
-      value: number,
-      previous: number,
-      floor: number,
-      riseGain: number,
-      floorGain: number,
-    ) => Math.min(
-      1,
-      Math.max(0, value - previous) * riseGain
-        + Math.max(0, value - floor * 1.08) * floorGain,
-    );
-    const kickTarget = transient(bass, this.previousBands.bass, this.bandFloor.bass, 8.5, 2.2);
-    const midHitTarget = transient(mid, this.previousBands.mid, this.bandFloor.mid, 6.2, 1.55);
-    const sparkleTarget = transient(treble, this.previousBands.treble, this.bandFloor.treble, 7.4, 1.9);
-    this.previousBands = { bass, mid, treble };
-    this.bandFloor = {
-      bass: this.bandFloor.bass + (bass - this.bandFloor.bass) * 0.018,
-      mid: this.bandFloor.mid + (mid - this.bandFloor.mid) * 0.021,
-      treble: this.bandFloor.treble + (treble - this.bandFloor.treble) * 0.024,
-    };
-    const follow = (current: number, target: number, speed: number) => current + (target - current) * speed;
-    this.smoothedFrame = {
-      bass: follow(this.smoothedFrame.bass, raw.bass, 0.22),
-      mid: follow(this.smoothedFrame.mid, raw.mid, 0.18),
-      treble: follow(this.smoothedFrame.treble, raw.treble, 0.2),
-      level: follow(this.smoothedFrame.level, raw.level, 0.2),
-      vocalPitch: follow(this.smoothedFrame.vocalPitch, raw.vocalPitch, 0.14),
-      vocalEnergy: follow(this.smoothedFrame.vocalEnergy, raw.vocalEnergy, 0.2),
-      kick: Math.max(this.smoothedFrame.kick * 0.72, kickTarget),
-      midHit: Math.max(this.smoothedFrame.midHit * 0.78, midHitTarget),
-      sparkle: Math.max(this.smoothedFrame.sparkle * 0.7, sparkleTarget),
-    };
-    return this.smoothedFrame;
+    return this.follower.follow(mixData, vocalData, context.sampleRate);
   }
 
   private applyLevels(): void {

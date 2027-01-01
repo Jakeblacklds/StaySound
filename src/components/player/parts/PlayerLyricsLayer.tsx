@@ -18,6 +18,8 @@ import { Text } from 'react-native-paper';
 import Animated, { Easing, Extrapolation, interpolate, runOnJS, useAnimatedReaction, useAnimatedStyle, useFrameCallback, useSharedValue, withSpring, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { StaticStayIcon } from '../../ui/StaticStayIcon';
+import { ToggleStayIcon } from '../../ui/ToggleStayIcon';
 import { LYRICS_MOTION_OPTIONS } from '../lyricsMotionProfiles';
 import { LYRICS_FONT_OPTIONS } from '../lyricsFonts';
 import { playerStyles as styles } from '../playerStyles';
@@ -490,7 +492,7 @@ export const PlayerLyricsLayer = React.memo(function PlayerLyricsLayer({
   const syncedCurrentTimeMs =
     syncedRenderTimeRef.current > 0 ? syncedRenderTimeRef.current : fallbackCurrentTimeMs;
   const shouldRenderThemeBackground = visible && performanceProfile.enableAnimatedBackgrounds;
-  const repeatIconName = repeatMode === 'one' ? 'repeat-once' : repeatMode === 'all' ? 'repeat' : 'repeat-off';
+  const repeatKind = repeatMode === 'one' ? 'repeat-one' : 'repeat';
   const playerBottom = Math.max(insets.bottom + 14, 22);
   const lyricProgressBottom = playerBottom + 88;
   const lyricControlsBottom = lyricProgressBottom + 48;
@@ -768,10 +770,12 @@ export const PlayerLyricsLayer = React.memo(function PlayerLyricsLayer({
                         accessibilityLabel={`Estilo de animación ${option.id}`}
                         accessibilityState={{ selected }}
                       >
-                        <MaterialCommunityIcons
-                          name={option.icon as any}
+                        <ToggleStayIcon
+                          kind={option.id}
                           size={18}
-                          color={selected ? protectedAccentColor : inactiveMotionIconColor}
+                          active={selected}
+                          activeColor={protectedAccentColor}
+                          inactiveColor={inactiveMotionIconColor}
                         />
                       </AnimatedPressable>
                     );
@@ -789,8 +793,8 @@ export const PlayerLyricsLayer = React.memo(function PlayerLyricsLayer({
                 accessibilityLabel="Controles de letras"
                 accessibilityState={{ expanded: lyricsControlsExpanded }}
               >
-                <MaterialCommunityIcons
-                  name={lyricsControlsExpanded ? 'close' : (activeMotionOption?.icon ?? LYRICS_MOTION_OPTIONS[0]?.icon) as any}
+                <StaticStayIcon
+                  kind={lyricsControlsExpanded ? 'close' : activeMotionOption.id}
                   size={22}
                   color={protectedAccentColor}
                 />
@@ -835,7 +839,7 @@ export const PlayerLyricsLayer = React.memo(function PlayerLyricsLayer({
                 accessibilityLabel="Aleatorio"
                 accessibilityState={{ selected: shuffleEnabled }}
               >
-                <MaterialCommunityIcons name="shuffle" size={27} color={shuffleEnabled ? protectedAccentColor : secondaryLyricsTextColor} />
+                <ToggleStayIcon kind="shuffle" size={27} active={shuffleEnabled} activeColor={protectedAccentColor} inactiveColor={secondaryLyricsTextColor} />
               </AnimatedPressable>
               <AnimatedPressable onPress={onPrevious} style={styles.lyricsTransportButton} pressedScale={0.88} accessibilityRole="button" accessibilityLabel="Anterior">
                 <MaterialCommunityIcons name="skip-previous" size={34} color={lyricsTextColor} />
@@ -859,7 +863,7 @@ export const PlayerLyricsLayer = React.memo(function PlayerLyricsLayer({
                 accessibilityLabel="Repetir"
                 accessibilityState={{ selected: repeatMode !== 'off' }}
               >
-                <MaterialCommunityIcons name={repeatIconName as any} size={27} color={repeatMode !== 'off' ? protectedAccentColor : secondaryLyricsTextColor} />
+                <ToggleStayIcon kind={repeatKind} size={27} active={repeatMode !== 'off'} activeColor={protectedAccentColor} inactiveColor={secondaryLyricsTextColor} />
               </AnimatedPressable>
             </View>
           </Animated.View>
@@ -904,7 +908,7 @@ export const PlayerLyricsLayer = React.memo(function PlayerLyricsLayer({
                 accessibilityLabel="Aleatorio"
                 accessibilityState={{ selected: shuffleEnabled }}
               >
-                <MaterialCommunityIcons name="shuffle" size={27} color={shuffleEnabled ? protectedAccentColor : secondaryLyricsTextColor} />
+                <ToggleStayIcon kind="shuffle" size={27} active={shuffleEnabled} activeColor={protectedAccentColor} inactiveColor={secondaryLyricsTextColor} />
               </AnimatedPressable>
               <AnimatedPressable onPress={onPrevious} style={styles.lyricsTransportButton} pressedScale={0.88} accessibilityRole="button" accessibilityLabel="Anterior">
                 <MaterialCommunityIcons name="skip-previous" size={34} color={lyricsTextColor} />
@@ -928,7 +932,7 @@ export const PlayerLyricsLayer = React.memo(function PlayerLyricsLayer({
                 accessibilityLabel="Repetir"
                 accessibilityState={{ selected: repeatMode !== 'off' }}
               >
-                <MaterialCommunityIcons name={repeatIconName as any} size={27} color={repeatMode !== 'off' ? protectedAccentColor : secondaryLyricsTextColor} />
+                <ToggleStayIcon kind={repeatKind} size={27} active={repeatMode !== 'off'} activeColor={protectedAccentColor} inactiveColor={secondaryLyricsTextColor} />
               </AnimatedPressable>
             </View>
           </>

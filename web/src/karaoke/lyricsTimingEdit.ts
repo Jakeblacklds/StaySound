@@ -72,6 +72,9 @@ export function retimeWord(word: GeneratedLyricsWord, startMs: number, endMs: nu
   const start = Math.round(startMs);
   const end = Math.max(start + 1, Math.round(endMs));
   if (start === word.startMs && end === word.endMs) return word;
+  if (word.timingSource) {
+    word = { ...word, timingSource: 'manual', timingReview: undefined, timingDeltaMs: undefined };
+  }
   const syllables = word.syllables ?? [];
   if (!syllables.length) return { ...word, startMs: start, endMs: end };
 
@@ -1139,5 +1142,12 @@ export function lineAtTime(lines: GeneratedLyricsLine[], timeMs: number): number
 
 /** The letter as it is saved: the edited lines, nothing else changed. */
 export function finalizeTimedLyrics(lyrics: GeneratedLyrics, lines: GeneratedLyricsLine[]): GeneratedLyrics {
-  return { ...lyrics, lines: lines.filter(line => line.words.length > 0) };
+  const edited = { ...lyrics, lines: lines.filter(line => line.words.length > 0) };
+  if (lyrics.alignment === 'music-ctc-sylla-v1') {
+    const words = edited.lines.flatMap(line => line.words);
+    edited.alignmentNotes = [
+      `Music-CTC + Sylla · ${words.length} palabras · ${words.filter(word => word.timingReview).length} por revisar.`,
+    ];
+  }
+  return edited;
 }

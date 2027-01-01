@@ -1,7 +1,9 @@
+import { confirm } from '@tauri-apps/plugin-dialog';
 import type { Track } from '@staysound/types/audio';
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { isTauriDesktop } from '../../../desktop/tauriMusicLibrary';
+import type { ImportedWebTrack } from '../../../library/importLocalFiles';
 import { lanSendablePath } from '../../../library/lanShareTransfer';
 import { useWebLibraryStore } from '../../../library/webLibraryStore';
 import { flyDiscTo, leaveAsGhost } from '../../../motion/motionSystem';
@@ -13,13 +15,39 @@ import { addTrackWithNotice, useTrackMenu, type TrackMenuRequest } from './track
 interface TrackMenuHostProps {
   onOpenAlbum: (track: Track) => void;
   onOpenArtist: (track: Track) => void;
+  onSearchReplacement: (track: Track) => void;
 }
 
 /** Mounted once in the desktop shell: the ⋯ / right-click menu, its notices and LAN sheet. */
-export function TrackMenuHost({ onOpenAlbum, onOpenArtist }: TrackMenuHostProps) {
+export function TrackMenuHost({ onOpenAlbum, onOpenArtist, onSearchReplacement }: TrackMenuHostProps) {
   const menu = useTrackMenu(state => state.menu);
   const notice = useTrackMenu(state => state.notice);
   const [lanSend, setLanSend] = useState<{ track: Track; accent: string } | null>(null);
+
+  const trashPending = useRef(false);
+
+  async function trashTrack(track: Track, searchAgain: boolean) {
+    if (trashPending.current) return;
+    trashPending.current = true;
+    const notify = useTrackMenu.getState().notify;
+    try {
+      const confirmed = await confirm(
+        searchAgain
+          ? `«${track.title}» se moverá a la Papelera y se abrirá la búsqueda en Soulseek.`
+          : `«${track.title}» se quitará de la biblioteca y se moverá a la Papelera.`,
+        { title: 'Mover canción a la Papelera', kind: 'warning',
+          okLabel: searchAgain ? 'Mover y buscar' : 'Mover a la Papelera', cancelLabel: 'Cancelar' },
+      );
+      if (!confirmed) return;
+      await useWebLibraryStore.getState().trashTrack(track);
+      notify('Canción movida a la Papelera');
+      if (searchAgain) onSearchReplacement(track);
+    } catch (error) {
+      notify(`No se pudo quitar la canción: ${error instanceof Error ? error.message : String(error)}`);
+    } finally {
+      trashPending.current = false;
+    }
+  }
 
   useEffect(() => {
     if (!notice) return;
@@ -40,6 +68,7 @@ export function TrackMenuHost({ onOpenAlbum, onOpenArtist }: TrackMenuHostProps)
           request={menu}
           onOpenAlbum={onOpenAlbum}
           onOpenArtist={onOpenArtist}
+          onTrash={(track, searchAgain) => void trashTrack(track, searchAgain)}
           onSendNearby={track => {
             const accent = getComputedStyle(document.documentElement).getPropertyValue('--dyn-accent').trim();
             setLanSend({ track, accent: /^#[0-9a-f]{6}$/i.test(accent) ? accent : '#8b7cf6' });
@@ -58,7 +87,12 @@ function TrackMenu({
   onOpenAlbum,
   onOpenArtist,
   onSendNearby,
-}: TrackMenuHostProps & { request: TrackMenuRequest; onSendNearby: (track: Track) => void }) {
+  onTrash,
+}: Omit<TrackMenuHostProps, 'onSearchReplacement'> & {
+  request: TrackMenuRequest;
+  onSendNearby: (track: Track) => void;
+  onTrash: (track: Track, searchAgain: boolean) => void;
+}) {
   const { track, playlistId, inAlbum, disc } = request;
   const close = useTrackMenu(state => state.close);
   const notify = useTrackMenu(state => state.notify);
@@ -73,7 +107,9 @@ function TrackMenu({
   const editable = playlists.filter(playlist => !playlist.readonly);
   const current = playlists.find(playlist => playlist.id === playlistId);
   // Radio and preview streams are not in the library, so they cannot join a playlist.
-  const inLibrary = tracks.has(track.id);
+  const libraryTrack = tracks.get(track.id) as ImportedWebTrack | undefined;
+  const inLibrary = Boolean(libraryTrack);
+  const canTrash = isTauriDesktop() && Boolean(libraryTrack?.nativePath);
 
   // Keep both panels inside the window.
   useLayoutEffect(() => {
@@ -169,7 +205,7 @@ function TrackMenu({
   return (
     <>
       <div className="lib-menu-scrim" onPointerDown={close} onContextMenu={event => { event.preventDefault(); close(); }} />
-      <div ref={menuRef} className="lib-menu" role="menu" aria-label={`Opciones de ${track.title}`}>
+      <div ref={menuRef} className={canTrash ? 'lib-menu lib-menu-local' : 'lib-menu'} role="menu" aria-label={`Opciones de ${track.title}`}>
         <MenuItem icon="next" label="Reproducir siguiente" onHover={() => setSubmenu(false)}
           onClick={() => run(() => sendToQueue('next'))} />
         <MenuItem icon="queue" label="Añadir a la cola" onHover={() => setSubmenu(false)}
@@ -200,6 +236,15 @@ function TrackMenu({
                 useWebLibraryStore.getState().removeTrackFromPlaylist(current.id, track.id);
                 notify(`Quitada de ${current.name}`);
               })} />
+          </>
+        ) : null}
+        {canTrash && libraryTrack ? (
+          <>
+            <hr />
+            <MenuItem icon="trash" label="Mover a la Papelera" onHover={() => setSubmenu(false)}
+              onClick={() => run(() => onTrash(libraryTrack, false))} />
+            <MenuItem icon="search" label="Borrar y buscar en Soulseek" onHover={() => setSubmenu(false)}
+              onClick={() => run(() => onTrash(libraryTrack, true))} />
           </>
         ) : null}
       </div>

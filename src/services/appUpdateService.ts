@@ -82,6 +82,10 @@ async function refreshInstalledVersionInfo() {
 
 function buildManifestUrl(baseUrl: string, channel: string): string {
   const url = new URL(baseUrl);
+  if (url.hostname === 'github.com') {
+    return url.toString();
+  }
+
   if (!url.searchParams.has('channel')) {
     url.searchParams.set('channel', channel);
   }
@@ -103,8 +107,8 @@ async function fetchBinaryManifest(config: AppUpdateRuntimeConfig): Promise<Andr
     cache: 'no-store',
   });
 
-  // Supabase Storage responds 400/404 when the object does not exist yet
-  // (no release has been published for this channel).
+  // GitHub has no manifest until an Android release publishes one. Legacy
+  // Supabase Storage URLs may also return 400 for a missing object.
   if (response.status === 404 || response.status === 400) {
     return null;
   }
@@ -113,13 +117,20 @@ async function fetchBinaryManifest(config: AppUpdateRuntimeConfig): Promise<Andr
     throw new Error(`No se pudo consultar la version remota (${response.status}).`);
   }
 
-  const payload = (await response.json()) as Partial<AndroidReleaseManifest>;
+  const payload = (await response.json()) as Partial<AndroidReleaseManifest> | null;
   if (
+    !payload ||
     typeof payload.versionCode !== 'number' ||
+    !Number.isSafeInteger(payload.versionCode) ||
+    payload.versionCode <= 0 ||
     typeof payload.versionName !== 'string' ||
+    !/^[\w][\w.+-]*$/.test(payload.versionName.trim()) ||
     typeof payload.runtimeVersion !== 'string' ||
+    !payload.runtimeVersion.trim() ||
     typeof payload.apkUrl !== 'string' ||
-    typeof payload.sha256 !== 'string'
+    !payload.apkUrl.trim() ||
+    typeof payload.sha256 !== 'string' ||
+    !/^[a-f\d]{64}$/i.test(payload.sha256.trim())
   ) {
     throw new Error('El manifiesto remoto de StaySound esta incompleto.');
   }

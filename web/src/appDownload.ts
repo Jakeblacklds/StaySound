@@ -9,7 +9,7 @@
  *   *.dmg / *.app.tar.gz         → macOS
  *
  * Android keeps its legacy path too: if a release carries no .apk we fall back to
- * the Supabase manifest that `npm run android:publish:release` already writes.
+ * the Supabase manifest that `bun run android:publish:release` already writes.
  */
 
 const DEFAULT_RELEASES_REPO = 'Jakeblacklds/StaySound';

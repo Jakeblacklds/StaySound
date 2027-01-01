@@ -9,24 +9,29 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import expo.modules.playerchrome.StayCover
+import expo.modules.playerchrome.StayFlight
+import expo.modules.playerchrome.StayPressRow
+import expo.modules.playerchrome.StaySleeveView
 
-/**
- * Horizontal music rail: circular covers for tracks (matching StaySound's hero disc grammar)
- * and crisp rounded squares for albums so tracks and albums read distinctly at a glance.
- */
+/** A shelf of records. Albums stand larger than single songs, and the one playing has its disc out. */
 internal class HomeRail(
     private val style: HomeStyle,
     private val album: Boolean,
     private val action: (HomeItem, Boolean) -> Unit,
     private val seeAll: (() -> Unit)?,
 ) : LinearLayout(style.context) {
-    private val title = style.text(19f, 700)
+    private val title = style.text(24f, 700)
     private val more = style.text(13.5f, 600)
     private val rail = RecyclerView(context)
     private val manager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
     private val cards = Cards()
     private val wide = resources.configuration.screenWidthDp >= 600
-    private val cardSize = ((if (album) 144 else 108) * if (wide) 1.2f else 1f).toInt()
+    private val cardSize = ((if (album) 152 else 124) * if (wide) 1.2f else 1f).toInt()
+    /** What the disc needs beside its sleeve. */
+    private val room = (cardSize * .2f).toInt()
+    private var currentId = ""
+    private var playing = false
     var key = ""
         private set
 
@@ -40,7 +45,7 @@ internal class HomeRail(
             gravity = Gravity.CENTER_VERTICAL
             setPadding(style.dp(20), 0, style.dp(12), style.dp(10))
         }
-        title.letterSpacing = -0.38f / 19f
+        title.letterSpacing = -.02f
         title.maxLines = 1
         ViewCompat.setAccessibilityHeading(title, true)
         header.addView(title, LayoutParams(0, -2, 1f))
@@ -62,7 +67,6 @@ internal class HomeRail(
         rail.overScrollMode = OVER_SCROLL_NEVER
         rail.clipChildren = false
         rail.clipToPadding = false
-        // Top/bottom padding gives circular artwork elevation room so shadows are never clipped.
         rail.setPadding(style.dp(20), style.dp(6), style.dp(6), style.dp(6))
         val captionDp = ((if (album) 64 else 48) * resources.configuration.fontScale).toInt()
         addView(rail, LayoutParams(-1, style.dp(cardSize + 18 + captionDp)))
@@ -79,6 +83,10 @@ internal class HomeRail(
         paint()
     }
 
+    fun playing(id: String, on: Boolean) {
+        currentId = id; playing = on
+        for (i in 0 until rail.childCount) (rail.getChildViewHolder(rail.getChildAt(i)) as Card).follow()
+    }
     fun saveScroll(): Parcelable? = manager.onSaveInstanceState()
 
     fun paint() {
@@ -102,32 +110,26 @@ internal class HomeRail(
         }
     }
 
-    private inner class Card : RecyclerView.ViewHolder(HomePressLayout(style)) {
-        private val root = itemView as LinearLayout
-        private val art = HomeArtwork(style, circle = !album, radius = 12)
-        private val name = style.text(if (album) 14f else 13.5f, 600)
-        private val artist = style.text(if (album) 12.5f else 12f, 400)
+    private inner class Card : RecyclerView.ViewHolder(StayPressRow(context) { style.motionEnabled }) {
+        private val root = itemView as StayPressRow
+        private val art = StaySleeveView(context).apply { rest = .8f }
+        private val name = style.text(if (album) 15.5f else 14.5f, 600)
+        private val artist = style.text(13f, 400)
         private var bound: HomeItem? = null
 
         init {
-            root.orientation = VERTICAL
+            root.orientation = VERTICAL; root.gravity = Gravity.START
             root.clipChildren = false
-            root.gravity = if (album) Gravity.START else Gravity.CENTER_HORIZONTAL
-            root.layoutParams = RecyclerView.LayoutParams(style.dp(cardSize), -2).apply {
-                marginEnd = style.dp(if (album) 14 else 16)
-            }
-            val size = style.dp(cardSize)
-            root.addView(art, LayoutParams(size, size).apply { bottomMargin = style.dp(10) })
+            root.sleeve = art
+            root.layoutParams = RecyclerView.LayoutParams(style.dp(cardSize + room), -2).apply { marginEnd = style.dp(8) }
+            root.addView(art, LayoutParams(style.dp(cardSize + room), style.dp(cardSize)).apply { bottomMargin = style.dp(11) })
             name.maxLines = if (album) 2 else 1
             artist.maxLines = 1
-            name.gravity = if (album) Gravity.START else Gravity.CENTER_HORIZONTAL
-            artist.gravity = name.gravity
-            name.letterSpacing = -0.14f / (if (album) 14f else 13.5f)
-            root.addView(name, LayoutParams(-1, -2))
-            root.addView(artist, LayoutParams(-1, -2).apply { topMargin = style.dp(2) })
-            root.isFocusable = true
+            name.letterSpacing = -.012f
+            root.addView(name, LayoutParams(style.dp(cardSize), -2))
+            root.addView(artist, LayoutParams(style.dp(cardSize), -2).apply { topMargin = style.dp(4) })
             root.isClickable = true
-            root.setOnClickListener { bound?.let { action(it, false) } }
+            root.setOnClickListener { bound?.let { if (album) StayFlight.take(art); action(it, false) } }
             if (!album) root.setOnLongClickListener { bound?.let { action(it, true) }; true }
             name.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             artist.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -137,14 +139,19 @@ internal class HomeRail(
             bound = item
             name.text = item.title
             artist.text = item.artist
-            art.bind(item, style.dp(cardSize))
+            art.dress(style.palette())
+            art.bind(item.id, item.displayArtwork, item.fallbackThumbnail, StayCover.seed(item.title, item.artist))
             paint()
         }
 
+        /** An album turns while any of its songs does. */
+        fun follow() {
+            val item = bound ?: return
+            val on = currentId.isNotEmpty() && (item.id == currentId || currentId in item.trackIds)
+            art.play(on, on && playing); name.setTextColor(if (on) style.primary else style.ink)
+        }
         fun paint() {
-            art.paint()
-            art.foreground = if (album) style.ripple(12) else style.circleRipple()
-            name.setTextColor(style.ink)
+            art.dress(style.palette()); follow()
             artist.setTextColor(style.secondary)
             bound?.let { root.contentDescription = "${it.title}, ${it.artist}" }
         }

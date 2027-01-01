@@ -2,7 +2,7 @@ import { NativeFullPlayerView, type FullPlayerAction } from '@/modules/player-ch
 import { useDynamicColorsWithOptions, usePlayerColors } from '@/src/hooks';
 import { usePlayerLyrics } from '@/src/hooks/usePlayerLyrics';
 import { searchTidalArtists } from '@/src/services/tidalService';
-import { useLibraryStore, usePlayerStore } from '@/src/stores';
+import { useLibraryStore, usePlayerStore, useNotificationStore } from '@/src/stores';
 import { useSettingsStore, type SpectrumTheme } from '@/src/stores/settingsStore';
 import { useUIStore } from '@/src/stores/uiStore';
 import { useTheme, usePerformanceProfile } from '@/src/theme';
@@ -15,7 +15,7 @@ import { isNearbyShareAvailable } from '@/modules/nearby-share/src';
 import { StatusBar } from 'expo-status-bar';
 import { useContentPathname, useRouter } from '@/src/navigation/navigation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Share, StyleSheet, useWindowDimensions, type NativeSyntheticEvent } from 'react-native';
+import { Share, StyleSheet, useWindowDimensions, type NativeSyntheticEvent } from 'react-native';
 import Animated, { Easing, Extrapolation, interpolate, useAnimatedProps, useAnimatedReaction, useAnimatedStyle, useEvent, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { buildPhraseLyricsLines } from './parts/PlayerLyricsLayer';
@@ -236,7 +236,7 @@ export function AndroidFullPlayer() {
         const player = usePlayerStore.getState(); const library = useLibraryStore.getState(); const settings = useSettingsStore.getState();
         const current = player.currentTrack;
         // A queued native action must never operate on a replacement track or stale queue position.
-        const trackAction = ['seek', 'favorite', 'artist', 'album', 'share', 'playlistAdd', 'nearbySend'];
+        const trackAction = ['seek', 'favorite', 'artist', 'album', 'share', 'playlistAdd', 'playlistCreate', 'nearbySend'];
         if (trackAction.includes(event.action) && current?.id !== event.trackId) return;
         const run = async () => {
             switch (event.action) {
@@ -255,6 +255,7 @@ export function AndroidFullPlayer() {
                 case 'share': if (current) await Share.share({ message: `Check out ${current.title} by ${current.artist} on StaySound!`, title: 'StaySound Shared Track' }); break;
                 case 'nearbySend': if (current) await passTracksNearby([current], palette.accent); break;
                 case 'playlistAdd': if (current && event.id && library.playlists.has(event.id)) library.addToPlaylist(event.id, current.id); break;
+                case 'playlistCreate': if (current && event.name?.trim()) library.addToPlaylist(library.createPlaylist(event.name.trim()), current.id); break;
                 case 'lyricsState': setLyricsVisible(!!event.visible); break;
                 case 'refreshLyrics': setRefreshNonce(n => n + 1); break;
                 case 'lyricsOffset': lyricsState.applyLyricsOffsetStep(event.step ?? 0); break;
@@ -279,7 +280,7 @@ export function AndroidFullPlayer() {
                 }
             }
         };
-        void run().catch(error => { console.error('[NativeFullPlayer]', error); Alert.alert('StaySound', 'No se pudo completar la acción. Inténtalo de nuevo.'); });
+        void run().catch(error => { console.error('[NativeFullPlayer]', error); useNotificationStore.getState().showNotification('No se pudo completar la acción', 'error'); });
     }, [openArtist, router, lyricsState, queueSnapshot, palette.accent]);
     if (!NativeFullPlayerView || !track) return null;
     return <>

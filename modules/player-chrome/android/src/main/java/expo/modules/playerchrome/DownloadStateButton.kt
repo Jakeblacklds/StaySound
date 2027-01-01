@@ -39,6 +39,8 @@ open class DownloadStateButton(context: Context) : View(context) {
     /** Ring, arrow and check. Plain fields: set them before a bind or a draw. */
     var accent = Color.WHITE
     var errorInk = 0xffffb4ab.toInt()
+    /** Beside a record that is already being cut, the control only offers to stop: one thing tells the progress. */
+    var quiet = false
     private val density = resources.displayMetrics.density
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND
@@ -165,7 +167,7 @@ open class DownloadStateButton(context: Context) : View(context) {
                         }
                         start()
                     }
-                    if (Build.VERSION.SDK_INT >= 30) performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                    if (!quiet && Build.VERSION.SDK_INT >= 30) performHapticFeedback(HapticFeedbackConstants.CONFIRM)
                 }
             })
             start()
@@ -227,7 +229,7 @@ open class DownloadStateButton(context: Context) : View(context) {
         if (ring > 0.01f) drawRing(canvas, cx, cy, ringRadius, ring, primary)
 
         // Completion flash: a ring that expands and fades past the button.
-        if (burst in 0.001f..0.999f) {
+        if (!quiet && burst in 0.001f..0.999f) {
             stroke.strokeWidth = 2f * density * (1f - burst)
             stroke.color = ColorUtils.setAlphaComponent(primary, (200 * (1f - burst)).toInt())
             canvas.drawCircle(cx, cy, ringRadius + 8f * density * burst, stroke)
@@ -242,7 +244,7 @@ open class DownloadStateButton(context: Context) : View(context) {
         drawIcon(canvas, status, cx, cy, morph, incomingScale, if (status == "done") checkDraw else 1f)
     }
 
-    private fun ringWeight(value: String) = when (value) { "downloading", "queued" -> 1f; "done" -> if (burst > 0f || shownProgress < 1f) 1f - burst else 0f; else -> 0f }
+    private fun ringWeight(value: String) = if (quiet) 0f else when (value) { "downloading", "queued" -> 1f; "done" -> if (burst > 0f || shownProgress < 1f) 1f - burst else 0f; else -> 0f }
 
     private fun drawRing(canvas: Canvas, cx: Float, cy: Float, r: Float, weight: Float, primary: Int) {
         arcBounds.set(cx - r, cy - r, cx + r, cy + r)
@@ -267,7 +269,7 @@ open class DownloadStateButton(context: Context) : View(context) {
         val tint = if (value == "error") errorInk else accent
         if (value == "downloading") {
             // Stop square: tapping cancels.
-            val half = 3.6f * density * scale
+            val half = (if (quiet) 5f else 3.6f) * density * scale
             fill.color = ColorUtils.setAlphaComponent(tint, (255 * alpha).toInt())
             canvas.drawRoundRect(cx - half, cy - half, cx + half, cy + half, 1.6f * density, 1.6f * density, fill)
             return

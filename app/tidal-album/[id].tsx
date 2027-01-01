@@ -15,13 +15,14 @@ import { useTidalDownload } from '@/src/hooks';
 import { SoulseekCompressedFallbackError } from '@/src/services/soulseekDownloadService';
 import { createRng, fisherYates } from '@/src/services/shuffle';
 import { createTidalStreamTrack, getTidalAlbumDetail, getTidalSimilarAlbums, isValidAudioFile } from '@/src/services/tidalService';
+import { offerMp3 } from '@/src/services/offerMp3';
 import { useLibraryStore, useNotificationStore, usePlayerStore } from '@/src/stores';
 import { radius, typeScale, useTheme, withAlpha } from '@/src/theme';
 import { TidalAlbum, TidalAlbumDetail, TidalTrack, Track } from '@/src/types';
 import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from '@/src/navigation/navigation';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import Animated, { FadeIn, FadeInDown, FadeInRight, useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -169,19 +170,7 @@ function TidalAlbumController() {
                     await downloadFromSoulseek(track);
                 } catch (soulseekError) {
                     if (soulseekError instanceof SoulseekCompressedFallbackError) {
-                        Alert.alert(
-                            'No hay FLAC',
-                            'Soulseek encontro MP3 para esta cancion.',
-                            [
-                                { text: 'Cancelar', style: 'cancel' },
-                                {
-                                    text: 'Descargar MP3',
-                                    onPress: () => {
-                                        void downloadFromSoulseek(track, { allowCompressedFallback: true });
-                                    },
-                                },
-                            ],
-                        );
+                        offerMp3(() => downloadFromSoulseek(track, { allowCompressedFallback: true }));
                         return;
                     }
                     throw soulseekError;
@@ -192,7 +181,7 @@ function TidalAlbumController() {
             await download(track);
         } catch (downloadError) {
             const message = downloadError instanceof Error ? downloadError.message : 'Error en descarga';
-            Alert.alert('Descarga fallida', message);
+            showNotification(message, 'error');
         }
     }, [cancelDownload, download, downloadFromSoulseek, downloads, isSoulseekSource]);
 
@@ -251,7 +240,7 @@ function TidalAlbumController() {
                     throw streamError;
                 }
 
-                Alert.alert('Preparando reproduccion', 'Este track requiere descarga local para reproducirse.');
+                showNotification('Hay que descargarla antes de reproducirla', 'info');
                 await download(track);
 
                 const localTrack = useLibraryStore.getState().tracks.get(`tidal_${track.id}`);
@@ -264,7 +253,7 @@ function TidalAlbumController() {
         } catch (playError) {
             setPendingTrackPreview(null);
             const message = playError instanceof Error ? playError.message : 'No se pudo reproducir esta pista';
-            Alert.alert('Error de reproduccion', message);
+            showNotification(message, 'error');
         }
     }, [download, forgetDownloadedTrack, getDownloadedTrack, handleTrackDownload, isQobuzSource, isSoulseekSource, play, setPendingTrackPreview]);
 
@@ -371,7 +360,7 @@ function TidalAlbumController() {
         kind="album" id={id} source={source} loading={isLoading} error={error}
         title={albumDetail?.album.title || 'Álbum'} kicker={`ÁLBUM${albumDetail?.album.year ? ` · ${albumDetail.album.year}` : ''}`}
         artwork={albumDetail?.album.artworkUrl} subtitle={albumDetail?.album.artistName}
-        meta={`${albumDetail?.tracks.length ?? 0} canciones${albumMeta.durationLabel ? ` · ${albumMeta.durationLabel}` : ''}`}
+        meta={[albumDetail?.album.year, `${albumDetail?.tracks.length ?? 0} canciones`, albumMeta.durationLabel].filter(Boolean).join(' · ')}
         quality={albumMeta.qualityLabel} explicit={albumMeta.explicit}
         artistLink={albumDetail?.album.artistId ? { kind: 'artist', id: String(albumDetail.album.artistId), title: albumDetail.album.artistName } : undefined}
         tracks={albumDetail?.tracks} downloads={downloads} isDownloaded={isDownloaded}

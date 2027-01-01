@@ -8,13 +8,10 @@ import {
   PreviousIcon,
   QueueIcon,
   RepeatIcon,
-  RepeatOneIcon,
   ShuffleIcon,
   SpinnerIcon,
   SyncIcon,
-  VolumeHighIcon,
-  VolumeLowIcon,
-  VolumeMuteIcon,
+  VolumeIcon,
 } from './icons';
 
 interface PlayerBarProps {
@@ -34,6 +31,7 @@ interface PlayerBarProps {
   onRepeat: () => void;
   onShuffle: () => void;
   onOpenFullPlayer: () => void;
+  queueOpen: boolean;
   onOpenQueue: () => void;
   onStartRadio: () => void;
   isRadioLoading?: boolean;
@@ -56,6 +54,7 @@ export function PlayerBar({
   onRepeat,
   onShuffle,
   onOpenFullPlayer,
+  queueOpen,
   onOpenQueue,
   onStartRadio,
   isRadioLoading = false,
@@ -85,7 +84,6 @@ export function PlayerBar({
     } as CSSProperties;
   }, [palette, currentTrack]);
 
-  const VolumeIcon = volume === 0 ? VolumeMuteIcon : volume < 0.5 ? VolumeLowIcon : VolumeHighIcon;
 
   return (
     <footer className="player-bar" style={accentStyle}>
@@ -115,6 +113,7 @@ export function PlayerBar({
           <button
             onClick={onShuffle}
             className={`t-btn ${shuffleEnabled ? 'active' : ''}`}
+            aria-pressed={shuffleEnabled}
             aria-label="Shuffle"
             title="Shuffle (S)"
           >
@@ -138,10 +137,11 @@ export function PlayerBar({
           <button
             onClick={onRepeat}
             className={`t-btn ${repeatMode !== 'off' ? 'active' : ''}`}
+            aria-pressed={repeatMode !== 'off'}
             aria-label="Repeat"
             title="Repeat"
           >
-            {repeatMode === 'one' ? <RepeatOneIcon size={16} /> : <RepeatIcon size={16} state={repeatMode === 'off' ? 0 : 1} />}
+            <RepeatIcon size={16} mode={repeatMode} />
           </button>
           <button
             className="t-btn radio-action"
@@ -170,8 +170,8 @@ export function PlayerBar({
       </div>
 
       <div className="volume-control">
-        <button className="t-btn" onClick={onOpenQueue} aria-label="Cola" title="Cola (Q)">
-          <QueueIcon size={18} />
+        <button className={`t-btn ${queueOpen ? 'active' : ''}`} onClick={onOpenQueue} aria-expanded={queueOpen} aria-label="Cola" title="Cola (Q)">
+          <QueueIcon state={queueOpen ? 1 : 0} size={18} />
         </button>
         <button
           className="t-btn"
@@ -179,7 +179,7 @@ export function PlayerBar({
           aria-label="Mute"
           title="Mute (M)"
         >
-          <VolumeIcon size={18} />
+          <VolumeIcon volume={volume} size={18} />
         </button>
         <input
           type="range"

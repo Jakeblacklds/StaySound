@@ -14,9 +14,9 @@ export interface PlayerEffectDefinition {
 
 export const PLAYER_EFFECTS: PlayerEffectDefinition[] = [
   { id: 'psicodelia', label: 'Psicodelia', description: 'Un campo de puntos que respira con la música.' },
-  { id: 'escenario', label: 'Escenario', description: 'Focos de concierto apuntando al disco.' },
+  { id: 'escenario', label: 'Escenario', description: 'Un halo de luz se expande con los graves y refleja los colores de la portada.' },
   { id: 'waveform', label: 'Waveform', description: 'El espectro como un anillo alrededor del disco.' },
-  { id: 'refraccion', label: 'Refracción', description: 'La portada bajo un cristal que ondula con el ritmo.' },
+  { id: 'refraccion', label: 'Refracción', description: 'Cristal tallado que descompone los colores de la portada.' },
 ];
 
 const STORAGE_KEY = 'staysound_player_effect_v1';

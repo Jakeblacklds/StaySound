@@ -175,6 +175,7 @@ export function savePersistedLibrary(tracks: PersistedWebTrack[]): void {
 export async function saveImportedLibrary(
   tracks: PersistedWebTrack[],
   handles: Iterable<readonly [trackId: string, handle: FileSystemFileHandle]>,
+  removedTrackIds: Iterable<string> = [],
 ): Promise<void> {
   const library: PersistedWebLibrary = { tracks, savedAt: Date.now() };
   const validHandles = Array.from(handles).filter(([trackId, handle]) => Boolean(trackId && handle));
@@ -183,6 +184,7 @@ export async function saveImportedLibrary(
     const tx = db.transaction([LIBRARY_STORE, FILE_HANDLES_STORE], 'readwrite');
     tx.objectStore(LIBRARY_STORE).put(library, LIBRARY_RECORD_KEY);
     const handleStore = tx.objectStore(FILE_HANDLES_STORE);
+    for (const trackId of removedTrackIds) handleStore.delete(trackId);
     for (const [trackId, handle] of validHandles) handleStore.put(handle, trackId);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);

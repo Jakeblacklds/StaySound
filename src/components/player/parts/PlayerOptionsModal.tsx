@@ -5,6 +5,7 @@
  * artwork / background instead of behind or outside it.
  */
 
+import { ToggleStayIcon } from '../../ui/ToggleStayIcon';
 import { LYRICS_SOURCES } from '@/src/services/lyricsSources';
 import {
     SPECTRUM_DELAY_MAX,
@@ -36,11 +37,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 const { height: SCREEN_HEIGHT } = Dimensions.get('window');
 const SHEET_MAX_HEIGHT = SCREEN_HEIGHT * 0.82;
 
-const SPECTRUM_THEME_OPTIONS: { value: SpectrumTheme; label: string; icon: string }[] = [
-    { value: 'aurora', label: 'Psicodelia', icon: 'blur' },
-    { value: 'columns', label: 'Escenario', icon: 'spotlight-beam' },
-    { value: 'caustics', label: 'Waveform', icon: 'sine-wave' },
-    { value: 'refractionVeil', label: 'Refracción', icon: 'diamond-stone' },
+const SPECTRUM_THEME_OPTIONS: { value: SpectrumTheme; label: string; icon: React.ComponentProps<typeof ToggleStayIcon>['kind'] }[] = [
+    { value: 'aurora', label: 'Psicodelia', icon: 'aurora' },
+    { value: 'columns', label: 'Escenario', icon: 'columns' },
+    { value: 'caustics', label: 'Waveform', icon: 'caustics' },
+    { value: 'refractionVeil', label: 'Refracción', icon: 'refraction' },
 ];
 
 export interface PlayerOptionAction {
@@ -288,6 +289,8 @@ export const PlayerOptionsModal = React.memo(function PlayerOptionsModal({
                                     return (
                                         <Pressable
                                             key={opt.value}
+                                            accessibilityRole="radio"
+                                            accessibilityState={{ checked: active }}
                                             onPress={() => setSpectrumTheme(opt.value)}
                                             style={[
                                                 modalStyles.themeChip,
@@ -297,10 +300,12 @@ export const PlayerOptionsModal = React.memo(function PlayerOptionsModal({
                                                 },
                                             ]}
                                         >
-                                            <MaterialCommunityIcons
-                                                name={opt.icon as any}
+                                            <ToggleStayIcon
+                                                kind={opt.icon}
                                                 size={18}
-                                                color={active ? accentColor : textColor + 'AA'}
+                                                active={active}
+                                                activeColor={accentColor}
+                                                inactiveColor={textColor + 'AA'}
                                             />
                                             <Text
                                                 style={[
@@ -387,10 +392,12 @@ export const PlayerOptionsModal = React.memo(function PlayerOptionsModal({
                                             },
                                         ]}
                                     >
-                                        <MaterialCommunityIcons
-                                            name={(active ? 'check-circle' : 'circle-outline') as any}
+                                        <ToggleStayIcon
+                                            kind="check-circle"
                                             size={15}
-                                            color={active ? accentColor : textColor + '99'}
+                                            active={active}
+                                            activeColor={accentColor}
+                                            inactiveColor={textColor + '99'}
                                         />
                                         <Text
                                             style={[

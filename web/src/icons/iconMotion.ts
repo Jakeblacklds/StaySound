@@ -60,3 +60,25 @@ export function cubicBezier(x1: number, y1: number, x2: number, y2: number) {
 
 export const reducedMotion = () =>
   typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** Activation is independent of both the length of the press and the audio engine's response. */
+const transportBeats: Record<string, string[]> = {
+  shuffle: ['rotate(-18deg) scale(.8)', 'rotate(14deg) scale(1.24)', 'rotate(-6deg) scale(.96)'],
+  previous: ['translateX(12%) scale(.84)', 'translateX(-18%) scale(1.12)', 'translateX(5%)'],
+  next: ['translateX(-12%) scale(.84)', 'translateX(18%) scale(1.12)', 'translateX(-5%)'],
+  'play-pause': ['scale(.7)', 'scale(1.22)', 'scale(.94)'],
+  repeat: ['rotate(-30deg) scale(.85)', 'rotate(190deg) scale(1.12)', 'rotate(368deg)'],
+};
+
+export function animateTransportClick(svg: SVGSVGElement, kind: string) {
+  const key = kind === 'repeat-one' ? 'repeat' : kind;
+  const beats = transportBeats[key];
+  if (!beats || reducedMotion()) return;
+  const end = key === 'repeat' ? 'rotate(360deg)' : 'none';
+  return svg.animate(
+    ['none', ...beats, end].map((transform, index) => ({
+      transform, transformOrigin: 'center', offset: [0, .18, .55, .8, 1][index], easing: 'ease-in-out',
+    })),
+    { duration: key === 'repeat' ? 620 : 480 },
+  );
+}

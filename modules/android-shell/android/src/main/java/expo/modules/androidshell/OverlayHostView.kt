@@ -1,17 +1,15 @@
 package expo.modules.androidshell
 
-import android.app.Dialog
 import android.content.Context
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.*
 import androidx.appcompat.view.ContextThemeWrapper
-import com.bumptech.glide.Glide
-import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import expo.modules.playerchrome.StayOption
+import expo.modules.playerchrome.StaySheet
 import org.json.JSONObject
 
 class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
@@ -22,7 +20,7 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
     private val style = ShellStyle(ui)
     private val frame = FrameLayout(ui)
     private var snapshot = JSONObject()
-    private var dialog: Dialog? = null
+    private var dialog: StaySheet? = null
     private var dialogKey = ""
     private var toast: ShellToast? = null
     private var snackKey = ""
@@ -47,8 +45,7 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
             org.json.JSONObject().put("username", username).put("password", password).toString()))
     }
     private fun disposeSoulseek() {
-        soulseek?.dialog?.setOnDismissListener(null)
-        soulseek?.dialog?.dismiss(); soulseek = null; soulseekKey = ""
+        soulseek?.dispose(); soulseek = null; soulseekKey = ""
     }
     /** The account sheet lives beside the queue of dialogs: JS updates it in place while a login is checked. */
     private fun renderSoulseek() {
@@ -59,12 +56,12 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
         if (key != soulseekKey) {
             disposeSoulseek()
             soulseekKey = key
-            val sheet = SoulseekConnectSheet(context, style, snapshot.optInt("bottomInset")) { action, user, secret ->
+            lateinit var sheet: SoulseekConnectSheet
+            sheet = SoulseekConnectSheet(context, style.palette(), { if (soulseek === sheet) { soulseek = null; soulseekKey = ""; sendSoulseek(id, "dismiss") } }) { action, user, secret ->
                 sendSoulseek(id, action, user, secret)
             }
-            sheet.dialog.setOnDismissListener { if (soulseek === sheet) { soulseek = null; soulseekKey = ""; sendSoulseek(id, "dismiss") } }
             soulseek = sheet
-            sheet.dialog.show()
+            sheet.show()
         }
         soulseek?.update(SoulseekPromptState(id, data.optString("busy"), data.optString("error")))
     }
@@ -73,8 +70,7 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
         onAction(mapOf("kind" to action.kind, "id" to action.id, "action" to action.action, "index" to action.index))
     }
     private fun disposeDialog() {
-        dialog?.setOnCancelListener(null)
-        dialog?.dismiss(); dialog = null; dialogKey = ""
+        dialog?.dispose(); dialog = null; dialogKey = ""
     }
     private fun disposeSnack() {
         // Invalidate the callback before programmatic replacement/pause/unmount.
@@ -92,12 +88,6 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
                 disposeSnack()
                 dialogKey = key
                 dialog = if (item.kind == "confirmation") confirmation(item, data) else sheet(item, data)
-                dialog?.setOnCancelListener { send(policy.back(item)) }
-                dialog?.show()
-                (dialog as? androidx.appcompat.app.AlertDialog)?.let { alert ->
-                    alert.getButton(-1)?.setTextColor(if (data.optBoolean("isDestructive")) style.error else style.primary)
-                    alert.getButton(-2)?.setTextColor(style.primary)
-                }
             }
         }
         val notice = policy.notification()
@@ -111,7 +101,8 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
         val card = ShellToast(ui, style, notification.optString("message"), notification.optString("type")) {
             if (snackKey == nextSnackKey) send(policy.action(notice, "dismiss"))
         }
-        val width = resources.displayMetrics.widthPixels
+        // This view's own width: in split screen the window is narrower than the display.
+        val width = if (width > 0) width else resources.displayMetrics.widthPixels
         frame.addView(card, FrameLayout.LayoutParams(
             if (width > style.dp(600)) style.dp(560) else -1, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
         ).apply {
@@ -121,77 +112,26 @@ class OverlayHostView(context: Context, appContext: AppContext) : ExpoView(conte
         })
         toast = card; card.show()
     }
-    private fun confirmation(item: Overlay, data: JSONObject): Dialog {
-        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
-        return MaterialAlertDialogBuilder(themed)
-            .setBackground(android.graphics.drawable.GradientDrawable().apply {
-                setColor(style.surface); cornerRadius = style.dp(28).toFloat()
-            })
-            .setTitle(data.optString("title"))
-            .setMessage(data.optString("message"))
-            .setNegativeButton(data.optString("cancelLabel", "Cancelar")) { _, _ -> send(policy.action(item, "dismiss")) }
-            .setPositiveButton(data.optString("confirmLabel", "Confirmar")) { _, _ -> send(policy.action(item, "confirm")) }
-            .create().apply {
-                setOnShowListener {
-                    findViewById<TextView>(android.R.id.message)?.setTextColor(style.secondary)
-                    findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(style.text)
-                }
-            }
-    }
+    private fun confirmation(item: Overlay, data: JSONObject) = StaySheet.confirm(context, style.palette(), data.optString("title"), data.optString("message"),
+        data.optString("confirmLabel", "Confirmar"), data.optString("cancelLabel", "Cancelar"), data.optBoolean("isDestructive"),
+        onCancel = { send(policy.back(item)) }) { send(policy.action(item, "confirm")) }
 
-    private fun sheet(item: Overlay, data: JSONObject): Dialog {
-        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
-        val result = BottomSheetDialog(themed)
-        val content = LinearLayout(themed).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(style.dp(20), style.dp(10), style.dp(20), style.dp(24 + snapshot.optInt("bottomInset")))
-        }
-        val handle = FrameLayout(themed).apply {
-            addView(android.view.View(themed).apply {
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(style.text, if (style.dark) 64 else 48))
-                    cornerRadius = style.dp(2).toFloat()
-                }
-            }, FrameLayout.LayoutParams(style.dp(34), style.dp(4), Gravity.CENTER))
-        }
-        content.addView(handle, LinearLayout.LayoutParams(-1, style.dp(20)))
-        val header = LinearLayout(themed).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, style.dp(8), 0, style.dp(12)) }
-        val artwork = data.optString("artwork")
-        if (artwork.isNotEmpty()) {
-            val image = ImageView(themed).apply {
-                importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                clipToOutline = true
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(androidx.core.graphics.ColorUtils.setAlphaComponent(style.text, 16))
-                    cornerRadius = style.dp(12).toFloat()
+    private fun sheet(item: Overlay, data: JSONObject): StaySheet {
+        var chosen = false
+        return StaySheet(context, style.palette()).apply {
+            page(data.optString("title")) {
+                data.optString("subtitle").takeIf { it.isNotEmpty() }?.let { note(it) }
+                val actions = data.optJSONArray("actions")
+                for (i in 0 until (actions?.length() ?: 0)) {
+                    val action = actions!!.getJSONObject(i)
+                    option(StayOption(action.optString("label"), icon = action.optString("icon"), destructive = action.optBoolean("destructive")) {
+                        chosen = true; send(policy.action(item, "select", i))
+                    })
                 }
             }
-            header.addView(image, LinearLayout.LayoutParams(style.dp(56), style.dp(56)).apply { marginEnd = style.dp(12) })
-            Glide.with(image).load(artwork).into(image)
+            onClosed { if (!chosen) send(policy.back(item)) }
+            show()
         }
-        val meta = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL }
-        meta.addView(style.text(data.optString("title"), 20f))
-        data.optString("subtitle").takeIf { it.isNotEmpty() }?.let { meta.addView(style.text(it, 14f).apply { setTextColor(style.secondary) }) }
-        header.addView(meta, LinearLayout.LayoutParams(0, -2, 1f))
-        content.addView(header)
-        val actions = data.optJSONArray("actions")
-        for (i in 0 until (actions?.length() ?: 0)) {
-            val action = actions!!.getJSONObject(i)
-            content.addView(style.button(action.optString("label"), action.optBoolean("destructive"), themed) {
-                send(policy.action(item, "select", i)); result.dismiss()
-            }.apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL }, LinearLayout.LayoutParams(-1, -2))
-        }
-        content.addView(style.button("Cerrar", ctx = themed) { send(policy.action(item, "dismiss")); result.dismiss() })
-        val scroll = ScrollView(themed).apply { addView(content) }
-        result.setContentView(scroll)
-        result.setOnShowListener {
-            expo.modules.playerchrome.stayStyleBottomSheet(result, style.surface, style.dark, style.dp(24).toFloat())
-            result.behavior.maxWidth = style.dp(640)
-            result.behavior.maxHeight = (resources.displayMetrics.heightPixels * .85f).toInt()
-            result.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
-        }
-        return result
     }
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(visibility)

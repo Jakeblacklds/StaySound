@@ -10,10 +10,10 @@ Local-first web MVP for StaySound. It runs as a separate Vite app inside this re
 
 ## Commands
 
-- `npm run web:dev` starts the web app at `http://localhost:5173/`.
-- `npm run web:build` builds the Vite app.
-- `npm run web:preview` serves the production build.
-- `npm run expo:web` keeps the original Expo web entrypoint available.
+- `bun run web:dev` starts the web app at `http://localhost:5173/`.
+- `bun run web:build` builds the Vite app.
+- `bun run web:preview` serves the production build.
+- `bun run expo:web` keeps the original Expo web entrypoint available.
 
 ## Local Music
 
@@ -30,7 +30,7 @@ Desktop Chromium browsers can import a folder with the File System Access picker
 - Soulseek runs through the local StaySound companion bridge because browsers cannot connect to the Soulseek P2P network directly. The StaySound desktop app starts and stops this companion automatically. When developing the plain browser version, start it with:
 
 ```bash
-npm run web:soulseek
+bun run web:soulseek
 ```
 
 The bridge listens at `http://localhost:4317` by default and is detected automatically. Put the Soulseek username and password in the Downloads tab, just like Android. The UI sends those credentials to the local bridge for search/download, fetches the finished file back into the library, and saves it into the selected destination folder when the browser exposes the File System Access API.

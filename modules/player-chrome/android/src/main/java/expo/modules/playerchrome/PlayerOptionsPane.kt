@@ -38,7 +38,7 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
      */
     var anchor: android.graphics.RectF? = null
         set(value) { field = value; drag.snap(0f) }
-    private var playlistDialog: android.app.Dialog? = null
+    private var playlistSheet: StaySheet? = null
     init {
         addView(scrim, LayoutParams(-1, -1)); addView(sheet)
         sheet.outlineProvider = object : android.view.ViewOutlineProvider() {
@@ -63,7 +63,14 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
             }; true
         }
     }
-    fun setModel(value: JSONObject) { model = value; rebuild() }
+    private var delay: StaySlider? = null
+    private var delayText: android.widget.TextView? = null
+    private fun kitPalette() = StayPalette(androidx.core.graphics.ColorUtils.setAlphaComponent(sheetSurface(), 255), primaryInk(), secondaryInk(), accentInk(), isDark)
+    fun setModel(value: JSONObject) {
+        model = value; rebuild()
+        // The slider outlives its own changes, so it is moved rather than rebuilt under the finger.
+        delay?.let { it.set(value.optInt("spectrumDelay")); delayText?.text = "${it.value} ms" }
+    }
     fun setPalette(value: Map<String, String>) { palette = value; lastKey = ""; rebuild() }
     fun setLyricsOpen(value: Boolean) { lyricsOpen = value; rebuild() }
     private val isDark get() = model.optBoolean("dark", true)
@@ -79,9 +86,12 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
         return stayReadableAccent(raw, sheetSurface(), isDark)
     }
     private fun text(value: String, size: Float = 14f, bold: Boolean = false) = context.playerText(size, if (bold) 700 else 500).apply { text = value; setTextColor(primaryInk()) }
-    private fun label(title: String, hint: String) {
-        val row = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), px(18), px(20), px(10)) }
-        row.addView(text(title, 14f, true)); row.addView(text(hint, 11f).apply { setTextColor(secondaryInk()) }); body.addView(row)
+    private fun label(title: String, value: String = ""): android.widget.TextView {
+        val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(20), px(20), px(20), px(10)) }
+        row.addView(text(title, 15f, true), LinearLayout.LayoutParams(0, -2, 1f))
+        val side = text(value, 14f).apply { setTextColor(secondaryInk()) }
+        row.addView(side); body.addView(row)
+        return side
     }
     private fun option(name: String, icon: String, action: String) {
         val accent = accentInk()
@@ -89,8 +99,8 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
             gravity = Gravity.CENTER_VERTICAL; setPadding(px(20), 0, px(20), 0); minimumHeight = px(56); isFocusable = true
             foreground = stayRipple(accent, dp(12f), isDark)
         }
-        row.addView(PlayerIcon(context, icon, 22f).apply { ink = accent; background = roundSurface(alphaColor(accent, if (isDark) 0.12f else 0.09f), dp(12f)) }, LinearLayout.LayoutParams(px(40), px(40)))
-        row.addView(text(name, 15f), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = px(14) })
+        row.addView(PlayerIcon(context, icon, 24f).apply { ink = primaryInk() }, LinearLayout.LayoutParams(px(24), px(24)))
+        row.addView(text(name, 16f), LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = px(16) })
         row.setOnClickListener {
             val trackId = model.optJSONObject("track")?.optString("id").orEmpty()
             close()
@@ -98,13 +108,25 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
         }
         body.addView(row)
     }
+    // The sheet rebuilds its rows when the model changes. Keep the preceding selection
+    // so only the chips that changed move, even when a new row replaces the old one.
+    private val chipSelections = mutableMapOf<String, Boolean>()
     private fun chip(label: String, selected: Boolean, icon: String? = null, action: () -> Unit): View = LinearLayout(context).apply {
         val accent = accentInk()
         val ink = primaryInk()
         gravity = Gravity.CENTER; minimumHeight = px(40); setPadding(px(10), px(8), px(10), px(8)); isFocusable = true
         val color = if (selected) accent else alphaColor(ink, 0.82f)
-        if (icon != null) addView(PlayerIcon(context, icon, 18f).apply { this.ink=color }, LinearLayout.LayoutParams(px(20),px(24)).apply { rightMargin=px(6) })
-        addView(text(label,12f,true).apply { setTextColor(color) })
+        if (icon != null) {
+            val previous = chipSelections.put(label, selected)
+            val target = if (selected) 1f else 0f
+            val mark = PlayerIcon(context, icon, 18f).apply { this.ink = color; state = target }
+            addView(mark, LinearLayout.LayoutParams(px(20), px(24)).apply { rightMargin = px(6) })
+            if (previous != null && previous != selected && this@PlayerOptionsPane.isShown) {
+                mark.state = 1f - target
+                ChromeMotion(mark.state) { mark.state = it }.spring(target, if (selected) 17f else 27f, 300f, 1f)
+            }
+        }
+        addView(text(label,13f,true).apply { setTextColor(color) })
         background = roundSurface(if (selected) alphaColor(accent, if (isDark) 0.16f else 0.11f) else Color.TRANSPARENT, dp(20f)).apply {
             setStroke(px(1), if (selected) accent else alphaColor(ink, if (isDark) 0.16f else 0.14f))
         }
@@ -113,9 +135,9 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
     }
     private fun rebuild() {
         val track = model.optJSONObject("track") ?: JSONObject()
-        val key = track.toString() + model.optString("spectrumTheme") + model.optInt("spectrumDelay") + model.optString("sources") + model.optBoolean("effects") + lyricsOpen + model.optBoolean("dark") + model.optBoolean("nearby")
+        val key = track.toString() + model.optString("spectrumTheme") + model.optString("sources") + model.optBoolean("effects") + lyricsOpen + model.optBoolean("dark") + model.optBoolean("nearby")
         if (lastKey == key) return
-        lastKey = key
+        lastKey = key; delay = null; delayText = null
         val scrollY = scroll.scrollY; body.removeAllViews()
         scrim.setBackgroundColor(if (isDark) 0x85000000.toInt() else 0x52000000)
         handlePill.background = roundSurface(if (isDark) 0x55ffffff else 0x28000000, dp(2f))
@@ -127,37 +149,40 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
         val header = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(px(20), 0, px(20), px(16)) }
         val image = ImageView(context).apply { scaleType = ImageView.ScaleType.CENTER_CROP; clipToOutline = true; background = roundSurface(alphaColor(accentInk(), 0.12f), dp(12f)) }
         header.addView(image, LinearLayout.LayoutParams(px(52), px(52)))
-        com.bumptech.glide.Glide.with(context).load(track.optString("artwork").ifEmpty { null }).into(image)
+        com.bumptech.glide.Glide.with(context).load(track.optString("artwork").ifEmpty { null }).let { request ->
+            val cover = StayCoverDrawable(StayCover.seed(track.optString("title"), track.optString("artist")), dp(12f))
+            request.placeholder(cover).error(cover).into(image)
+        }
         val meta = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         meta.addView(text(track.optString("title"), 16f, true)); meta.addView(text(track.optString("artist"), 13f).apply { setTextColor(secondaryInk()) })
         header.addView(meta, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = px(14) }); body.addView(header)
-        if (lyricsOpen) option("Buscar letras de nuevo", "magnify", "refreshLyrics")
-        option("Ir al Artista", "account-music", "artist")
-        option("Ir al Álbum", "album", "album")
-        option("Añadir a Playlist", "playlist-plus", "playlist")
+        if (lyricsOpen) option("Buscar letras de nuevo", "refresh", "refreshLyrics")
+        option("Ir al artista", "account-music", "artist")
+        option("Ir al álbum", "album", "album")
+        option("Agregar a playlist", "playlist-plus", "playlist")
         option("Ecualizador", "equalizer", "equalizer")
         option("Compartir canción", "share-variant", "share")
         if (model.optBoolean("effects")) {
-            label("Estilo del espectro", "Capa de medios y agudos")
+            label("Estilo del espectro")
             val values = listOf("aurora" to "Psicodelia", "columns" to "Escenario", "caustics" to "Waveform", "refractionVeil" to "Refracción")
             values.chunked(2).forEach { pair ->
                 val row = LinearLayout(context).apply { setPadding(px(20), px(4), px(20), px(4)) }
                 pair.forEach { (id, title) -> row.addView(chip(title, model.optString("spectrumTheme") == id, mapOf("aurora" to "blur", "columns" to "spotlight-beam", "caustics" to "sine-wave", "refractionVeil" to "diamond-stone")[id]) { send("spectrumTheme", mapOf("value" to id)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(px(3), 0, px(3), 0) }) }
                 body.addView(row)
             }
-            label("Sincronía del espectro", "Ajusta el desfase del visualizador")
-            val row = LinearLayout(context).apply { gravity = Gravity.CENTER }
-            row.addView(chip("−", false) { send("spectrumDelay", mapOf("value" to (model.optInt("spectrumDelay") - 20).coerceAtLeast(0))) }, LinearLayout.LayoutParams(px(48), px(48)))
-            row.addView(text("${model.optInt("spectrumDelay")} ms", 14f, true).apply { gravity = Gravity.CENTER }, LinearLayout.LayoutParams(px(100), px(48)))
-            row.addView(chip("+", false) { send("spectrumDelay", mapOf("value" to (model.optInt("spectrumDelay") + 20).coerceAtMost(650))) }, LinearLayout.LayoutParams(px(48), px(48))); body.addView(row)
+            delayText = label("Retraso del espectro", "${model.optInt("spectrumDelay")} ms")
+            delay = StaySlider(context, kitPalette(), 650, 10, model.optInt("spectrumDelay"), { "$it milisegundos" }) { value, _ ->
+                delayText?.text = "$value ms"; send("spectrumDelay", mapOf("value" to value))
+            }
+            body.addView(delay, LinearLayout.LayoutParams(-1, -2).apply { leftMargin = px(10); rightMargin = px(10) })
         }
         val sources = model.optJSONArray("sources") ?: org.json.JSONArray()
-        label("Fuentes de letras", "${sources.length()} de 6 activas · toca para activar o quitar")
+        label("Fuentes de letras")
         listOf("lrc-red" to "lrc.red", "apple" to "Apple Music", "lyricsplus" to "LyricsPlus", "musixmatch" to "Musixmatch", "spotify" to "Spotify", "lrclib" to "LRCLIB").chunked(2).forEach { pair ->
             val row = LinearLayout(context).apply { setPadding(px(20), px(4), px(20), px(4)) }
             pair.forEach { (id, name) ->
                 val selected = (0 until sources.length()).any { sources.optString(it) == id }
-                row.addView(chip(name, selected, if(selected) "check-circle" else "circle-outline") { send("source", mapOf("id" to id, "enabled" to !selected)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(px(3), 0, px(3), 0) })
+                row.addView(chip(name, selected, "check-circle") { send("source", mapOf("id" to id, "enabled" to !selected)) }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(px(3), 0, px(3), 0) })
             }; body.addView(row)
         }
         body.setPadding(0, 0, 0, px(16))
@@ -165,15 +190,12 @@ internal class PlayerOptionsPane(context: Context, private val send: (String, Ma
     }
     private fun showPlaylists(trackId: String) {
         val entries=model.optJSONArray("playlists") ?: org.json.JSONArray()
-        val ui = stayThemeContext(context, isDark)
-        val builder=com.google.android.material.dialog.MaterialAlertDialogBuilder(ui).setTitle("Añadir a playlist")
-        if(entries.length()==0) builder.setMessage("Crea una playlist desde tu biblioteca para añadir canciones.").setPositiveButton("Entendido",null)
-        else builder.setItems(Array(entries.length()) { entries.getJSONObject(it).optString("name") }) { _, index ->
-            send("playlistAdd",mapOf("id" to entries.getJSONObject(index).optString("id"),"trackId" to trackId))
-        }.setNegativeButton("Cancelar",null)
-        playlistDialog=builder.show()
+        playlistSheet?.dispose()
+        playlistSheet = StaySheet.addToPlaylist(context, kitPalette(), (0 until entries.length()).map { entries.getJSONObject(it).let { p -> p.optString("id") to p.optString("name") } },
+            "Agregar a playlist", "Nueva playlist", "Nombre de la playlist", "Crear", "Cerrar",
+            { send("playlistAdd", mapOf("id" to it, "trackId" to trackId)) }) { send("playlistCreate", mapOf("name" to it, "trackId" to trackId)) }
     }
-    override fun onDetachedFromWindow() { drag.cancel(); velocity?.recycle(); velocity=null; playlistDialog?.dismiss(); playlistDialog=null; super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { drag.cancel(); velocity?.recycle(); velocity=null; playlistSheet?.dispose(); playlistSheet=null; super.onDetachedFromWindow() }
     /** The card's visible shape at the current progress, in its own coordinates: the anchor's pill growing into the card. */
     private fun revealShape(view: View): Pair<android.graphics.RectF, Float> {
         val full = android.graphics.RectF(0f, 0f, view.width.toFloat(), view.height.toFloat())

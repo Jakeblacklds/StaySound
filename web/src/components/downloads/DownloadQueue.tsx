@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { DownloadActivity, DownloadSearchResult, DownloadSource } from '../../downloads/downloadProvider';
+import type { DownloadActivity, DownloadSearchResult, DownloadSource, ResolvedDownload } from '../../downloads/downloadProvider';
 import { CloseIcon } from '../icons';
 import { DlArtwork, formatBytes } from './downloadUi';
 
@@ -9,6 +9,7 @@ export type DownloadQueueItem = {
   queueId: string;
   source: DownloadSource;
   result: DownloadSearchResult;
+  resolved?: ResolvedDownload;
   tidalId?: number;
   status: DownloadQueueStatus;
   progress: number;

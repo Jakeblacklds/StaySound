@@ -278,7 +278,7 @@ export type AmazonMusicConfig = {
   bypassToken: string;
 };
 
-type SoulseekMatch = {
+export type SoulseekMatch = {
   username: string;
   filename: string;
   size?: number;
@@ -1819,6 +1819,25 @@ async function requestSoulseekMatches(query: string, maxResults = 60, track?: Ti
   return payload.results ?? [];
 }
 
+export async function searchSoulseekFiles(query: string): Promise<SoulseekMatch[]> {
+  const matches = await requestSoulseekMatches(query.trim());
+  return matches.filter(match => /\.(flac|m4a|mp3)$/i.test(match.filename));
+}
+
+export function resolveSelectedSoulseekFile(track: Track, match: SoulseekMatch): ResolvedDownload {
+  const file = virtualTrackFromSoulseek(match);
+  return resolveSoulseekFile({
+    ...file,
+    id: track.tidalId ?? file.id,
+    title: track.title,
+    artist: track.artist,
+    album: track.album,
+    albumId: track.tidalAlbumId,
+    trackNumber: track.trackNumber,
+    artworkUrl: track.artwork,
+  }, match, [match]);
+}
+
 const SOULSEEK_EDITION_MARKERS = ['live', 'remix', 'instrumental', 'karaoke', 'acoustic', 'sped up', 'slowed'];
 // Availability on Soulseek changes quickly; long-lived search results often
 // point at peers that have already disconnected by the time the user clicks.
@@ -1967,7 +1986,6 @@ async function resolveMonochromeResultToSoulseek(result: DownloadSearchResult): 
   }
 
   const match = best.match;
-  const extension = match.extension ?? extensionFromUrl(match.filename, 'mp3');
   // Several files from the same user are not independent fallback sources.
   // Keep only that user's best-ranked match so the UI reports real peers.
   const uniquePeerCandidates = ranked
@@ -1977,6 +1995,11 @@ async function resolveMonochromeResultToSoulseek(result: DownloadSearchResult): 
     ))
     .slice(0, 6)
     .map(candidate => candidate.match);
+  return resolveSoulseekFile(track, match, uniquePeerCandidates);
+}
+
+function resolveSoulseekFile(track: TidalTrack, match: SoulseekMatch, candidates: SoulseekMatch[]): ResolvedDownload {
+  const extension = match.extension ?? extensionFromUrl(match.filename, 'mp3');
   const matchedTrack = {
     ...track,
     quality: extension === 'flac' ? 'LOSSLESS' : 'HIGH',
@@ -1985,7 +2008,7 @@ async function resolveMonochromeResultToSoulseek(result: DownloadSearchResult): 
     sampleRate: match.sampleRate ?? track.sampleRate,
     bitDepth: match.bitDepth ?? track.bitDepth,
     match,
-    matchCandidates: uniquePeerCandidates,
+    matchCandidates: candidates,
   } as TidalTrack & { match: SoulseekMatch; matchCandidates: SoulseekMatch[] };
 
   return {

@@ -15,6 +15,7 @@ import { useArtistInfo, useTidalDownload } from '@/src/hooks';
 import { SoulseekCompressedFallbackError } from '@/src/services/soulseekDownloadService';
 import { createRng, fisherYates } from '@/src/services/shuffle';
 import { createTidalStreamTrack, getTidalArtistDetail, getTidalSimilarArtists, isValidAudioFile } from '@/src/services/tidalService';
+import { offerMp3 } from '@/src/services/offerMp3';
 import { useLibraryStore, useNotificationStore, usePlayerStore } from '@/src/stores';
 import { radius, typeScale, useTheme, withAlpha } from '@/src/theme';
 import { TidalArtist, TidalArtistDetail, TidalTrack, Track } from '@/src/types';
@@ -22,7 +23,7 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router, Stack, useLocalSearchParams } from '@/src/navigation/navigation';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Dimensions, Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { Dimensions, Pressable, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import Animated, { FadeIn, FadeInDown, FadeInRight, interpolate, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -182,19 +183,7 @@ function TidalArtistController() {
                     await downloadFromSoulseek(track);
                 } catch (soulseekError) {
                     if (soulseekError instanceof SoulseekCompressedFallbackError) {
-                        Alert.alert(
-                            'No hay FLAC',
-                            'Soulseek encontro MP3 para esta cancion.',
-                            [
-                                { text: 'Cancelar', style: 'cancel' },
-                                {
-                                    text: 'Descargar MP3',
-                                    onPress: () => {
-                                        void downloadFromSoulseek(track, { allowCompressedFallback: true });
-                                    },
-                                },
-                            ],
-                        );
+                        offerMp3(() => downloadFromSoulseek(track, { allowCompressedFallback: true }));
                         return;
                     }
                     throw soulseekError;
@@ -205,7 +194,7 @@ function TidalArtistController() {
             await download(track);
         } catch (downloadError) {
             const message = downloadError instanceof Error ? downloadError.message : 'Error en descarga';
-            Alert.alert('Descarga fallida', message);
+            showNotification(message, 'error');
         }
     }, [cancelDownload, download, downloadFromSoulseek, downloads, isDownloaded, isSoulseekSource]);
 
@@ -275,7 +264,7 @@ function TidalArtistController() {
         } catch (playError) {
             setPendingTrackPreview(null);
             const message = playError instanceof Error ? playError.message : 'No se pudo reproducir esta pista';
-            Alert.alert('Error', message);
+            showNotification(message, 'error');
         }
     }, [download, forgetDownloadedTrack, getDownloadedTrack, handleTrackDownload, isQobuzSource, isSoulseekSource, play, setPendingTrackPreview]);
 
@@ -383,11 +372,11 @@ function TidalArtistController() {
         sections={[
             { title: 'Álbumes', kicker: 'Discografía', size: 158, items: sortedAlbums.map(album => ({
                 kind: 'album', id: String(album.id), title: album.title, artwork: album.artworkUrl,
-                subtitle: `${album.year ?? 'Sin fecha'} · ${album.numberOfTracks ?? 0} pistas`,
+                subtitle: [album.year, album.numberOfTracks ? `${album.numberOfTracks} canciones` : ''].filter(Boolean).join(' · '),
             })) },
             { title: 'Sencillos y EP', kicker: 'Lanzamientos', size: 140, items: sortedSingles.map(album => ({
                 kind: 'album', id: String(album.id), title: album.title, artwork: album.artworkUrl,
-                subtitle: `${album.year ?? 'Sin fecha'} · ${album.type === 'EP' ? 'EP' : 'Sencillo'}`,
+                subtitle: [album.year, album.type === 'EP' ? 'EP' : 'Sencillo'].filter(Boolean).join(' · '),
             })) },
             { title: 'Fans también escuchan', kicker: 'También te puede gustar', size: 108, circle: true,
                 items: similarArtists.map(artist => ({ kind: 'artist', id: String(artist.id), title: artist.name, artwork: artist.artworkUrl })) },

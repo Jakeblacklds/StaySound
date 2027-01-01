@@ -2,11 +2,13 @@ package expo.modules.androidshell
 
 import android.view.View
 import android.view.animation.PathInterpolator
+import expo.modules.playerchrome.StayFlight
 
 /**
  * Material motion between route slots, laid out as one space: the three tabs sit side by side
  * (Inicio · Buscar · Biblioteca) so switching slides toward where the tab is; pages opened from
  * a tab (details, Playlists, Ajustes) come forward over it and go back the way they came.
+ * A page opened from a cover stays put and lets the cover do the travelling (StayFlight), both ways.
  * The outgoing slot stays drawn (even after React removes it) until its exit finishes, and a
  * committed predictive-Back gesture is continued from wherever the finger left the page.
  */
@@ -47,23 +49,26 @@ internal class SlotTransitions(private val host: NavigationHostView) {
         when {
             !lateral && shownDepth > fromDepth -> {
                 // Push: the new page glides in over the old one, which drifts back a little.
+                val flying = StayFlight.pending
+                if (flying) StayFlight.hold(host)
                 exitingOnTop = false
                 incoming.animate().cancel()
-                incoming.alpha = 0f; incoming.translationX = width * .1f; incoming.scaleX = 1f; incoming.scaleY = 1f
+                incoming.alpha = 0f; incoming.translationX = if (flying) 0f else width * .1f; incoming.scaleX = 1f; incoming.scaleY = 1f
                 incoming.animate().alpha(1f).translationX(0f).setDuration(340).setStartDelay(0)
                     .setInterpolator(DECELERATE).withLayer().start()
-                outgoing.animate().translationX(-width * .08f).setDuration(340).setStartDelay(0)
+                outgoing.animate().translationX(if (flying) 0f else -width * .08f).setDuration(340).setStartDelay(0)
                     .setInterpolator(DECELERATE).withEndAction { endExit(outgoing) }.start()
             }
             !lateral && shownDepth < fromDepth -> {
                 // Pop: the top page leaves on top, continuing a Back gesture in its own direction.
                 exitingOnTop = true
                 val side = if (outgoing.translationX < 0f) -1f else 1f
-                outgoing.animate().alpha(0f).translationX(side * width * .16f).setDuration(if (previewed) 200 else 240)
+                val flying = StayFlight.home(outgoing, incoming, outgoing.scaleX)
+                outgoing.animate().alpha(0f).translationX(if (flying) outgoing.translationX else side * width * .16f).setDuration(if (previewed) 200 else 240)
                     .setStartDelay(0).setInterpolator(ACCELERATE).withLayer().withEndAction { endExit(outgoing) }.start()
                 incoming.animate().cancel()
                 incoming.alpha = 1f; incoming.scaleX = 1f; incoming.scaleY = 1f
-                if (!previewed) incoming.translationX = -width * .08f
+                if (!previewed && !flying) incoming.translationX = -width * .08f
                 incoming.animate().translationX(0f).setDuration(320).setStartDelay(0).setInterpolator(DECELERATE).start()
             }
             else -> {
@@ -128,7 +133,7 @@ internal class SlotTransitions(private val host: NavigationHostView) {
 
     private companion object {
         /** Left-to-right order of the tab bar; spatial direction comes from here. */
-        val TABS = listOf("/", "/tidal", "/library")
+        val TABS = listOf("/", "/library", "/tidal", "/playlists", "/settings")
         val DECELERATE = PathInterpolator(0.05f, 0.7f, 0.1f, 1f)
         val ACCELERATE = PathInterpolator(0.3f, 0f, 0.8f, 0.15f)
     }

@@ -7,7 +7,7 @@
  * Pure on purpose: no Tauri, no DOM, so it runs under `node --test`.
  */
 
-import type { EngineLine, EngineSyllable } from '../library/lyricsSources';
+import type { CanonicalLyricsDraft, EngineLine, EngineSyllable, LyricsCandidate } from '../library/lyricsSources';
 import type {
   GeneratedLyrics,
   GeneratedLyricsLine,
@@ -130,4 +130,89 @@ export function candidateToGeneratedLyrics(
     textMatch: null,
     lines,
   };
+}
+
+/** TTML marks a duet line as having backing vocals, while its text still holds the lead. */
+export function isBackingOnly(line: EngineLine): boolean {
+  return !!line.background && !line.backgroundText?.some(part => part.text?.trim());
+}
+
+function lineText(line: EngineLine): string {
+  return (line.text ?? []).map(part => part.text ?? '').join('').trim();
+}
+
+function removeRepeatedParentheticalEcho(value: string): string {
+  const match = value.match(/^(.*?)\s+\(([^()]*)\)\s*$/);
+  if (!match) return value;
+  const normalize = (text: string) => text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9ñ]+/g, ' ')
+    .trim();
+  const main = normalize(match[1]);
+  const echo = normalize(match[2]);
+  return echo && main.endsWith(echo) ? match[1].trim() : value;
+}
+
+function splitDisplayPhrase(value: string): string[] {
+  const words = value.split(/\s+/).filter(Boolean);
+  if (words.length <= 8 && value.length <= 52) return [value];
+  const minimum = Math.max(2, Math.min(4, words.length - 3));
+  const maximum = Math.max(minimum, Math.min(words.length - 3, 8));
+  const target = Math.min(7, Math.ceil(words.length / 2));
+  const preferred: number[] = [];
+  for (let index = minimum; index <= maximum; index += 1) {
+    const previous = words[index - 1];
+    const next = words[index]?.toLowerCase().replace(/[^a-záéíóúüñ]/g, '');
+    if (/[,:;.!?…]$/.test(previous) || ['pero', 'porque', 'aunque', 'cuando', 'mientras'].includes(next)) {
+      preferred.push(index);
+    }
+  }
+  const splitAt = (preferred.length ? preferred : Array.from(
+    { length: maximum - minimum + 1 },
+    (_, index) => minimum + index,
+  )).reduce((best, index) => (
+    Math.abs(index - target) < Math.abs(best - target) ? index : best
+  ));
+  return [words.slice(0, splitAt).join(' '), ...splitDisplayPhrase(words.slice(splitAt).join(' '))];
+}
+
+export function canonicalPhrases(candidate: LyricsCandidate): CanonicalLyricsDraft['phrases'] {
+  return candidate.lines
+    .filter(line => !isBackingOnly(line))
+    .flatMap(line => {
+      const text = lineText(line)
+        .replace(/^\s*[[(](?:verse|verso|chorus|coro|bridge|puente|intro|outro|estribillo)[^\])]*[\])]\s*$/i, '')
+        .trim();
+      if (!text || /^\s*\([^()]+\)\s*$/.test(text)) return [];
+      const pieces = splitDisplayPhrase(removeRepeatedParentheticalEcho(text));
+      const startMs = line.timestamp ?? 0;
+      const endMs = line.endtime ?? 0;
+      if (startMs <= 0 || endMs <= startMs) return pieces.map(piece => ({ text: piece }));
+      const weights = pieces.map(piece => Math.max(1, piece.replace(/\s+/g, '').length));
+      const total = weights.reduce((sum, weight) => sum + weight, 0);
+      let cursor = startMs;
+      return pieces.map((piece, index) => {
+        const pieceEnd = index === pieces.length - 1
+          ? endMs
+          : Math.round(cursor + (endMs - startMs) * weights[index] / total);
+        const phrase = { text: piece, startMs: cursor, endMs: pieceEnd };
+        cursor = pieceEnd;
+        return phrase;
+      });
+    });
+}
+
+/** Offer recovery only when the same source reproduces the old draft verbatim. */
+export function missingLeadLines(draft: GeneratedLyrics, candidates: LyricsCandidate[]) {
+  if (draft.alignment !== 'music-ctc-sylla-v1' || !draft.textSource) return null;
+  const source = candidates.find(c => c.source === draft.textSource);
+  if (!source?.lines.some(line => line.background && !isBackingOnly(line))) return null;
+  const previous = canonicalPhrases({ ...source, lines: source.lines.filter(line => !line.background) });
+  if (previous.length !== draft.lines.length ||
+      previous.some((row, i) => row.text !== draft.lines[i].text)) return null;
+  const full = canonicalPhrases(source);
+  if (full.length <= previous.length) return null;
+  return { count: full.length - previous.length, text: full.map(row => row.text).join('\n') };
 }

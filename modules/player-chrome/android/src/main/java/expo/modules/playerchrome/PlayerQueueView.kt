@@ -18,11 +18,11 @@ import org.json.JSONObject
 internal class PlayerQueueView(context: Context, private val action: (String, Map<String, Any>) -> Unit, close: () -> Unit) : LinearLayout(context) {
     private val heading = context.playerText(20f, 700).apply { text = "En cola" }
     private val count = context.playerText(12f, 400)
-    private val nowLabel = context.playerText(11f, 700).apply { text = "SONANDO AHORA"; letterSpacing = 0.1f }
-    private val nextLabel = context.playerText(11f, 700).apply { text = "A CONTINUACIÓN"; letterSpacing = 0.1f }
+    private val nowLabel = context.playerText(14f, 600).apply { text = "Sonando ahora" }
+    private val nextLabel = context.playerText(14f, 600).apply { text = "A continuación" }
     private val current = QueueRow(context, true)
-    private val empty = context.playerText(14f, 400).apply {
-        setSingleLine(false); text = "Tu cola está al día.\nAgrega canciones desde Inicio o Biblioteca."; gravity = Gravity.CENTER
+    private val empty = context.playerText(16f, 600).apply {
+        text = "Cola vacía"; gravity = Gravity.CENTER
     }
     private val list = RecyclerView(context)
     private val rows = mutableListOf<JSONObject>()
@@ -94,7 +94,7 @@ internal class PlayerQueueView(context: Context, private val action: (String, Ma
         listOf(nowLabel, nextLabel).forEach { it.setPadding(px(18), px(14), px(18), px(6)) }
         addView(nowLabel); addView(current, LayoutParams(-1, -2).apply { leftMargin=px(16);rightMargin=px(16);topMargin=px(2);bottomMargin=px(2) })
         addView(nextLabel)
-        list.layoutManager = LinearLayoutManager(context); list.adapter = adapter; list.itemAnimator = null
+        list.layoutManager = LinearLayoutManager(context); list.adapter = adapter; list.itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator().apply { supportsChangeAnimations = false; moveDuration = 260L; removeDuration = 160L }
         list.setPadding(px(10), 0, px(10), px(32)); list.clipToPadding = false
         helper.attachToRecyclerView(list)
         addView(empty, LayoutParams(-1, px(100))); addView(list, LayoutParams(-1, 0, 1f))
@@ -104,15 +104,26 @@ internal class PlayerQueueView(context: Context, private val action: (String, Ma
         val token = value.optString("revision")
         if (token == revision) return
         revision = token
-        rows.clear(); val upcoming = value.optJSONArray("upcoming") ?: JSONArray()
-        for (i in 0 until upcoming.length()) rows.add(upcoming.getJSONObject(i))
-        count.text = if (rows.size == 1) "1 canción por escuchar" else "${rows.size} canciones por escuchar"
+        val before = rows.toList(); val upcoming = value.optJSONArray("upcoming") ?: JSONArray()
+        rows.clear(); for (i in 0 until upcoming.length()) rows.add(upcoming.getJSONObject(i))
+        count.text = if (rows.size == 1) "1 canción" else "${rows.size} canciones"
         val playing = value.optJSONObject("current")
         current.visibility = if (playing == null || embedded) GONE else VISIBLE; nowLabel.visibility = current.visibility
-        nextLabel.text = if (embedded && rows.isNotEmpty()) "A CONTINUACIÓN · ${rows.size}" else "A CONTINUACIÓN"
+        nextLabel.text = if (embedded && rows.isNotEmpty()) "A continuación · ${rows.size}" else "A continuación"
         if (playing != null) current.bind(playing, accent, ink, darkSurface)
         empty.visibility = if (rows.isEmpty()) VISIBLE else GONE
-        adapter.notifyDataSetChanged()
+        publish(before)
+    }
+    /** A removed or added song makes the others close or open the gap; a whole new queue just replaces the list. */
+    private fun publish(before: List<JSONObject>) {
+        val after = rows.toList()
+        if (before.isEmpty() || after.isEmpty() || !list.isShown || !stayMotionEnabled() || maxOf(before.size, after.size) > 400) { adapter.notifyDataSetChanged(); return }
+        androidx.recyclerview.widget.DiffUtil.calculateDiff(object : androidx.recyclerview.widget.DiffUtil.Callback() {
+            override fun getOldListSize() = before.size
+            override fun getNewListSize() = after.size
+            override fun areItemsTheSame(a: Int, b: Int) = before[a].optString("id") == after[b].optString("id")
+            override fun areContentsTheSame(a: Int, b: Int) = listOf("title", "artist", "artwork").all { before[a].optString(it) == after[b].optString(it) }
+        }).dispatchUpdatesTo(adapter)
     }
     fun colors(accent: Int, text: Int, surface: Int) {
         this.accent = accent; ink = text
@@ -148,7 +159,7 @@ internal class PlayerQueueView(context: Context, private val action: (String, Ma
             background = roundSurface(0x22888888, dp(8f))
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val remove = PlayerControl(context, "trash-can-outline", 18f, "Quitar de la cola") {}
+        val remove = PlayerControl(context, "close", 18f, "Quitar de la cola") {}
         val drag = PlayerControl(context, "drag", 20f, "Reordenar") {}
         init {
             orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -158,12 +169,11 @@ internal class PlayerQueueView(context: Context, private val action: (String, Ma
             addView(artwork, LayoutParams(px(44), px(44)).apply { rightMargin = px(12) })
             info.addView(title,LayoutParams(-1,-2).apply { bottomMargin=px(3) }); info.addView(artist); addView(info, LayoutParams(0, -2, 1f))
             if (!current) { addView(remove, LayoutParams(px(48), px(48))); addView(drag, LayoutParams(px(48), px(48))) }
-            remove.colors(0xffff4d4d.toInt())
         }
         fun bind(item: JSONObject, accent: Int, ink: Int, darkSurface: Boolean) {
             title.text = item.optString("title"); artist.text = item.optString("artist")
             info.contentDescription = "${item.optString("title")}, ${item.optString("artist")}"
-            val placeholder = context.stayIcon("music", interactive = false).apply { this.ink = alphaColor(ink, .65f) }
+            val placeholder = StayCoverDrawable(StayCover.seed(item.optString("title"), item.optString("artist")), dp(8f))
             Glide.with(context.applicationContext).load(item.optString("artwork").ifEmpty { null })
                 .override(px(88)).centerCrop().placeholder(placeholder).error(placeholder).dontAnimate().into(artwork)
             recolor(accent, ink, darkSurface)
@@ -172,7 +182,7 @@ internal class PlayerQueueView(context: Context, private val action: (String, Ma
             bars.ink = accent
             title.setTextColor(if (current) accent else ink); artist.setTextColor(alphaColor(ink, 0.7f))
             drag.colors(alphaColor(ink, 0.5f))
-            remove.colors(if (darkSurface) 0xffff6b6b.toInt() else 0xffc62828.toInt())
+            remove.colors(alphaColor(ink, 0.5f))
             background = roundSurface(if (current) alphaColor(accent, 0.125f) else Color.TRANSPARENT, dp(14f))
         }
     }

@@ -989,3 +989,16 @@
   font: inherit;
   font-size: 0.62rem;
 }
+
+.lte-review > span { flex: 1 1 190px; }
+.lte-review b { color: #ffd591; }
+.lte-word.needs-review { border-bottom: 3px solid #ffc267; }
+.lte-line-row.needs-review time::before {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  background: #ffc267;
+  border-radius: 50%;
+  margin-right: 4px;
+  content: '';
+}

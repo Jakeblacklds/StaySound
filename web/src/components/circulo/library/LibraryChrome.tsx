@@ -39,6 +39,7 @@ interface LibraryToolbarProps {
 
 /** Stays at the top while the list scrolls under it. ⌘F reaches the search from anywhere. */
 export function LibraryToolbar({ title, onPlay, onShuffle, sorts, sort, onSort, query, onQuery, children }: LibraryToolbarProps) {
+  const [searchFocused, setSearchFocused] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
@@ -91,9 +92,11 @@ export function LibraryToolbar({ title, onPlay, onShuffle, sorts, sort, onSort, 
           </div>
         ) : null}
         <label className="lib-search">
-          <StayIcon name="search" size={18} />
+          <StayIcon name="tab-search" size={18} state={searchFocused ? 1 : 0} />
           <input
             ref={searchRef}
+            onFocus={() => setSearchFocused(true)}
+            onBlur={() => setSearchFocused(false)}
             value={query}
             onChange={event => onQuery(event.target.value)}
             onKeyDown={event => { if (event.key === 'Escape') { onQuery(''); event.currentTarget.blur(); } }}

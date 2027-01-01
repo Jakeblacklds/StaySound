@@ -99,7 +99,7 @@ function ensureAndroidProject(env) {
   if (fs.existsSync(gradlew)) return;
 
   console.log("android/ not found. Running Expo prebuild for Android...");
-  run("npx", ["expo", "prebuild", "--platform", "android"], { env });
+  run("bunx", ["expo", "prebuild", "--platform", "android"], { env });
 }
 
 function ensureGradleExecutable() {

@@ -52,18 +52,15 @@ class LyricsChoiceSheet(
             orientation = LinearLayout.VERTICAL; clipToOutline = true
             background = GradientDrawable().apply {
                 setColor(sheetBg)
-                cornerRadii = floatArrayOf(dp(24f), dp(24f), dp(24f), dp(24f), 0f, 0f, 0f, 0f)
+                cornerRadii = floatArrayOf(dp(28f), dp(28f), dp(28f), dp(28f), 0f, 0f, 0f, 0f)
             }
             setPadding(0, 0, 0, maxOf(bottomInsetPx, px(16)))
         }
         val handle = FrameLayout(ui)
-        handle.addView(View(ui).apply { background = surface(withAlpha(secondary, .5f), dp(2f)) }, FrameLayout.LayoutParams(px(34), px(4), Gravity.CENTER))
+        handle.addView(View(ui).apply { background = surface(withAlpha(secondary, .5f), dp(2f)) }, FrameLayout.LayoutParams(px(32), px(4), Gravity.CENTER))
         body.addView(handle, LinearLayout.LayoutParams(-1, px(24)))
         val header = LinearLayout(ui).apply { orientation = LinearLayout.VERTICAL; setPadding(px(20), 0, px(20), px(14)) }
-        header.addView(copy("Letras", 20f, 700))
-        header.addView(copy("${choices.length()} ${if (choices.length() == 1) "disponible" else "disponibles"} para $trackTitle / $trackArtist", 13f, 400, secondary).apply {
-            setSingleLine(false); maxLines = 2
-        })
+        header.addView(copy("Letras", 22f, 700))
         body.addView(header)
 
         val list = LinearLayout(ui).apply { orientation = LinearLayout.VERTICAL }
@@ -90,27 +87,25 @@ class LyricsChoiceSheet(
             val duration = if (seconds > 0) "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}" else ""
             val delta = if (seconds > 0 && requested > 0) {
                 val d = seconds - requested
-                if (d == 0) "misma duración" else "${if (d > 0) "+" else ""}${d}s"
+                if (d == 0) "" else "${if (d > 0) "+" else ""}${d}s"
             } else ""
             val album = choice.optString("album").takeUnless { it == "null" }.orEmpty()
             val detail = listOf(
                 if (choice.has("exact") && !choice.optBoolean("exact")) "otra versión" else "",
                 album, duration, delta,
-            ).filter { it.isNotEmpty() }.joinToString(" / ")
-            if (detail.isNotEmpty()) info.addView(copy(detail, 11.5f, 400, secondary), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(5) })
+            ).filter { it.isNotEmpty() }.joinToString(" · ")
+            if (detail.isNotEmpty()) info.addView(copy(detail, 13f, 400, secondary), LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(5) })
             row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-            if (selected) row.addView(copy("En uso", 11f, 700, safeAccent), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = px(8) })
+            if (selected) row.addView(StayIconView(ui, "check").apply { this.ink = safeAccent; interactive = false }, LinearLayout.LayoutParams(px(22), px(22)).apply { leftMargin = px(12) })
             row.contentDescription = "${choice.optString("provider")}, ${if (wordLevel) "palabra por palabra" else "línea por línea"}${if (selected) ", en uso" else ""}"
             row.setOnClickListener { dismiss(); if (!selected) onChoose(id) }
             list.addView(row)
-            if (i < choices.length() - 1) list.addView(View(ui).apply { setBackgroundColor(withAlpha(ink, .09f)) },
-                LinearLayout.LayoutParams(-1, 1).apply { leftMargin = px(20); rightMargin = px(20) })
         }
         body.addView(ScrollView(ui).apply { isVerticalScrollBarEnabled = false; addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
         sheet.setContentView(body)
         sheet.setOnDismissListener { if (dialog === sheet) dialog = null }
         sheet.setOnShowListener {
-            stayStyleBottomSheet(sheet, Color.TRANSPARENT, dark, dp(24f))
+            stayStyleBottomSheet(sheet, Color.TRANSPARENT, dark, dp(28f))
             val container = sheet.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)
             container?.setBackgroundColor(Color.TRANSPARENT)
             container?.layoutParams = container?.layoutParams?.apply { height = (heightPx * .68f).toInt().coerceAtLeast(px(260)) }

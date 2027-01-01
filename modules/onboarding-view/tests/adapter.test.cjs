@@ -29,7 +29,7 @@ function harness({ granted = true, scanFails = false, stored = null, found = [re
         'expo-modules-core': { requireOptionalNativeModule: () => ({}), requireNativeViewManager: () => 'NativeView' },
         'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
         '@/assets/images/appicon.png': {},
-        '@/src/theme': { useTheme: () => ({ theme: { colors: { background: '#000', elevation: {} } } }) },
+        '@/src/theme': { useTheme: () => ({ config: { lightweightMode: false }, theme: { colors: { background: '#000', elevation: {} } } }) },
         '@/src/stores/onboardingStore': { useOnboardingStore: { getState: () => store } },
         '@/src/stores': {
             useLibraryStore: { getState: () => ({ scanLibrary: async () => { calls.push(['scan']); if (scanFails) throw Error('scan failed'); } }) },
@@ -38,7 +38,8 @@ function harness({ granted = true, scanFails = false, stored = null, found = [re
         '@/src/services/fileScanner': { hasPermissions: async () => granted, requestPermissions: async () => granted },
         '@/src/services/soulseekDownloadService': {
             getSoulseekCredentials: async () => stored,
-            setSoulseekCredentials: async (username, password) => { calls.push(['credentials', username, password]); if (saveFails) throw Error('sin red'); },
+            setSoulseekCredentials: async (username, password) => { calls.push(['credentials', username, password]); },
+            verifySoulseekCredentials: async () => { if (saveFails) throw Error('sin red'); },
             searchSoulseekTracksByQuery: async (query, quality) => { calls.push(['search', query, quality]); return found; },
         },
         '@/src/hooks/useTidalDownload': { useTidalDownload: () => ({
@@ -46,7 +47,7 @@ function harness({ granted = true, scanFails = false, stored = null, found = [re
             downloadFromSoulseekMatch: async (track, match, options) => { calls.push(['download', track.id, options]); if (download) await download(); },
         }) },
     };
-    const context = { module: { exports: {} }, require: id => {
+    const context = { Error, module: { exports: {} }, require: id => {
         assert.ok(id in mocks, `Unmocked dependency: ${id}`); return mocks[id];
     } };
     vm.runInNewContext(code, context);

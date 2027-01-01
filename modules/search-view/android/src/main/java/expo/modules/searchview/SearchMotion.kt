@@ -72,7 +72,7 @@ internal class SkeletonRowView(context: Context, private val style: SearchStyle)
         val copyStart = art + 14f * density
         val copyWidth = width - copyStart - 56f * density
         rect.set(0f, 0f, art, art)
-        canvas.drawRoundRect(rect, 12f * density, 12f * density, paint)
+        canvas.drawRoundRect(rect, 4f * density, 4f * density, paint)
         val bar = 11f * density
         rect.set(copyStart, 12f * density, copyStart + copyWidth * titleFraction, 12f * density + bar)
         canvas.drawRoundRect(rect, bar / 2, bar / 2, paint)

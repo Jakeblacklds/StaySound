@@ -1,13 +1,13 @@
+import { GLASS_OPTICS } from './glassOptics';
+
 /**
  * Everything a theme draws on and around the disc, in one small canvas centred
  * on the cover:
  *
  *  - RING (Waveform): the spectrum worn as a mirrored ring of round-capped bars,
  *    lows at six o'clock and air at twelve. At rest every bar is a dot.
- *  - GLASS (Refracción): the cover seen through a glass dome — a bevel, a breath
- *    with the low end, one ripple per beat — plus the caustic halo it throws and
- *    the wake of each ripple leaving the rim. Without a readable cover (a video,
- *    a tainted image) only the glass's highlights are drawn over what is there.
+ *  - GLASS (Refracción): palette-lit facets and a transparent highlight over
+ *    the original artwork, identical for video and still covers.
  *  - MATRIX (Psicodelia, in the bar): a halftone bloom around the disc whose
  *    dots swell as each beat's wavefront passes.
  *
@@ -45,17 +45,14 @@ uniform vec3 uRing;        // gap, reach, stroke — px
 uniform vec3 uRoot;        // bar colour at the rim
 uniform vec3 uTip;         // bar colour at full height, low bands
 uniform vec3 uTip2;        // the same for the high bands
-uniform float uBreath;     // 1 while playing; a slow dim breath when paused
+uniform float uBreath;     // 1 while playing; fades to a steady idle level
 uniform float uMargin;     // px between the disc and the canvas edge
 
 // Glass
-uniform sampler2D uCover;
-uniform float uHasCover;
-uniform vec2 uCoverScale;  // crops a non-square cover to the disc
-uniform vec3 uRipple;      // seconds a ripple takes to cross, its strength, wake seconds
-uniform vec2 uWake;        // how far the wake travels (in radii), its weight
+uniform vec4 uRipple;      // progressively delayed accents from rim to outer glass
 
 out vec4 fragColor;
+${GLASS_OPTICS}
 
 const float PI = 3.14159265;
 
@@ -123,9 +120,10 @@ vec4 ring(vec2 rel, float d) {
   // A cap that marks where the bar last reached and drifts back down to it.
   float capAt = base + dotLen + reach * peak + stroke * 1.6;
   float cap = 0.0;
-  if (peak > level + 0.04) {
+  if (peak > level + 0.035) {
     float capD = length(vec2(lateral, radial - capAt)) - stroke * 0.55;
-    cap = (1.0 - smoothstep(-aa, aa, capD)) * 0.8 * uBreath;
+    cap = (1.0 - smoothstep(-aa, aa, capD)) * 0.52 * uBreath
+        * smoothstep(0.035, 0.24, peak - level) * smoothstep(0.10, 0.55, peak);
   }
 
   vec3 rgb = col * a + tip * cap + uTint * bloom;
@@ -133,123 +131,93 @@ vec4 ring(vec2 rel, float d) {
 }
 
 // --- Refracción ---------------------------------------------------------------
-vec4 glassInside(vec2 p, vec2 rel, float d) {
-  float age = uBeat.z;
-  float rippleSeconds = uRipple.x;
-  float strength = uRipple.y;
+vec4 glassInside(vec2 rel, float d) {
   float breath = uBass;
   vec2 dir = rel / max(d, 0.0001);
   float u = d / uRadius;
 
-  float bevel = smoothstep(0.78, 1.0, u);
-  bevel *= bevel;
-  float disp = -bevel * uRadius * 0.075;
-  disp -= u * (1.0 - bevel) * uRadius * 0.014 * breath;
-
-  // One travelling crest: the derivative of a gaussian, so the picture is
-  // pushed out ahead of the front and drawn back behind it.
-  float life = age / rippleSeconds;
-  float front = life * uRadius;
-  float x = (d - front) / (uRadius * 0.085);
-  float fade = strength * (1.0 - smoothstep(0.55, 1.05, life)) * smoothstep(0.0, 0.12, life);
-  float crest = gauss(x);
-  float wave = -x * crest * 1.65;
-  disp += wave * fade * uRadius * 0.016;
-
-  vec2 off = dir * disp;
-  float split = (bevel * 0.5 + abs(wave) * fade * 0.6) * uRadius * 0.006;
-
-  vec3 col = vec3(0.0);
-  float a = 0.0;
-  if (uHasCover > 0.5) {
-    vec2 origin = uCenter - vec2(uRadius);
-    float size = uRadius * 2.0;
-    vec2 uv = (p + off - origin) / size;
-    vec2 uvR = (p + off + dir * split - origin) / size;
-    vec2 uvB = (p + off - dir * split - origin) / size;
-    col = vec3(
-      texture(uCover, 0.5 + (uvR - 0.5) * uCoverScale).r,
-      texture(uCover, 0.5 + (uv - 0.5) * uCoverScale).g,
-      texture(uCover, 0.5 + (uvB - 0.5) * uCoverScale).b
-    );
-    a = 1.0;
-    // Depth where the bevel begins.
-    col *= 1.0 - bevel * (1.0 - bevel) * 0.34;
-  }
-
+  // Keep typography and faces steady. Let the bevel pick up the attack.
+  float crest = smoothstep(.56,1.,u) * (.91*uGlassWave.x+.09*uRipple.x);
+  vec2 ray = glassRay(rel/uRadius);
+  float narrow = gauss(ray.y/.054)*gauss(ray.x/1.12);
+  float broad = gauss(ray.y/.26)*gauss(ray.x/1.42);
   // The crest catches the light.
-  float glow = crest * fade * 0.11;
+  float glow = crest * 0.078;
 
-  // Broad sheen: a soft diagonal band that drifts very slowly.
-  float along = dot(rel, normalize(vec2(0.5, 0.86))) / uRadius;
-  float band = (along + 0.46 + 0.05 * sin(uTime * 0.21)) / 0.24;
-  glow += gauss(band) * (1.0 - u * u) * 0.075;
-
-  // Specular arcs hugging the rim: key from the upper left, fill opposite.
+  glow += broad*(.054+.11*uGlassWave.x) + narrow*(.08+.10*uGlassOptics.w);
+  glow += gauss(length(rel/uRadius-uGlassPoint)/.18)*.22;
+  vec2 source = uGlassPoint/max(length(uGlassPoint),.15);
   float w = uRadius * 0.016;
   float arc = smoothstep(uRadius - w * 2.2, uRadius - w * 1.2, d)
             * (1.0 - smoothstep(uRadius - w * 1.2, uRadius - w * 0.2, d));
-  float key = pow(max(dot(dir, normalize(vec2(-0.55, -0.84))), 0.0), 7.0);
-  float fill = pow(max(dot(dir, normalize(vec2(0.62, 0.78))), 0.0), 12.0) * 0.42;
+  float key = pow(max(dot(dir, source), 0.0), 7.0);
+  float fill = pow(max(dot(dir,-source), 0.0), 12.0) * 0.42;
   float spec = clamp(arc * (key + fill) * (0.72 + 0.28 * breath), 0.0, 1.0);
 
-  // With a cover the glass is opaque; without one only its light is laid over.
-  if (a > 0.5) {
-    col += uHot * glow;
-    return vec4(mix(col, uHot, spec), 1.0);
-  }
   float light = clamp(glow * 1.6 + spec, 0.0, 1.0);
   return vec4(uHot * light, light);
 }
 
+// Cartesian coordinates avoid an angular seam when a reflection turns.
 vec4 glassOutside(vec2 rel, float d) {
-  float pulse = clamp(uBeat.x, 0.0, 1.0);
-  float u = d / uRadius;
-
-  // Caustic halo hugging the rim; it swells with the low end.
-  float halo;
-  vec3 haloCol;
-  if (u < 1.005) {
-    halo = smoothstep(0.97, 1.005, u) * 0.745;
-    haloCol = uHot;
-  } else if (u < 1.10) {
-    float t = (u - 1.005) / 0.095;
-    halo = mix(0.745, 0.25, t);
-    haloCol = mix(uHot, uTint, t);
-  } else {
-    halo = mix(0.25, 0.0, clamp((u - 1.10) / 0.40, 0.0, 1.0));
-    haloCol = uTint;
+  float x = (d - uRadius) / uMargin;
+  if (x >= 1.) return vec4(0.);
+  vec2 n = rel / d;
+  float t = uTime;
+  vec2 axis = uGlassPoint/max(length(uGlassPoint),.68);
+  vec2 light = uGlassPoint/max(length(uGlassPoint),.58);
+  vec2 caustic = glassRay(rel/uRadius);
+  float dispersion = uGlassOptics.y;
+  float tilt = dot(n,axis);
+  float facing = dot(n,light);
+  float fold = dot(n,vec2(-axis.y,axis.x));
+  // Let the accent travel through the cuts instead of resetting the
+  // entire lens on each onset. Cubic interpolation keeps the edges smooth.
+  float depth = clamp(x * 1.48, 0., 1.);
+  vec4 wave = .93*uGlassWave+.07*uRipple;
+  float ray = mix(wave.x, wave.y, smoothstep(0.,.33,depth));
+  ray = mix(ray, wave.z, smoothstep(.33,.67,depth));
+  ray = mix(ray, wave.w, smoothstep(.67,1.,depth));
+  // Recover some of the impulse lost through the slower outer facets.
+  ray += (.28 + .22*depth) * ray * (1.-ray);
+  float span = .54 + .16*tilt + .065*sin(t*.38+3.*fold) + .10*uGlassOptics.z + .12*ray;
+  float push = mix(uGlassGesture.x, uGlassGesture.y, depth);
+  span += .2*push + .115*uGlassGesture.z*fold + .09*uGlassGesture.w;
+  // Taper the facets around the bottom pole, above the format label.
+  if (uRadius >= 65.*uUnit) {
+    float foot = pow(max(0., n.y), 2.);
+    span = mix(span, min(span, 17.*uUnit/uMargin), foot);
   }
-  halo *= 0.43 + 0.43 * uBass + 0.14 * pulse;
+  float v = x / max(.12,span);
+  float count = uRadius < 65.*uUnit ? 3. : 5.;
+  // Each beat sends the cuts one facet further out; they never snap back.
+  float phase = v*count - uGlassTurn.y + .24*sin(4.*v + 2.5*fold + t*.53) * v;
+  float face = fract(phase);
+  float ridge = min(face,1.-face);
+  float aa = clamp(fwidth(phase),.004,.22);
+  float cut = 1.-smoothstep(.0,aa+.022,ridge);
+  float bevel = gauss(ridge/.135);
+  float key = pow(abs(facing), 7.);
+  float flash = pow(abs(dot(n,vec2(-light.y,light.x))),18.);
+  float focus = .5+.5*sin(phase*1.3 + fold*3. + t*.54);
+  vec3 tint = mix(uTint2,uTint,.5+.5*tilt);
+  float shine = (cut*.76 + bevel*.26) * (.18 + key + .58*flash + .68*ray);
+  shine += (.14 + .42*focus) * key * (1.-face) + (.14+.08*focus)*ray;
+  // Each cut bends the passing band by a slightly different amount.
+  float stripe = caustic.y + (face-.5)*(.09+.08*dispersion);
+  float prism = gauss(stripe/.085)*gauss(caustic.x/1.6);
+  shine += prism*(.46+.48*ray) + .52*gauss(length(rel/uRadius-uGlassPoint)/.15);
+  float rim = gauss(x*uMargin/(1.6*uUnit));
+  vec3 col = tint*(.54+.48*face+.15*focus);
+  col = mix(col,uHot,clamp(shine+.64*rim,0.,1.));
+  col += .26*dispersion*vec3(gauss((stripe-.09)/.044),0.,gauss((stripe+.09)/.044));
+  col = min(col,vec3(1.));
+  float fade = (1.-smoothstep(.46,1.,v)) * (1.-smoothstep(.88,1.,x));
+  // Leave the artist and title below the sleeve clear.
+  fade *= 1.-smoothstep(.1,.6,x)*smoothstep(.56,.94,n.y);
 
-  // Light through glass: slow caustic threads on the floor around the disc.
-  float angle = atan(rel.y, rel.x);
-  vec2 cq = vec2(angle * 3.0, (u - 1.0) * 7.0);
-  float n = vnoise(cq + vec2(uTime * 0.11, -uTime * 0.07)) + 0.5 * vnoise(cq * 2.1 - vec2(uTime * 0.05, uTime * 0.09));
-  float thread = pow(1.0 - abs(sin(n * 4.2)), 14.0);
-  float band = smoothstep(1.0, 1.06, u) * (1.0 - smoothstep(1.12, 1.48, u));
-  float caustic = thread * band * (0.08 + 0.22 * uBass + 0.08 * pulse);
-
-  // Each ripple leaves the glass at the rim and keeps travelling as a thinning ring.
-  float exit = uBeat.z - uRipple.x;
-  float wakeSeconds = uRipple.z;
-  vec3 rgb = haloCol * halo + mix(uHot, uTint2, 0.35) * caustic;
-  float a = max(halo, caustic);
-  if (exit > 0.0 && exit < wakeSeconds && uRipple.y > 0.02) {
-    float k = exit / wakeSeconds;
-    float fade = (1.0 - k) * (1.0 - k) * uRipple.y;
-    float radius = uRadius * (1.02 + uWake.x * (1.0 - (1.0 - k) * (1.0 - k)));
-    float soft = (5.0 + 16.0 * k) * uWake.y * uUnit * 0.5;
-    float broad = gauss((d - radius) / max(soft, 0.5)) * 0.27 * fade;
-    // The crest splits a hair, warm outside and cool inside, as light through glass does.
-    float spread = (1.0 + 2.5 * k) * uUnit;
-    float lineOut = gauss((d - radius - spread) / (0.9 * uUnit)) * 0.55 * fade;
-    float line = gauss((d - radius) / (0.9 * uUnit)) * 0.75 * fade;
-    float lineIn = gauss((d - radius + spread) / (0.9 * uUnit)) * 0.55 * fade;
-    rgb += uTint * broad + uHot * line + uTint * lineOut + uTint2 * lineIn;
-    a = max(a, max(broad, max(line, max(lineOut, lineIn))));
-  }
-  return vec4(rgb, a);
+  float a = fade * min(1.,.44+.28*focus+.45*shine+.32*rim);
+  return vec4(col*a,a);
 }
 
 // --- Psicodelia in the bar ------------------------------------------------------
@@ -293,7 +261,7 @@ void main() {
     fragColor = ring(rel, d);
   } else if (uMode < 1.5) {
     float inside = 1.0 - smoothstep(uRadius - 0.75, uRadius + 0.75, d);
-    vec4 inner = inside > 0.0 ? glassInside(p, rel, min(d, uRadius)) : vec4(0.0);
+    vec4 inner = inside > 0.0 ? glassInside(rel, min(d, uRadius)) : vec4(0.0);
     vec4 outer = inside < 1.0 ? glassOutside(rel, d) : vec4(0.0);
     fragColor = mix(outer, inner, inside) * uMaster;
   } else {

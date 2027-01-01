@@ -1,5 +1,5 @@
 diff --git a/node_modules/@uimaxbai/am-lyrics/dist/src/am-lyrics.js b/node_modules/@uimaxbai/am-lyrics/dist/src/am-lyrics.js
-index 54c1d52..c43d410 100644
+index 54c1d52..6ff0909 100644
 --- a/node_modules/@uimaxbai/am-lyrics/dist/src/am-lyrics.js
 +++ b/node_modules/@uimaxbai/am-lyrics/dist/src/am-lyrics.js
 @@ -460,8 +460,21 @@ class AmLyrics extends i {
@@ -26,3 +26,132 @@ index 54c1d52..c43d410 100644
                      const newLyrics = this.lyrics.map((line, index) => {
                          if (line.translation)
                              return line;
+@@ -823,4 +836,6 @@
+             return;
+         this.currentSourceIndex = index;
++        if (this.lyrics === sourceResult.lines && this.lyricsSource === sourceResult.source)
++            return;
+         this.lyrics = sourceResult.lines;
+         this.lyricsSource = sourceResult.source;
+@@ -2175,13 +2190,29 @@
+         }
+     }
+-    updated(changedProperties) {
+-        const lyricsDomBecameRenderable = changedProperties.has('lyrics') ||
+-            (changedProperties.has('isLoading') &&
+-                !this.isLoading &&
+-                Boolean(this.lyrics));
+-        if (lyricsDomBecameRenderable) {
++    willUpdate(changedProperties) {
++        // render() reads word groups, gap positions and sync mode. Rebuild
++        // those before Lit draws the new source, never one render later.
++        if (changedProperties.has('lyrics') || changedProperties.has('isLoading')) {
++            // Alternate template identities so Lit discards old syllable
++            // timers, cached DOM references and running CSS wipes together.
++            this.freshLyricsTemplate = !this.freshLyricsTemplate;
++            this.lyricsContainer?.querySelector('.lyrics-footer')?.classList.remove('active');
+             this._invalidateCaches();
+-            this._ensureLineDataCache();
+-            this._updateCachedIsUnsynced();
++            this.activeLineIndices = [];
++            this.currentPrimaryActiveLine = null;
++            this.lastPrimaryActiveLine = null;
++            this.lastActiveIndex = 0;
++            clearTimeout(this.scrollAnimationTimeout);
++            clearTimeout(this.scrollUnlockTimeout);
++            this.scrollAnimationState = null;
++            this.animatingLines = [];
++            if (!this.isLoading) {
++                this._ensureLineDataCache();
++                this._updateCachedIsUnsynced();
++            }
++        }
++    }
++    updated(changedProperties) {
++        if (!this.isLoading && (changedProperties.has('lyrics') || changedProperties.has('isLoading'))) {
+             // Recalculate timing data for accurate animations whenever lyrics change
+             this._updateCharTimingData();
+@@ -3811,18 +3842,23 @@
+         const charWipeDurationMs = Math.max(wordDurationMs, syllableDurationMs);
+         const charAnimationsMap = new Map();
+         const styleUpdates = [];
+-        // Step 1: Grow Pass
++        // Share one bounded wave across the word. Blend glyph position with
++        // vocal timing so a held syllable cannot split the baseline in two.
++        const motionDelay = (span, index, spread) => {
++            const position = index / Math.max(1, allWordCharSpans.length - 1);
++            const onset = Number.parseFloat(span.dataset.wipeStart);
++            const phase = Number.isFinite(onset) ? position * 0.75 + onset * 0.25 : position;
++            return spread * phase - wordElapsedTimeMs;
++        };
+         if (isGrowable && isFirstInVirtualWord && allWordCharSpans.length > 0) {
+             const finalDuration = wordDurationMs;
+-            const baseDelayPerChar = finalDuration * 0.09;
+-            const growDurationMs = finalDuration * 1.5;
+-            allWordCharSpans.forEach(span => {
++            const growDurationMs = finalDuration;
++            allWordCharSpans.forEach((span, index) => {
+                 const matrixScale = span.dataset.matrixScale || '1.1';
+                 const charOffsetX = span.dataset.charOffsetX || '0';
+                 const shadowIntensity = span.dataset.shadowIntensity || '0.6';
+                 const translateYPeak = span.dataset.translateYPeak || '-2';
+-                const syllableCharIndex = parseFloat(span.dataset.syllableCharIndex || '0');
+-                const growDelay = baseDelayPerChar * syllableCharIndex;
++                const growDelay = motionDelay(span, index, finalDuration * 0.24);
+                 charAnimationsMap.set(span, `grow-dynamic ${growDurationMs}ms ease-in-out ${growDelay}ms forwards`);
+                 styleUpdates.push({
+                     element: span,
+@@ -3848,21 +3884,20 @@
+         }
+         if (isCharRise && isFirstInVirtualWord && allWordCharSpans.length > 0) {
+             const finalDuration = Math.max(wordDurationMs, syllableDurationMs);
+-            const baseDelayPerChar = finalDuration * 0.09;
+-            const riseDurationMs = finalDuration * 1.5;
+-            allWordCharSpans.forEach(span => {
+-                const charIndex = parseFloat(span.dataset.syllableCharIndex || '0');
+-                const riseDelay = baseDelayPerChar * charIndex;
++            // rise-char reaches its resting height at 65% of the animation.
++            const spread = Math.min(finalDuration * 0.48, 850);
++            const riseDurationMs = Math.min(finalDuration - spread, 1100) / 0.65;
++            allWordCharSpans.forEach((span, index) => {
++                const riseDelay = motionDelay(span, index, spread);
+                 charAnimationsMap.set(span, `rise-char ${riseDurationMs}ms ease-in-out ${riseDelay}ms forwards`);
+             });
+         }
+         if (isCharDrag && isFirstInVirtualWord && allWordCharSpans.length > 0) {
+             const finalDuration = Math.max(wordDurationMs, syllableDurationMs);
+-            const baseDelayPerChar = AmLyrics.clamp(finalDuration * 0.15, 64, 118);
++            const spread = Math.min(finalDuration * 0.22, 180);
+             const dragDurationMs = AmLyrics.clamp(finalDuration * 0.82, 560, 900);
+-            allWordCharSpans.forEach(span => {
+-                const charIndex = parseFloat(span.dataset.syllableCharIndex || '0');
+-                const dragDelay = baseDelayPerChar * charIndex;
++            allWordCharSpans.forEach((span, index) => {
++                const dragDelay = motionDelay(span, index, spread);
+                 charAnimationsMap.set(span, `drag-char ${dragDurationMs}ms ease ${dragDelay}ms forwards`);
+             });
+         }
+@@ -4944,5 +4979,5 @@
+             `
+             : ''}
+-        ${renderContent()}
++        ${this.freshLyricsTemplate ? b`${renderContent()}` : renderContent()}
+         ${!this.isLoading
+             ? b `
+@@ -5520,6 +5555,6 @@
+
+-    /* Non-growable words float up with a gentle curve */
++    /* Lift plain syllables together. Animated letters already supply their own lift. */
+     .lyrics-line.active:not(.lyrics-gap)
+-      .lyrics-word:not(.growable)
+-      .lyrics-syllable.highlight {
++      .lyrics-word:has(.lyrics-syllable.no-chars.highlight)
++      .lyrics-syllable.no-chars {
+       transform: translate3d(0, var(--char-rise-y, -1.12px), 0);
+@@ -5528,4 +5563,4 @@
+     .lyrics-line.persist-highlight:not(.lyrics-gap)
+-      .lyrics-word:not(.growable)
+-      .lyrics-syllable.finished {
++      .lyrics-word:has(.lyrics-syllable.no-chars.finished)
++      .lyrics-syllable.no-chars {
+       transform: translate3d(0, var(--char-rise-y, -1.12px), 0);

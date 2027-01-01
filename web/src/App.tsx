@@ -55,6 +55,7 @@ import { TrackRows } from './components/circulo/library/TrackRows';
 import { useTrackMenu } from './components/circulo/library/trackMenuStore';
 import { balancedShuffle } from '@staysound/services/shuffle';
 import { PlayerBarCirculo } from './components/circulo/PlayerBarCirculo';
+import { lyricsLibrarySync, useLyricsLibrarySync } from './library/lyricsLibrarySync';
 import { LanReceiveLayer, LanSendSheet, useLanReceivePreference } from './components/LanShareSheets';
 import { lanSendablePath } from './library/lanShareTransfer';
 import { StayIcon } from './icons/StayIcon';
@@ -92,6 +93,7 @@ import {
   PlayIcon,
   PlusIcon,
   SearchIcon,
+  LyricsIcon,
   SpinnerIcon,
   SyncIcon,
   KeyboardIcon,
@@ -207,6 +209,7 @@ export function App() {
   const [librarySort, setLibrarySort] = useState<LibrarySort>('recent');
   const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
   const [downloadsVisited, setDownloadsVisited] = useState(false);
+  const [replacementSearch, setReplacementSearch] = useState<Track | null>(null);
   const [showFullPlayer, setShowFullPlayer] = useState(false);
   const [ambientPalette, setAmbientPalette] = useState<WebDynamicPalette | null>(null);
   const [showQueue, setShowQueue] = useState(false);
@@ -366,6 +369,10 @@ export function App() {
     if (artists.size === 0) return;
     void hydrateArtistPhotos();
   }, [artists, hydrateArtistPhotos]);
+
+  useEffect(() => {
+    if (isTauriDesktop()) lyricsLibrarySync.setLibrary(tracks.values());
+  }, [tracks]);
 
   // Propagate the current track's palette to the whole app (sidebar, buttons,
   // cards, player bar, ambient background) via :root vars. The CSS tokens fall
@@ -1300,6 +1307,7 @@ export function App() {
           desktopApp={isTauriDesktop()}
           onNavigate={navigate}
           onOpenPlaylist={openPlaylist}
+          settingsOpen={showLibrarySettings}
           onSettings={() => setShowLibrarySettings(true)}
           footer={
             <>
@@ -1334,6 +1342,7 @@ export function App() {
             <div className="view" hidden={tab !== 'downloads'}>
               <DownloadsPanel
                 active={tab === 'downloads'}
+                replacementSearch={replacementSearch}
                 onDownloaded={track => addTrack(track)}
                 onGetApp={() => handleTabChange('get-app')}
               />
@@ -1341,7 +1350,14 @@ export function App() {
           ) : null}
         </section>
       </div>
-      <TrackMenuHost onOpenAlbum={openTrackAlbum} onOpenArtist={openTrackArtist} />
+      <TrackMenuHost
+        onOpenAlbum={openTrackAlbum}
+        onOpenArtist={openTrackArtist}
+        onSearchReplacement={track => {
+          setReplacementSearch(track);
+          handleTabChange('downloads');
+        }}
+      />
     </>
   ) : (
     <>
@@ -1397,10 +1413,11 @@ export function App() {
               <button
                 className="icon-btn"
                 onClick={() => setShowLibrarySettings(true)}
+                aria-expanded={showLibrarySettings}
                 aria-label="Ajustes de biblioteca"
                 title="Ajustes de biblioteca"
               >
-                <GearIcon size={18} />
+                <GearIcon size={18} state={showLibrarySettings ? 1 : 0} />
               </button>
               {availableUpdate && (
                 <button
@@ -1438,10 +1455,10 @@ export function App() {
                   onClick={() => handleTabChange(item)}
                   aria-label={item === 'songs' ? 'Canciones' : item === 'artists' ? 'Artistas' : item === 'albums' ? 'Álbumes' : 'Radio'}
                 >
-                  {item === 'songs' ? <MusicNoteIcon size={18} />
-                    : item === 'artists' ? <ArtistIcon size={18} />
-                    : item === 'albums' ? <DiscIcon size={18} />
-                    : <MusicNoteIcon size={18} />}
+                  {item === 'songs' ? <MusicNoteIcon size={18} state={tab === item ? 1 : 0} />
+                    : item === 'artists' ? <ArtistIcon size={18} state={tab === item ? 1 : 0} />
+                    : item === 'albums' ? <DiscIcon size={18} state={tab === item ? 1 : 0} />
+                    : <MusicNoteIcon size={18} state={tab === item ? 1 : 0} />}
                   <span>{item === 'songs' ? 'Canciones' : item === 'artists' ? 'Artistas' : item === 'albums' ? 'Álbumes' : 'Radio'}</span>
                 </button>
               ))}
@@ -1588,7 +1605,6 @@ function PlaybackSurface({
 }) {
   const [showKaraoke, setShowKaraoke] = useState(false);
   const [lanSend, setLanSend] = useState<{ track: Track; accent: string } | null>(null);
-  const karaokeWasPlayingRef = useRef(false);
   const isDesktopViewport = useIsDesktopViewport();
   const {
     audio,
@@ -1614,14 +1630,15 @@ function PlaybackSurface({
 
   const handleOpenKaraoke = useCallback(() => {
     if (!audio.currentTrack || !isTauriDesktop()) return;
-    karaokeWasPlayingRef.current = audio.isPlaying;
+    if (!audio.isPlaying) void webAudioEngine.play();
     setShowKaraoke(true);
   }, [audio.currentTrack, audio.isPlaying]);
 
-  const handleCloseKaraoke = useCallback((position: number, resumePlayback: boolean) => {
+  const handleCloseKaraoke = useCallback((handoff: { position: number; resume: boolean } | null) => {
     setShowKaraoke(false);
-    seek(position);
-    if (resumePlayback) void webAudioEngine.play();
+    if (!handoff) return;
+    seek(handoff.position);
+    if (handoff.resume) void webAudioEngine.play();
   }, [seek]);
 
   return (
@@ -1672,6 +1689,7 @@ function PlaybackSurface({
           onRepeat={cycleRepeatMode}
           onShuffle={toggleShuffle}
           onOpenFullPlayer={onOpenFullPlayer}
+          queueOpen={showQueue}
           onOpenQueue={onOpenQueue}
           onStartRadio={() => void onStartRadio(audio.currentTrack)}
           isRadioLoading={radioBusy}
@@ -1696,7 +1714,9 @@ function PlaybackSurface({
           onRepeat={cycleRepeatMode}
           onShuffle={toggleShuffle}
           onClose={onCloseFullPlayer}
+          queueOpen={showQueue}
           onOpenQueue={onOpenQueue}
+          karaokeOpen={showKaraoke}
           onOpenKaraoke={isTauriDesktop() ? handleOpenKaraoke : undefined}
           playlists={playlists}
           onAddToPlaylist={onAddToPlaylist}
@@ -1704,15 +1724,17 @@ function PlaybackSurface({
       )}
 
       {showKaraoke && audio.currentTrack ? (
-        <KaraokeExperience
-          track={audio.currentTrack}
-          initialPosition={audio.position}
-          duration={audio.duration}
-          volume={audio.volume}
-          wasPlaying={karaokeWasPlayingRef.current}
-          onPauseMain={() => webAudioEngine.pause()}
-          onExit={handleCloseKaraoke}
-        />
+        <>
+          {/* Stays up while one song's screen gives way to the next one's. */}
+          <div className="karaoke-backdrop" aria-hidden="true" />
+          <KaraokeExperience
+            key={audio.currentTrack.id}
+            track={audio.currentTrack}
+            duration={audio.duration}
+            volume={audio.volume}
+            onExit={handleCloseKaraoke}
+          />
+        </>
       ) : null}
 
       {lanSend ? <LanSendSheet track={lanSend.track} accent={lanSend.accent} onClose={() => setLanSend(null)} /> : null}
@@ -1878,6 +1900,7 @@ function LibrarySettingsModal({
   const [closing, setClosing] = useState(false);
   const [confirmAlac, setConfirmAlac] = useState(false);
   const [lanReceive, setLanReceive] = useLanReceivePreference();
+  const lyricsSync = useLyricsLibrarySync();
   const handleClose = useCallback(() => {
     if (closing || isMigratingAlac) return;
     setClosing(true);
@@ -2009,6 +2032,31 @@ function LibrarySettingsModal({
                     {alacProgress!.failed.slice(0, 4).map(item => `${item.name}: ${item.reason}`).join(' · ')}
                   </small>
                 ) : null}
+              </span>
+            </button>
+          ) : null}
+          {isTauriDesktop() ? (
+            <button
+              className="settings-action artwork"
+              role="switch"
+              aria-checked={lyricsSync.enabled}
+              onClick={() => lyricsLibrarySync.setEnabled(!lyricsSync.enabled)}
+            >
+              {lyricsSync.status === 'running' ? <SpinnerIcon size={18} /> : <LyricsIcon size={18} />}
+              <span className="settings-action-copy">
+                <strong>Guardar letras: {lyricsSync.enabled ? 'activado' : 'desactivado'}</strong>
+                <small>
+                  {[
+                    `${lyricsSync.saved} de ${lyricsSync.total} guardadas`,
+                    lyricsSync.missing ? `${lyricsSync.missing} sin letra` : '',
+                    lyricsSync.status === 'offline' ? 'esperando conexión' : '',
+                  ].filter(Boolean).join(' · ')}
+                </small>
+                {lyricsSync.status === 'running' && lyricsSync.total > 0 && (
+                  <span className="artwork-progress" aria-hidden="true">
+                    <span style={{ width: `${((lyricsSync.saved + lyricsSync.missing) / lyricsSync.total) * 100}%` }} />
+                  </span>
+                )}
               </span>
             </button>
           ) : null}

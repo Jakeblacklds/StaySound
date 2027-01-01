@@ -67,7 +67,7 @@ process.on('SIGTERM', () => {
 process.on('exit', cleanup);
 
 run('soulseek', 'node', ['./scripts/staysound-soulseek-bridge.mjs']);
-run('web', 'npx', ['vite', '--config', 'web/vite.config.ts', '--host', '127.0.0.1']);
+run('web', 'bunx', ['vite', '--config', 'web/vite.config.ts', '--host', '127.0.0.1']);
 
 console.log('StaySound Web local iniciando...');
 console.log('Cierra esta ventana para apagar StaySound Web local.');

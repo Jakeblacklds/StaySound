@@ -3,14 +3,10 @@ package expo.modules.playerchrome
 import expo.modules.playerchrome.TabBeats.hop
 import expo.modules.playerchrome.TabBeats.seg
 import expo.modules.playerchrome.TabBeats.wobble
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.acos
-import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.math.sin
 
 /**
  * Drawing surface for [StayIcons]. Kept free of android.graphics so the catalogue can be
@@ -48,16 +44,16 @@ interface IconPen {
  * Android port of web/src/icons/stayIcons.ts, which is the source of truth: the golden fixture
  * (scripts/tests/stay-icons-golden-cases.ts → StayIconsGoldenTest) pins every pen call. Change both.
  *
- * "Corte": built on a disciplined 24-unit optical grid with a unified 2.1u stroke weight,
- * pure-fill rounded geometry (zero alpha-halo artifacts), and StaySound's 40° angled cut
- * used selectively where a bevel adds voice. Only the S logo leans.
+ * At 24 units the main stroke is 2. Short secondary marks are optically lighter.
+ * The track lines echo the angled ends of the S.
+ * Negative space separates overlapping forms even on top of album artwork.
  *
  * How an icon moves depends on its [role]: "state" icons hold the pose [draw]'s state gives them
  * (selected tab, shuffle on, loved) for as long as it lasts; "action" icons play [ANIMATED]'s
  * flourish once per tap and complete it; "morph" turns play into pause; "still" never moves.
  */
 object StayIcons {
-    const val W = 2.1f
+    const val W = 2f
     /** Run per unit of height of the logo's terminal cut (its ends are sliced at 40°). */
     const val CUT = 1.19175f
 
@@ -85,7 +81,7 @@ object StayIcons {
         // Dock, transport and desktop-only kinds.
         "tab-home", "tab-library", "tab-search", "tab-playlists", "play-pause", "repeat", "repeat-one",
         "volume", "volume-mute", "mic", "seek-back", "seek-forward", "keyboard", "phone", "folder",
-        "sync", "spinner", "undo", "redo",
+        "sync", "spinner", "undo", "redo", "history", "fullscreen",
         // The one mark that is not ours: it has to be recognised, so it keeps its own shape.
         "github",
     )
@@ -95,9 +91,14 @@ object StayIcons {
         "tab-home" to "state", "tab-library" to "state", "tab-search" to "state", "tab-playlists" to "state",
         "heart" to "state", "shuffle" to "state", "repeat" to "state", "repeat-one" to "state", "check-circle" to "state",
         "circle" to "state", "mic" to "state", "volume" to "state", "playing" to "state",
-        "play-pause" to "morph",
+        "play-pause" to "morph", "fullscreen" to "morph",
         "drag" to "still", "error" to "still", "alert" to "still", "warning" to "still", "info" to "still", "spinner" to "still",
         "keyboard" to "still", "phone" to "still", "folder" to "still", "github" to "still", "font" to "still",
+    )
+    // Actions that also have a held pose when used as selectors.
+    val SELECTABLE_ACTIONS = setOf(
+        "lyrics", "queue", "settings", "download", "music", "artist", "disc", "add",
+        "stardust", "aurora", "neon", "ember", "silk", "columns", "caustics", "refraction",
     )
     fun role(kind: String): String = ROLES[kind] ?: "action"
     /** Kinds that play their flourish once per tap. State, morph and still icons never do. */
@@ -128,397 +129,479 @@ object StayIcons {
         // Every interactive icon gives subtly under the finger; still marks don't.
         val squash = if (role(kind) == "still") 0f else p
         pen.scale(1f - .07f * squash, 1f - .07f * squash, 12f, 12f)
+        // Let the spring overshoot the silhouette, but keep fills and stroke trims within 0..1.
+        val active = clamp01(s)
+        if (kind in SELECTABLE_ACTIONS && s != 0f) {
+            val lift = between(s)
+            val size = 1f + 0.04f * active + 0.06f * lift + 0.35f * (s - active)
+            pen.translate(0f, -0.85f * lift)
+            pen.scale(size, size - 0.065f * lift, 12f, 12f)
+        }
         when (kind) {
             "back" -> { pen.scale(-1f, 1f, 12f, 12f); chevron(pen, p, f) }
             "forward" -> chevron(pen, p, f)
             "down" -> {
-                val y = .8f * p + 2f * hop(f, 0f, .4f) - .5f * hop(f, .4f, .25f)
-                pen.begin(); pen.moveTo(5.8f, 9.2f + y); pen.lineTo(12f, 15.4f + y); pen.lineTo(18.2f, 9.2f + y); pen.stroke(2.2f)
+                val y = 0.8f * p + 2f * hop(f, 0f, 0.4f) - 0.5f * hop(f, 0.4f, 0.25f)
+                pen.begin(); pen.moveTo(5.4f, 9f + y); pen.lineTo(12f, 15f + y); pen.lineTo(18.6f, 9f + y); pen.stroke(2.1f)
             }
             "close", "add" -> {
-                pen.rotate(90f * outBack(seg(f, 0f, .55f)) - 90f, 12f, 12f)
+                if (kind == "add") pen.rotate(45f * s, 12f, 12f)
+                pen.rotate(90f * outBack(seg(f, 0f, 0.55f)) - 90f, 12f, 12f)
                 pen.begin()
-                if (kind == "close") { pen.moveTo(6.4f, 6.4f); pen.lineTo(17.6f, 17.6f); pen.moveTo(17.6f, 6.4f); pen.lineTo(6.4f, 17.6f) }
-                else { pen.moveTo(12f, 4.8f); pen.lineTo(12f, 19.2f); pen.moveTo(4.8f, 12f); pen.lineTo(19.2f, 12f) }
-                pen.stroke(2.2f)
+                if (kind == "close") { pen.moveTo(5.8f, 5.8f); pen.lineTo(18.2f, 18.2f); pen.moveTo(18.2f, 5.8f); pen.lineTo(5.8f, 18.2f); }
+                else { pen.moveTo(12f, 4f); pen.lineTo(12f, 20f); pen.moveTo(4f, 12f); pen.lineTo(20f, 12f); }
+                pen.stroke(2.1f)
             }
             "more", "more-vertical" -> {
                 if (kind == "more-vertical") pen.rotate(90f, 12f, 12f)
                 // A refined wave runs through three crisp dots: each hops and settles softly.
                 for (i in 0..2) {
-                    val jump = hop(f, .08f + i * .1f, .32f); val land = hop(f, .32f + i * .1f, .16f)
-                    val y = -2.8f * jump; val sq = .22f * land - .14f * jump
-                    val cx = 5.5f + i * 6.5f; val r = 1.75f
+                    val jump = hop(f, 0.08f + i * 0.1f, 0.32f); val land = hop(f, 0.32f + i * 0.1f, 0.16f)
+                    val y = -2.8f * jump; val sq = 0.22f * land - 0.14f * jump
+                    val cx = 5f + i * 7f; val r = 1.8f
                     pen.begin()
                     pen.roundRect(cx - r * (1f + sq), 12f + y - r * (1f - sq), cx + r * (1f + sq), 12f + y + r * (1f - sq), r * (1f - abs(sq)))
                     pen.fill()
                 }
             }
             "check" -> {
-                pen.begin(); pen.moveTo(5f, 12.6f); pen.lineTo(9.8f, 17.4f); pen.lineTo(19.2f, 6.8f)
-                pen.strokeTrim(2.25f, outCubic(seg(f, 0f, .45f)))
+                pen.begin(); pen.moveTo(4f, 12.2f); pen.lineTo(9.5f, 17.5f); pen.lineTo(20f, 6.5f)
+                pen.strokeTrim(2.25f, outCubic(seg(f, 0f, 0.45f)))
             }
             "check-circle", "circle" -> {
-                // Ticking a box: the disc softly fills and its check draws on, and both stay.
-                pen.begin(); pen.circle(12f, 12f, 8.9f)
-                if (s > 0f) pen.fill(.2f * clamp01(s))
+                val pulse = 1f + 0.09f * between(s) + 0.32f * (s - active)
+                pen.scale(pulse, pulse, 12f, 12f)
+                pen.rotate(-14f * between(s), 12f, 12f)
+                pen.begin(); pen.circle(12f, 12f, 9f)
+                if (s > 0f) pen.fill(0.3f * active)
                 pen.stroke(W)
                 if (kind == "check-circle") {
-                    pen.begin(); pen.moveTo(8f, 12.3f); pen.lineTo(10.8f, 15.1f); pen.lineTo(16.2f, 9.1f)
-                    pen.strokeTrim(2.15f, clamp01(s))
+                    pen.begin(); pen.moveTo(7.8f, 12.2f); pen.lineTo(10.7f, 15f); pen.lineTo(16.5f, 9f)
+                    pen.strokeTrim(2.45f, active)
+                } else if (s > 0f) {
+                    pen.begin(); pen.circle(12f, 12f, 4.6f * s); pen.fill()
                 }
             }
-            "search" -> {
-                // The lens sweeps gently like an eye scanning, then settles home.
-                val dx = 1.2f * wobble(f, 0f, .72f) - .5f * p; val dy = -.9f * hop(f, 0f, .48f)
-                lens(pen, 10.6f + dx, 10.6f + dy, 6.1f, 0f)
+            "search", "tab-search" -> {
+                val tab = kind == "tab-search"
+                val t = if (tab) clamp01(s) else 0f
+                val sweep = hop(f, 0.12f, 0.5f)
+                val scan = wobble(f, 0.28f, 0.7f)
+                pen.translate(0.95f * scan - 0.45f * p, -0.8f * sweep)
+                pen.rotate(-9f * sweep + 6f * scan, 12f, 12f)
+                val r = 6.9f + 0.35f * t
+                if (tab) twinkle(pen, 10.5f, 10.5f, 4.35f, s)
+                pen.begin(); pen.circle(10.5f, 10.5f, r)
+                if (t > 0f) pen.fill(0.22f * t)
+                pen.stroke(W + 0.3f * t)
+                val joint = 10.5f + r * DIAGONAL
+                pen.begin(); pen.moveTo(joint, joint); pen.lineTo(20.4f, 20.4f); pen.stroke(2.65f)
+                val glint = sweep * (1f - t)
+                if (glint > 0f) {
+                    pen.begin(); pen.arc(10.5f, 10.5f, r - 3.1f, 197f + 50f * sweep, 53f); pen.stroke(1.75f, glint)
+                }
             }
             "settings" -> {
-                for (i in 0..1) {
-                    val y = if (i == 0) 7.6f else 16.4f
-                    pen.begin(); pen.moveTo(3.4f, y); pen.lineTo(20.6f, y); pen.stroke(2f, .36f)
-                    val x = SLIDER_KNOB[i] + 2.4f * wobble(f, i * .12f, .68f) * (if (i == 0) 1f else -1f)
-                    pen.begin(); pen.circle(x, y, 2.65f); pen.fill()
-                }
+                // Six scallops with a circular bore. Rotate about the bore on release.
+                pen.rotate(32f * windup(f, 0f, 0.72f) - 9f * p, 12f, 12f)
+                pen.begin(); pen.moveTo(10.8f, 2.6f); pen.lineTo(13.2f, 2.6f)
+                pen.cubicTo(15.2f, 2.6f, 14.5f, 5.5f, 17.8f, 5.1f)
+                pen.quadTo(19.1f, 4.9f, 19.8f, 6.1f); pen.lineTo(21f, 8.2f)
+                pen.cubicTo(22f, 9.9f, 18.7f, 10.5f, 20.7f, 13.4f)
+                pen.quadTo(21.7f, 14.6f, 21f, 15.8f); pen.lineTo(19.8f, 17.9f)
+                pen.cubicTo(18.8f, 19.6f, 16.2f, 17.3f, 14.8f, 20.3f)
+                pen.quadTo(14.3f, 21.4f, 13.2f, 21.4f); pen.lineTo(10.8f, 21.4f)
+                pen.quadTo(9.7f, 21.4f, 9.2f, 20.3f)
+                pen.cubicTo(7.8f, 17.3f, 5.2f, 19.6f, 4.2f, 17.9f); pen.lineTo(3f, 15.8f)
+                pen.quadTo(2.3f, 14.6f, 3.3f, 13.4f)
+                pen.cubicTo(5.3f, 10.5f, 2f, 9.9f, 3f, 8.2f); pen.lineTo(4.2f, 6.1f)
+                pen.quadTo(4.9f, 4.9f, 6.2f, 5.1f)
+                pen.cubicTo(9.5f, 5.5f, 8.8f, 2.6f, 10.8f, 2.6f); pen.close(); pen.stroke(W)
+                pen.begin(); pen.circle(12f, 12f, 3.35f); pen.stroke(W)
+                if (active > 0f) pen.fill(active)
             }
             "equalizer" -> {
                 for (i in 0..2) {
-                    val x = 5.4f + i * 6.6f
-                    pen.begin(); pen.moveTo(x, 4f); pen.lineTo(x, 20f); pen.stroke(2f, .36f)
-                    val y = EQ_KNOB[i] + 2.4f * wobble(f, i * .1f, .68f) * (if (i == 1) 1f else -1f)
-                    pen.begin(); pen.circle(x, y, 2.2f); pen.fill()
+                    val x = 5f + i * 7f
+                    val y = EQ_KNOB[i] + 2.6f * wobble(f, i * 0.1f, 0.68f)
+                    pen.begin(); pen.moveTo(x, 4f); pen.lineTo(x, y - 3.5f)
+                    pen.moveTo(x, y + 3.5f); pen.lineTo(x, 20f); pen.stroke(1.85f)
+                    pen.begin(); pen.roundRect(x - 2.65f, y - 1.55f, x + 2.65f, y + 1.55f, 1.2f); pen.fill()
                 }
             }
-            "refresh" -> {
-                pen.rotate(360f * outCubic(seg(f, 0f, .7f)) - 360f + 26f * p, 12f, 12f)
-                pen.begin(); pen.arc(12f, 12f, 7.8f, -50f, 282f); pen.stroke(W)
-                chevronOnCircle(pen, 12f, 12f, 7.8f, 232f, 2.5f, W)
-            }
-            "sync" -> {
-                // Two half-loops chasing each other; the pair turns half a lap on release.
-                pen.rotate(180f * outCubic(seg(f, 0f, .7f)) - 180f + 22f * p, 12f, 12f)
-                for (start in floatArrayOf(198f, 18f)) {
-                    pen.begin(); pen.arc(12f, 12f, 7.6f, start, 124f); pen.stroke(2.05f)
-                    chevronOnCircle(pen, 12f, 12f, 7.6f, start + 124f, 2.25f, 2.05f)
+            "refresh", "sync" -> {
+                val sync = kind == "sync"
+                val turn = if (sync) 180f else 360f
+                pen.rotate(turn * (outCubic(seg(f, 0f, 0.7f)) - 1f) + 22f * p, 12f, 12f)
+                val start = if (sync) 174f else 14f
+                for (i in 0..1) {
+                    pen.begin(); pen.arc(12f, 12f, 8f, start, 324f - start); pen.stroke(W)
+                    pen.begin(); pen.moveTo(14.3f, 7.4f); pen.lineTo(18.8f, 7.4f); pen.lineTo(18.8f, 2.9f); pen.stroke(W)
+                    if (!sync) break
+                    pen.rotate(180f, 12f, 12f)
                 }
             }
             "spinner" -> {
-                pen.begin(); pen.arc(12f, 12f, 8.2f, -90f, 270f); pen.stroke(2.15f)
-                pen.begin(); pen.circle(20.2f, 12f, 1.3f); pen.fill(.45f)
+                for (i in 0..7) {
+                    pen.begin(); pen.moveTo(12f, 3f); pen.lineTo(12f, 6.4f); pen.stroke(2.35f, 1f - 0.11f * i)
+                    pen.rotate(-45f, 12f, 12f)
+                }
             }
-            "download" -> {
-                // Lifts gently, drops cleanly into the tray (never piercing it), and the tray cushions the landing.
-                val drop = .8f * p + 2.4f * windup(f, 0f, .44f)
-                val land = hop(f, .3f, .28f)
-                pen.begin(); pen.moveTo(12f, 3.8f + drop * .85f); pen.lineTo(12f, 14.8f + drop); pen.stroke(2.15f)
-                pen.begin()
-                pen.moveTo(7.4f - .5f * land, 10.6f + drop)
-                pen.lineTo(12f, 15.2f + drop - .3f * land)
-                pen.lineTo(16.6f + .5f * land, 10.6f + drop)
-                pen.stroke(2.15f)
-                val ty = .9f * land
-                pen.begin()
-                pen.moveTo(4.4f - .6f * land, 15.4f + ty)
-                pen.lineTo(4.4f - .6f * land, 18f + ty)
-                pen.quadTo(4.4f - .6f * land, 19.8f + ty, 6.2f, 19.8f + ty)
-                pen.lineTo(17.8f, 19.8f + ty)
-                pen.quadTo(19.6f + .6f * land, 19.8f + ty, 19.6f + .6f * land, 18f + ty)
-                pen.lineTo(19.6f + .6f * land, 15.4f + ty)
-                pen.stroke(2.15f)
+            "download", "share" -> {
+                val up = kind == "share"
+                val dir = if (up) -1f else 1f
+                if (!up) twinkle(pen, 19.4f, 5f, 3.45f, s)
+                val toss = dir * (0.6f * p + 1.9f * windup(f, 0f, 0.44f))
+                val land = hop(f, 0.3f, 0.28f)
+                pen.save(); pen.translate(0f, toss)
+                if (up) pen.scale(1f, -1f, 12f, 9f)
+                pen.begin(); pen.moveTo(12f, 3f); pen.lineTo(12f, 15f)
+                pen.moveTo(7.4f, 10.6f); pen.lineTo(12f, 15f); pen.lineTo(16.6f, 10.6f); pen.stroke(2.15f)
+                pen.restore()
+                pen.translate(0f, dir * 0.65f * land)
+                val rim = if (up) 11.5f else 15f
+                pen.begin(); pen.moveTo(3.5f, rim); pen.lineTo(3.5f, 16.5f)
+                pen.quadTo(3.5f, 20.5f, 7.5f, 20.5f); pen.lineTo(16.5f, 20.5f)
+                pen.quadTo(20.5f, 20.5f, 20.5f, 16.5f); pen.lineTo(20.5f, rim); pen.stroke(W)
             }
             "heart" -> {
                 // Loved: swells cleanly with a subtle beat and settles filled; stays filled while loved.
                 val t = clamp01(s); val mid = between(s)
-                val beat = .94f + .06f * s + .12f * mid
+                val beat = 0.94f + 0.06f * s + 0.12f * mid
                 pen.rotate(-5f * mid, 12f, 20f)
                 pen.scale(beat, beat, 12f, 12.2f)
-                pen.begin(); heart(pen)
-                if (t > 0f) pen.fill(t)
-                pen.stroke(W)
+                pen.begin(); heart(pen); pen.stroke(W)
+                if (t > 0f) {
+                    // Opposite winding cuts a glint through the heart, even over a moving cover.
+                    sparkPath(pen, 15.9f, 9.1f, 3.35f * t)
+                    pen.fill(t)
+                }
             }
             "trash" -> {
-                val lift = hop(f, 0f, .48f)
-                pen.save(); pen.translate(0f, -1.8f * lift); pen.rotate(-15f * lift, 4.4f, 6.8f)
-                // Contoured lid bar + arched handle.
-                pen.begin(); pen.moveTo(4.2f, 6.8f); pen.lineTo(19.8f, 6.8f); pen.stroke(2.1f)
-                pen.begin()
-                pen.moveTo(8.8f, 6.8f); pen.lineTo(9.3f, 4.6f); pen.quadTo(9.6f, 3.6f, 10.6f, 3.6f)
-                pen.lineTo(13.4f, 3.6f); pen.quadTo(14.4f, 3.6f, 14.7f, 4.6f); pen.lineTo(15.2f, 6.8f)
-                pen.stroke(1.95f)
+                val lift = hop(f, 0f, 0.48f)
+                pen.save(); pen.translate(0f, -lift); pen.rotate(-12f * lift, 5f, 6f)
+                pen.begin(); pen.moveTo(3.5f, 6f); pen.lineTo(20.5f, 6f)
+                pen.moveTo(9f, 6f); pen.quadTo(9f, 3f, 11f, 3f); pen.lineTo(13f, 3f)
+                pen.quadTo(15f, 3f, 15f, 6f); pen.stroke(W)
                 pen.restore()
-                // Tapered architectural body with subtle duotone fill and twin ribs.
-                pen.begin()
-                pen.moveTo(6f, 6.8f); pen.lineTo(7f, 18.8f); pen.quadTo(7.15f, 20.4f, 8.75f, 20.4f)
-                pen.lineTo(15.25f, 20.4f); pen.quadTo(16.85f, 20.4f, 17f, 18.8f); pen.lineTo(18f, 6.8f)
-                pen.fill(.14f)
-                pen.stroke(2.05f)
-                pen.begin(); pen.moveTo(10.1f, 10.4f); pen.lineTo(10.4f, 16.6f); pen.moveTo(13.9f, 10.4f); pen.lineTo(13.6f, 16.6f)
-                pen.stroke(1.65f, .65f)
+                pen.begin(); pen.moveTo(5.2f, 6f); pen.lineTo(6f, 17.4f)
+                pen.quadTo(6.25f, 21f, 9.8f, 21f); pen.lineTo(14.2f, 21f)
+                pen.quadTo(17.75f, 21f, 18f, 17.4f); pen.lineTo(18.8f, 6f); pen.stroke(W)
+                pen.begin(); pen.moveTo(10f, 10.4f); pen.lineTo(10.2f, 16.5f)
+                pen.moveTo(14f, 10.4f); pen.lineTo(13.8f, 16.5f); pen.stroke(1.75f)
             }
             "drag" -> {
-                pen.begin(); pen.moveTo(5f, 9.2f); pen.lineTo(19f, 9.2f); pen.moveTo(5f, 14.8f); pen.lineTo(19f, 14.8f); pen.stroke(2.1f)
+                pen.begin(); pen.moveTo(5f, 9.5f); pen.lineTo(19f, 9.5f)
+                pen.moveTo(5f, 14.5f); pen.lineTo(19f, 14.5f); pen.stroke(W)
             }
             "queue" -> {
-                // "This one, then these": each song a disc, the playing one holed and lit, the next ones stepping up.
-                val pulse = hop(f, 0f, .35f)
-                pen.begin(); pen.circle(6f, 5.8f, 2.25f + .35f * pulse - .2f * p); pen.stroke(2.3f)
-                pen.begin(); pen.roundRect(11.4f, 4.6f, 21f - .6f * p, 7f, 1.2f); pen.fill()
-                QUEUE_NEXT.forEachIndexed { i, (y, right, o) ->
-                    val up = hop(f, .3f + i * .1f, .38f); val lift = .9f * up
-                    pen.begin(); pen.circle(6f, y - lift, 2.2f); pen.fill(o + (1f - o) * up)
-                    pen.begin(); pen.roundRect(11.4f, y - 1.2f - lift, right - .6f * p, y + 1.2f - lift, 1.2f); pen.fill(o + (1f - o) * up)
+                // The play head gives way to a three-bar meter as the queue opens.
+                if (active < 1f) {
+                    pen.save(); pen.translate(1.1f * windup(f, 0f, 0.42f), 0f)
+                    pen.scale(1f - active, 1f - active, 5.2f, 6.6f)
+                    pen.begin(); pen.moveTo(3f, 3.6f); pen.lineTo(8.2f, 6.6f); pen.lineTo(3f, 9.6f); pen.close(); pen.solid(1.6f)
+                    pen.restore()
                 }
-            }
-            "playlist", "playlist-add" -> {
-                // Sleek Corte-bevelled track bars with crisp vinyl badge or + sign.
-                for (i in 0..2) {
-                    val head = PLAYLIST_HEADS[i] + 1.2f * wobble(f, i * .09f, .58f) - .9f * p
-                    if (i < 2) {
-                        slab(pen, 2.8f, head, 5f + i * 5.2f, 2.2f, false, true, .72f); pen.fill()
-                    } else {
-                        pen.begin(); pen.roundRect(2.8f, 5f + i * 5.2f, head, 5f + i * 5.2f + 2.2f, 1.1f); pen.fill()
+                if (s > 0f) {
+                    for (i in 0..2) {
+                        val x = 2.8f + i * 2.95f
+                        val h = (1.65f + 1.7f * (i % 2) + 0.25f * i) * seg(s, i * 0.16f, 0.68f)
+                        pen.begin(); pen.moveTo(x, 6.4f - h); pen.lineTo(x, 6.4f + h); pen.stroke(1.9f, active)
                     }
                 }
-                if (kind == "playlist") miniDisc(pen, 17.2f, 16.8f, 4f, 360f * outCubic(seg(f, .1f, .7f)))
-                else {
-                    pen.save(); pen.rotate(90f * outBack(seg(f, 0f, .55f)) - 90f, 17.4f, 16.8f)
-                    pen.begin(); pen.moveTo(17.4f, 13.4f); pen.lineTo(17.4f, 20.2f); pen.moveTo(14f, 16.8f); pen.lineTo(20.8f, 16.8f)
-                    pen.stroke(2.15f); pen.restore()
+                twinkle(pen, 20f, 18.6f, 3.15f, s)
+                for (i in 0..2) {
+                    val y = 6.6f + 6f * i - 0.85f * hop(f, 0.14f + 0.09f * i, 0.36f)
+                    val x = if (i == 0) 12f else 3.3f
+                    val end = if (i == 2) 15.6f - 1.6f * active else 20.6f
+                    pen.begin(); pen.moveTo(x, y); pen.lineTo(end - p, y); pen.stroke(2.2f)
+                }
+            }
+            "playlist", "playlist-add", "tab-playlists" -> {
+                val tab = kind == "tab-playlists"
+                val t = if (tab) clamp01(s) else 1f
+                if (tab) twinkle(pen, 9.85f, 20.45f, 2.65f, s)
+                val pull = hop(f, 0f, 0.28f)
+                for (i in 0..2) {
+                    val reach = clamp01(t * 1.4f - i * 0.2f)
+                    val head = PLAYLIST_HEADS[i] - 1.6f * (1f - reach) - 0.6f * p - pull + 1.45f * hop(f, 0.14f + i * 0.07f, 0.36f)
+                    trackLine(pen, 2.5f, head, 4.9f + i * 5.8f, 2.2f + 0.45f * t)
+                }
+                if (kind == "playlist-add") {
+                    pen.rotate(90f * outBack(seg(f, 0f, 0.55f)) - 90f, 17.2f, 15.6f)
+                    pen.begin(); pen.moveTo(17.2f, 11.6f); pen.lineTo(17.2f, 19.6f)
+                    pen.moveTo(13.2f, 15.6f); pen.lineTo(21.2f, 15.6f); pen.stroke(2.2f)
+                } else {
+                    val jump = windup(f, 0.08f, 0.54f)
+                    pen.translate(0f, -1.35f * jump)
+                    pen.rotate(-12f * wobble(f, 0.2f, 0.74f), 16f, 18f)
+                    pen.begin(); pen.moveTo(17.5f, 18f); pen.lineTo(17.5f, 10f)
+                    pen.cubicTo(17.5f, 8.7f, 18.5f, 8.4f, 19.3f, 9f)
+                    pen.quadTo(22.5f, 10.5f, 22f, 13.8f); pen.lineTo(19.7f, 12.35f)
+                    pen.lineTo(19.7f, 18f); pen.close(); pen.fill()
+                    notehead(pen, 16.25f, 18.25f)
                 }
             }
             "lyrics" -> {
-                // A karaoke mic held mid-song: its grille lit by the words' angled sweep, which runs across it on a tap.
-                val tilt = 38f + 7f * wobble(f, .05f, .75f) - 3f * p
-                pen.save(); pen.rotate(tilt, 12f, 12f)
-                val lit = .6f + 4.6f * hop(f, 0f, .55f) - .8f * p
-                pen.begin(); pen.circle(12f, 6.4f, 4.7f); pen.fill(.32f)
-                micSweep(pen, 12f, 6.4f, 4.7f, lit)
-                pen.begin(); pen.roundRect(9.3f, 11.3f, 14.7f, 13.4f, .7f); pen.fill()
-                pen.begin(); pen.moveTo(9.9f, 14.1f); pen.lineTo(14.1f, 14.1f); pen.lineTo(13.1f, 21.4f); pen.quadTo(12f, 22.6f, 10.9f, 21.4f); pen.close(); pen.fill()
+                // Pivot at the grip. The two halves of the grille roll slightly on the beat.
+                twinkle(pen, 18.25f, 18f, 4.05f, s)
+                twinkle(pen, 4.35f, 6.4f, 2.65f, s * active)
+                pen.translate(15.55f - 1.8f * s, 8.4f - 1.05f * active)
+                pen.rotate(43f - 14f * s - 6f * between(s), 0f, 0f)
+                pen.rotate(8f * wobble(f, 0f, 0.76f) - 3f * p, 0f, 13f)
+                pen.save()
+                pen.rotate(-13f * wobble(f, 0.06f, 0.74f), 0f, 0f)
+                pen.begin(); pen.arc(0f, 0f, 5.6f, 188f, 164f)
+                pen.quadTo(0f, 0.85f, -5.546f, -0.78f); pen.close(); pen.fill()
+                pen.begin(); pen.arc(0f, 0f, 5.6f, 8f, 164f)
+                pen.quadTo(0f, 2.45f, 5.546f, 0.78f); pen.close(); pen.fill()
                 pen.restore()
+
+                // The collar follows the grille. Reverse the switch contour to leave a clear slot.
+                pen.begin(); pen.moveTo(-2.92f, 6.43f); pen.quadTo(0f, 7.78f, 2.92f, 6.43f)
+                pen.quadTo(3.46f, 6.18f, 3.36f, 6.8f); pen.lineTo(1.83f, 15.55f)
+                pen.quadTo(1.6f, 16.9f, 0.5f, 16.9f); pen.lineTo(-0.5f, 16.9f)
+                pen.quadTo(-1.6f, 16.9f, -1.83f, 15.55f); pen.lineTo(-3.36f, 6.8f)
+                pen.quadTo(-3.46f, 6.18f, -2.92f, 6.43f); pen.close()
+                pen.moveTo(-0.8f, 9.5f); pen.lineTo(-0.8f, 11f)
+                pen.cubicTo(-0.8f, 12.1f, 0.8f, 12.1f, 0.8f, 11f); pen.lineTo(0.8f, 9.5f)
+                pen.cubicTo(0.8f, 8.4f, -0.8f, 8.4f, -0.8f, 9.5f); pen.close(); pen.fill()
             }
             "disc" -> {
-                val turn = 720f * outCubic(seg(f, 0f, .85f))
-                pen.begin(); pen.circle(12f, 12f, 8.8f); pen.fill(.12f); pen.stroke(W)
-                pen.begin(); pen.circle(12f, 12f, 2.5f); pen.stroke(1.85f)
-                // Twin opposite sheen arcs so the disc reads unmistakably as spinning vinyl/CD.
-                pen.begin(); pen.arc(12f, 12f, 5.6f, 205f + turn, 54f); pen.stroke(1.5f, .65f)
-                pen.begin(); pen.arc(12f, 12f, 5.6f, 25f + turn, 54f); pen.stroke(1.5f, .4f)
+                val turn = 720f * outCubic(seg(f, 0f, 0.85f))
+                pen.begin(); pen.circle(12f, 12f, 9.2f); pen.stroke(W)
+                if (active > 0f) pen.fill(0.28f * active)
+                pen.begin(); pen.circle(12f, 12f, 2.25f); pen.stroke(2.15f)
+                for (i in 0..1) {
+                    pen.begin(); pen.arc(12f, 12f, 5.85f, 186f + turn + 180f * i, 58f); pen.stroke(1.7f)
+                }
             }
             "artist" -> {
-                val bob = -1.4f * hop(f, 0f, .34f) + .4f * hop(f, .34f, .2f)
-                pen.begin(); pen.circle(12f, 7.4f + bob, 3.7f); pen.fill()
-                // Smooth modern shoulder arch with clean rounded bottom ends.
-                pen.begin()
-                pen.moveTo(4.4f, 19.2f)
-                pen.cubicTo(4.6f, 15.2f, 7.8f, 13.4f, 12f, 13.4f)
-                pen.cubicTo(16.2f, 13.4f, 19.4f, 15.2f, 19.6f, 19.2f)
-                pen.quadTo(19.6f, 20.6f, 18f, 20.6f)
-                pen.lineTo(6f, 20.6f)
-                pen.quadTo(4.4f, 20.6f, 4.4f, 19.2f)
-                pen.close(); pen.fill()
+                val bob = -1.15f * hop(f, 0f, 0.34f) + 0.4f * hop(f, 0.34f, 0.2f)
+                pen.begin(); pen.circle(12f, 7.25f + bob, 4.2f); pen.stroke(W)
+                if (active > 0f) pen.fill(active)
+                pen.begin(); pen.moveTo(4f, 20.5f)
+                pen.cubicTo(4.3f, 16.5f, 7.8f, 14.8f, 12f, 14.8f)
+                pen.cubicTo(16.2f, 14.8f, 19.7f, 16.5f, 20f, 20.5f); pen.stroke(W)
             }
             "music" -> {
-                // Sculpted beamed eighth-note with StaySound's sloped top beam and tilted oval noteheads.
-                val air = hop(f, 0f, .42f); val land = hop(f, .42f, .2f)
-                pen.translate(0f, -2.4f * air)
-                pen.rotate(-5f * air + 3f * land, 12f, 18f)
-                pen.scale(1f + .06f * land, 1f - .1f * land, 12f, 19.6f)
-                roundedPoly(pen, MUSIC_BEAM, .85f, 1f)
-                pen.begin(); pen.moveTo(9.4f, 7f); pen.lineTo(9.4f, 17.4f); pen.moveTo(18.8f, 5.2f); pen.lineTo(18.8f, 15.6f); pen.stroke(2f)
-                notehead(pen, 6.8f, 17.8f)
-                notehead(pen, 16.2f, 16f)
+                twinkle(pen, 3.65f, 7.5f, 3.05f, s)
+                val air = hop(f, 0f, 0.42f); val land = hop(f, 0.42f, 0.2f)
+                pen.translate(0f, -1.8f * air); pen.rotate(-5f * air + 3f * land, 12f, 18f)
+                pen.scale(1f + 0.06f * land, 1f - 0.1f * land, 12f, 19.6f)
+                pen.begin(); pen.moveTo(7.8f, 18.4f); pen.lineTo(7.8f, 6.9f)
+                pen.quadTo(7.8f, 5.3f, 9.4f, 5f); pen.lineTo(18.9f, 3f)
+                pen.quadTo(20.6f, 2.65f, 20.6f, 4.3f); pen.lineTo(20.6f, 16.1f)
+                pen.lineTo(18.4f, 16.1f); pen.lineTo(18.4f, 7.1f)
+                pen.lineTo(10f, 8.9f); pen.lineTo(10f, 18.4f); pen.close(); pen.fill()
+                notehead(pen, 6.55f, 18.5f); notehead(pen, 17.15f, 16.2f)
             }
             "mic" -> {
-                // Recording: the capsule fills cleanly while live; distinct cradle, stem and base.
-                pen.begin(); pen.roundRect(9f, 3f, 15f, 13.2f, 3f); pen.fill(.18f + .82f * clamp01(s)); pen.stroke(2f)
-                pen.begin(); pen.moveTo(5.8f, 10.6f); pen.cubicTo(5.8f, 14.6f, 8.4f, 16.8f, 12f, 16.8f); pen.cubicTo(15.6f, 16.8f, 18.2f, 14.6f, 18.2f, 10.6f); pen.stroke(2f)
-                pen.begin(); pen.moveTo(12f, 16.8f); pen.lineTo(12f, 20.4f); pen.stroke(2f)
-                pen.begin(); pen.moveTo(8.6f, 20.4f); pen.lineTo(15.4f, 20.4f); pen.stroke(2.1f)
+                twinkle(pen, 20.2f, 5.3f, 2.85f, s)
+                pen.rotate(-7f * between(s), 12f, 20f)
+                pen.begin(); pen.roundRect(8.75f, 2.5f, 15.25f, 13.1f, 3.25f)
+                if (s > 0f) pen.fill(clamp01(s))
+                pen.stroke(W)
+                pen.begin(); pen.moveTo(5.1f, 10f); pen.cubicTo(5.1f, 14.3f, 8f, 16.9f, 12f, 16.9f)
+                pen.cubicTo(16f, 16.9f, 18.9f, 14.3f, 18.9f, 10f)
+                pen.moveTo(12f, 17f); pen.lineTo(12f, 21f); pen.moveTo(9f, 21f); pen.lineTo(15f, 21f); pen.stroke(W)
             }
             "edit" -> {
-                pen.save()
-                pen.rotate(-10f * wobble(f, 0f, .68f), 5.2f, 18.8f)
-                // Sleek architectural pencil with inner ferrule cut.
-                pen.begin()
-                pen.moveTo(15.8f, 4f); pen.lineTo(20f, 8.2f); pen.lineTo(9.2f, 19f)
-                pen.lineTo(4.4f, 20f); pen.lineTo(5.4f, 15.2f); pen.close()
-                pen.fill(.14f); pen.stroke(2f)
-                pen.begin(); pen.moveTo(13.6f, 6.2f); pen.lineTo(17.8f, 10.4f); pen.stroke(1.7f)
-                pen.restore()
-                pen.begin(); pen.moveTo(13.2f, 20f); pen.lineTo(20f, 20f); pen.stroke(2f, .45f)
+                pen.rotate(-10f * wobble(f, 0f, 0.68f), 4f, 20f)
+                pen.begin(); pen.moveTo(3f, 21f); pen.lineTo(4.4f, 15.4f); pen.lineTo(15.7f, 4.1f)
+                pen.quadTo(17.8f, 2f, 19.9f, 4.1f); pen.quadTo(22f, 6.2f, 19.9f, 8.3f)
+                pen.lineTo(8.6f, 19.6f); pen.close(); pen.moveTo(13.4f, 6.4f); pen.lineTo(17.6f, 10.6f); pen.stroke(W)
             }
             "playing" -> {
-                // The now-playing bars stand up while the track plays and rest low when paused.
-                for (i in 0..2) {
-                    val x = 4.9f + i * 5.7f
-                    val h = mix(2.8f, PLAYING[i], clamp01(s)) * (1f + .22f * wobble(f, i * .08f, .6f))
-                    pen.begin(); pen.roundRect(x, 20f - h, x + 2.8f, 20f, 1.4f); pen.fill()
+                for (i in 0..3) {
+                    val x = 4.5f + i * 5f
+                    val h = mix(3f, PLAYING[i], seg(s, 0.09f * i, 0.73f)) + 4f * hop(s, 0.09f * i, 0.69f)
+                    pen.begin(); pen.roundRect(x - 1.45f, 12f - h / 2f, x + 1.45f, 12f + h / 2f, 1.45f); pen.fill()
                 }
             }
             "columns" -> {
+                twinkle(pen, 5.35f, 5.55f, 3.05f, s)
                 for (i in 0..2) {
-                    val x = 4.9f + i * 5.7f
-                    val h = COLUMNS[i] * (1f + .22f * wobble(f, i * .08f, .6f))
-                    pen.begin(); pen.roundRect(x, 20f - h, x + 2.8f, 20f, 1.4f); pen.fill(.55f + .45f * (i % 2))
+                    val x = 4f + i * 6f
+                    val h = COLUMNS[i] * (1f + 0.14f * wobble(f, i * 0.08f, 0.6f))
+                    pen.begin(); pen.roundRect(x, 20f - h, x + 4f, 20f, 1.5f); pen.fill(0.64f + 0.36f * (i % 2))
                 }
             }
-            "play", "pause" -> {
-                val go = windup(f, 0f, .4f)
-                pen.translate(-.8f * p + 1.6f * go, 0f)
-                pen.scale(1f + .08f * max(0f, go), 1f - .06f * max(0f, go), 12f, 12f)
-                if (kind == "play") {
-                    wedge(pen, 6.2f, 4.8f, 6.2f, 19.2f, 19.4f, 12f, 1f, 1.5f)
-                } else {
-                    pen.begin(); pen.roundRect(5.8f, 4.8f, 10f, 19.2f, 1.5f); pen.roundRect(14f, 4.8f, 18.2f, 19.2f, 1.5f); pen.fill()
-                }
-            }
-            "play-pause" -> {
-                // The wedge splits into two crisp pause bars (state 0 = play, 1 = pause); spring may overshoot.
-                pen.save()
-                val mid = between(s)
-                pen.scale((1f - .07f * p) * (1f + .08f * mid), (1f - .07f * p) * (1f - .06f * mid), 12f, 12f)
-                for (half in 0..1) {
-                    pen.begin()
-                    for (corner in 0..3) {
-                        val i = half * 8 + corner * 2
-                        val x = mix(PLAY_QUADS[i], PAUSE_QUADS[i], s)
-                        val y = mix(PLAY_QUADS[i + 1], PAUSE_QUADS[i + 1], s)
-                        if (corner == 0) pen.moveTo(x, y) else pen.lineTo(x, y)
-                    }
-                    pen.close(); pen.solid(1.5f)
-                }
-                pen.restore()
+            "play", "pause", "play-pause" -> {
+                // Build both halves in one path so the split never leaves a hairline.
+                val morph = kind == "play-pause"
+                val t = if (morph) clamp01(s) else if (kind == "pause") 1f else 0f
+                val go = if (morph) 0f else windup(f, 0f, 0.4f)
+                val stretch = between(t) + max(0f, go)
+                pen.translate(-0.65f * p + 1.45f * go, 0f)
+                pen.translate(0f, -1.05f * between(t))
+                pen.scale(1f + 0.1f * stretch, 1f - 0.08f * stretch, 12f, 12f)
+                val left = mix(7f, 6.8f, t)
+                val split = mix(12.75f, 8.8f, t)
+                val right = mix(12.75f, 15.2f, t)
+                val tip = mix(18.5f, 17.2f, t)
+                val shoulder = mix(8.75f, 5.5f, t)
+                val nose = mix(12f, 5.5f, t)
+                pen.begin(); pen.moveTo(left, 5.5f); pen.lineTo(split, shoulder)
+                pen.lineTo(split, 24f - shoulder); pen.lineTo(left, 18.5f); pen.close()
+                pen.moveTo(right, shoulder); pen.lineTo(tip, nose)
+                pen.lineTo(tip, 24f - nose); pen.lineTo(right, 24f - shoulder); pen.close()
+                pen.solid(2.65f)
             }
             "next", "previous" -> {
                 if (kind == "previous") pen.scale(-1f, 1f, 12f, 12f)
                 // Pure-fill rounded wedge eliminates double-alpha halo artifacts during the dash/fade.
-                val run = seg(f, .08f, .36f)
-                val out = 5.6f * outCubic(run) - 1.3f * hop(f, 0f, .12f) - 1f * p
-                val stretch = 1f + .24f * hop(f, .08f, .36f)
-                val leaving = 1f - seg(f, .12f, .28f)
-                if (leaving > .01f) {
-                    wedge(pen, 4.4f + out, 5.6f + 1.1f * (stretch - 1f), 4.4f + out, 18.4f - 1.1f * (stretch - 1f), 4.4f + out + 10.2f * stretch, 12f, leaving, 1.35f)
+                val run = seg(f, 0.08f, 0.36f)
+                val out = 5.6f * outCubic(run) - 1.3f * hop(f, 0f, 0.12f) - 1f * p
+                val stretch = 1f + 0.24f * hop(f, 0.08f, 0.36f)
+                val leaving = 1f - seg(f, 0.12f, 0.28f)
+                if (leaving > 0.01f) {
+                    wedge(pen, 4f + out, 4.6f + 1.1f * (stretch - 1f), 4f + out, 19.4f - 1.1f * (stretch - 1f), 4f + out + 11.3f * stretch, 12f, leaving, 2.25f)
                 }
-                val arriving = seg(f, .34f, .2f)
-                if (arriving > .01f) {
-                    val x = -6.2f * (1f - outBack(seg(f, .34f, .5f))) - 1f * p
-                    wedge(pen, 4.4f + x, 5.6f, 4.4f + x, 18.4f, 14.6f + x, 12f, arriving, 1.35f)
+                val arriving = seg(f, 0.34f, 0.2f)
+                if (arriving > 0.01f) {
+                    val x = -6.2f * (1f - outBack(seg(f, 0.34f, 0.5f))) - 1f * p
+                    wedge(pen, 4f + x, 4.6f, 4f + x, 19.4f, 15.3f + x, 12f, arriving, 2.25f)
                 }
-                val hit = hop(f, .2f, .3f)
-                pen.begin(); pen.roundRect(16.4f + .9f * hit, 5.6f - .8f * hit, 19f + .9f * hit, 18.4f + .8f * hit, 1.2f); pen.fill()
+                val hit = hop(f, 0.2f, 0.3f)
+                pen.begin(); pen.roundRect(16.7f + 0.9f * hit, 5f - 0.8f * hit, 20f + 0.9f * hit, 19f + 0.8f * hit, 1.5f); pen.fill()
+            }
+            "fullscreen" -> {
+                // Four corners that open to the edges and fold through themselves to come back.
+                val elbow = mix(7f, 3.2f, s) + 0.5f * p * (1f - 2f * active)
+                val arm = mix(2.8f, 7.4f, s)
+                pen.begin()
+                for (x in listOf(-1f, 1f)) for (y in listOf(-1f, 1f)) {
+                    pen.moveTo(12f + x * arm, 12f + y * elbow)
+                    pen.lineTo(12f + x * elbow, 12f + y * elbow)
+                    pen.lineTo(12f + x * elbow, 12f + y * arm)
+                }
+                pen.stroke(W)
             }
             "seek-back", "seek-forward" -> {
-                // Ten seconds either way: clean outer loop + sharp typographic "10" with generous air.
+                // Mirror the loop only. The digits keep their reading direction.
                 pen.save()
                 if (kind == "seek-back") pen.scale(-1f, 1f, 12f, 12f)
-                pen.rotate(-22f * p + 26f * wobble(f, 0f, .7f), 12f, 12f)
-                pen.begin(); pen.arc(12f, 12f, 8.6f, -12f, 282f); pen.stroke(2f)
-                chevronOnCircle(pen, 12f, 12f, 8.6f, 270f, 2.2f, 2f)
+                pen.rotate(-22f * p + 26f * wobble(f, 0f, 0.7f), 12f, 12f)
+                pen.begin(); pen.arc(12f, 12.7f, 8.65f, -18f, 288f); pen.stroke(W)
+                arrow(pen, 12.4f, 4.05f, 2.45f, W)
                 pen.restore()
-                // Typographic "1" with subtle top flag + sleek oval "0".
-                pen.begin(); pen.moveTo(8.1f, 10.6f); pen.lineTo(9.4f, 9.5f); pen.lineTo(9.4f, 14.9f); pen.stroke(1.65f)
-                pen.begin(); pen.roundRect(11.9f, 9.5f, 15.7f, 14.9f, 1.9f); pen.stroke(1.65f)
+                pen.begin(); pen.moveTo(7.5f, 11.1f); pen.lineTo(9.2f, 9.9f); pen.lineTo(9.2f, 15.7f); pen.stroke(1.65f)
+                pen.begin(); pen.roundRect(12.1f, 9.8f, 16.1f, 15.8f, 2f); pen.stroke(1.65f)
             }
             "shuffle" -> {
-                // Symmetric S-curves with crisp open chevrons; horizontal lead/trail separates the heads as they cross.
-                val mid = between(s)
-                for (lane in 0..1) {
-                    val from = if (lane == 0) 16.8f else 7.2f; val to = mix(from, if (lane == 0) 7.2f else 16.8f, s)
-                    val bow = (if (lane == 0) 2f else -2f) * mid; val head = 19f + (if (lane == 0) 1.3f else -.9f) * mid
-                    pen.begin(); pen.moveTo(3.2f, from); pen.cubicTo(9.8f, from + bow, 12.2f, to + bow, head, to); pen.stroke(2.15f)
-                    pen.begin(); pen.moveTo(head - 2.6f, to - 2.6f); pen.lineTo(head + .4f, to); pen.lineTo(head - 2.6f, to + 2.6f); pen.stroke(2.15f)
+                // Both states cross. Break the descending lane where it passes under the other one.
+                val t = clamp01(s)
+                pen.rotate(-9f * between(s), 12f, 12f)
+                twinkle(pen, 3.8f, 12f, 3.05f, s)
+                val dx = 0.6f * t + 0.8f * between(t)
+                val weight = W + 0.25f * t
+                pen.begin(); pen.moveTo(3f, 17.5f)
+                pen.cubicTo(10f, 17.5f, 10.5f, 6.5f, 17.5f, 6.5f); pen.lineTo(19.8f + dx, 6.5f)
+                pen.moveTo(3f, 6.5f); pen.quadTo(6f, 6.5f, 8.1f, 9.2f)
+                pen.moveTo(12.5f, 14.8f); pen.quadTo(14.6f, 17.5f, 17.5f, 17.5f)
+                pen.lineTo(19.8f + dx, 17.5f); pen.stroke(weight)
+                for (i in 0..1) {
+                    arrow(pen, 20.2f + dx, 6.5f + 11f * i, 2.85f, weight)
                 }
             }
             "repeat", "repeat-one" -> {
-                // Clean stadium loop with horizontal top arrowhead; closes smoothly when on, with ample room for "1".
                 val t = clamp01(s)
-                pen.save(); pen.rotate(20f * between(s), 12f, 12f)
-                pen.begin()
-                val from = .25f; val to = from + mix(.77f, .89f, t)
-                for (i in 0..LOOP_SAMPLES) {
-                    val (x, y) = loopPoint(from + (to - from) * i / LOOP_SAMPLES)
-                    if (i == 0) pen.moveTo(x, y) else pen.lineTo(x, y)
+                val weight = W + 0.15f * t
+                pen.save(); pen.rotate(16f * between(t), 12f, 12f)
+                for (i in 0..1) {
+                    pen.begin(); pen.moveTo(3f, 13f + 1.2f * t); pen.lineTo(3f, 11f)
+                    pen.quadTo(3f, 6f, 8f, 6f); pen.lineTo(17.6f, 6f); pen.stroke(weight)
+                    arrow(pen, 17.9f, 6f, 2.65f, weight)
+                    pen.rotate(180f, 12f, 12f)
                 }
-                pen.stroke(W)
-                val (hx, hy, angle) = loopPoint(to)
-                pen.save(); pen.translate(hx, hy); pen.rotate(angle, 0f, 0f)
-                pen.begin(); pen.moveTo(-2.2f, -2.2f); pen.lineTo(.6f, 0f); pen.lineTo(-2.2f, 2.2f); pen.stroke(W)
                 pen.restore()
-                pen.restore()
+                if (kind == "repeat") twinkle(pen, 12f, 12f, 3.35f, s)
                 if (kind == "repeat-one") {
-                    pen.begin(); pen.moveTo(10.7f, 11.2f); pen.lineTo(12.2f, 10f); pen.lineTo(12.2f, 15f); pen.stroke(1.85f)
+                    val zoom = 0.8f + 0.27f * s + 0.15f * between(s)
+                    pen.scale(zoom, zoom, 12f, 12f)
+                    pen.begin(); pen.moveTo(10.8f, 10.9f); pen.lineTo(12.45f, 9.75f); pen.lineTo(12.45f, 14.25f); pen.stroke(1.7f)
                 }
             }
             "github" -> {
                 pen.scale(.88f, .88f, 12f, 12f)
                 pen.begin(); pen.svgPath(GITHUB_MARK); pen.fill()
             }
+            "history" -> {
+                pen.begin(); pen.arc(12f, 12f, 8.8f, 199f, 307f); pen.stroke(W)
+                pen.begin(); pen.moveTo(3.2f, 4.9f); pen.lineTo(3.2f, 9.4f); pen.lineTo(7.7f, 9.4f); pen.stroke(W)
+                pen.rotate(-360f * outCubic(seg(f, 0f, 0.75f)) + 360f, 12f, 12f)
+                pen.begin(); pen.moveTo(12f, 7.6f); pen.lineTo(12f, 12f); pen.lineTo(15.4f, 14.3f); pen.stroke(W)
+            }
             "undo", "redo" -> {
                 if (kind == "redo") pen.scale(-1f, 1f, 12f, 12f)
-                val dash = -1.5f * hop(f, 0f, .4f) + 1f * p
-                pen.begin(); pen.moveTo(5f + dash, 9.2f); pen.lineTo(14.4f, 9.2f); pen.cubicTo(18f, 9.2f, 20f, 11.4f, 20f, 14.5f)
-                pen.cubicTo(20f, 17.6f, 18f, 19.8f, 14.4f, 19.8f); pen.lineTo(10f, 19.8f); pen.stroke(W)
-                pen.begin(); pen.moveTo(8.2f + dash, 5.8f); pen.lineTo(4.6f + dash, 9.2f); pen.lineTo(8.2f + dash, 12.6f); pen.stroke(W)
+                val dash = -1.5f * hop(f, 0f, 0.4f) + 1f * p
+                pen.begin(); pen.moveTo(3.9f + dash, 8.5f); pen.lineTo(14.4f, 8.5f); pen.cubicTo(18.6f, 8.5f, 20.8f, 10.5f, 20.8f, 14f)
+                pen.cubicTo(20.8f, 17.5f, 18.6f, 19.5f, 14.4f, 19.5f); pen.lineTo(8.7f, 19.5f); pen.stroke(W)
+                pen.begin(); pen.moveTo(7.6f + dash, 4.5f); pen.lineTo(3.6f + dash, 8.5f); pen.lineTo(7.6f + dash, 12.5f); pen.stroke(W)
             }
             "error", "alert", "info", "warning" -> {
-                if (kind == "error") { pen.begin(); pen.circle(12f, 12f, 8.9f); pen.stroke(W) }
+                if (kind == "error" || kind == "info") {
+                    pen.begin(); pen.circle(12f, 12f, 9f); pen.stroke(W)
+                }
                 if (kind == "warning") {
-                    pen.begin(); pen.moveTo(12f, 3.8f); pen.lineTo(20.8f, 19.4f); pen.lineTo(3.2f, 19.4f); pen.close(); pen.stroke(W)
+                    pen.begin(); pen.moveTo(10.1f, 5f); pen.quadTo(12f, 1.5f, 13.9f, 5f)
+                    pen.lineTo(21f, 17.3f); pen.quadTo(22.8f, 20.5f, 19f, 20.5f)
+                    pen.lineTo(5f, 20.5f); pen.quadTo(1.2f, 20.5f, 3f, 17.3f); pen.close(); pen.stroke(W)
                 }
-                val (top, bottom, dot) = when (kind) {
-                    "info" -> Triple(11f, 16.8f, 7.2f); "warning" -> Triple(9.8f, 14f, 16.8f)
-                    "error" -> Triple(7.4f, 13f, 16.4f); else -> Triple(5.2f, 13.8f, 18.2f)
-                }
-                pen.begin(); pen.moveTo(12f, top); pen.lineTo(12f, bottom); pen.stroke(2.15f)
-                pen.begin(); pen.circle(12f, dot, 1.3f); pen.fill()
-            }
-            "share" -> {
-                val launch = -2.4f * hop(f, 0f, .42f) + .9f * p
-                pen.begin(); pen.moveTo(4.6f, 12.8f); pen.lineTo(4.6f, 18f); pen.quadTo(4.6f, 20f, 6.6f, 20f)
-                pen.lineTo(17.4f, 20f); pen.quadTo(19.4f, 20f, 19.4f, 18f); pen.lineTo(19.4f, 12.8f); pen.stroke(2.15f)
-                pen.begin(); pen.moveTo(12f, 4.4f + launch); pen.lineTo(12f, 14.8f + launch * .85f); pen.stroke(2.15f)
-                pen.begin(); pen.moveTo(7.6f, 8.6f + launch); pen.lineTo(12f, 4.2f + launch); pen.lineTo(16.4f, 8.6f + launch); pen.stroke(2.15f)
+                if (kind == "info") pen.rotate(180f, 12f, 12f)
+                if (kind == "alert") pen.scale(1.18f, 1.45f, 12f, 12f)
+                val warn = kind == "warning"
+                val top = if (warn) 9.5f else 7.5f
+                val bottom = if (warn) 13.1f else 12.7f
+                val dot = if (warn) 16.7f else 16.5f
+                pen.begin(); pen.moveTo(12f, top); pen.lineTo(12f, bottom); pen.stroke(2.1f)
+                pen.begin(); pen.circle(12f, dot, 1.2f); pen.fill()
             }
             "layers" -> {
-                // Iconic stacked isometric planes that lift cleanly in cascade on tap.
-                val l0 = -1.2f * hop(f, 0f, .36f)
-                val l1 = -1f * hop(f, .1f, .36f)
-                val l2 = -.8f * hop(f, .2f, .36f)
-                roundedPoly(pen, floatArrayOf(12f, 3.6f + l0, 20.4f, 8.2f + l0, 12f, 12.8f + l0, 3.6f, 8.2f + l0), .9f, 1f)
-                pen.begin(); pen.moveTo(3.8f, 12.4f + l1); pen.lineTo(12f, 16.8f + l1); pen.lineTo(20.2f, 12.4f + l1); pen.stroke(2.05f, .72f)
-                pen.begin(); pen.moveTo(3.8f, 16.4f + l2); pen.lineTo(12f, 20.6f + l2); pen.lineTo(20.2f, 16.4f + l2); pen.stroke(2.05f, .42f)
+                // The planes lift in sequence, keeping a clear gap between the edges.
+                val y = 7.3f - 0.95f * hop(f, 0f, 0.36f)
+                pen.begin(); pen.moveTo(3f, y); pen.lineTo(12f, y - 4.3f)
+                pen.lineTo(21f, y); pen.lineTo(12f, y + 4.3f); pen.close(); pen.stroke(W)
+                for (i in 0..1) {
+                    val row = 12f + 4.6f * i - 0.85f * hop(f, 0.1f + 0.1f * i, 0.36f)
+                    pen.begin(); pen.moveTo(3f, row); pen.lineTo(12f, row + 4.3f); pen.lineTo(21f, row)
+                    pen.stroke(W, 0.86f - 0.22f * i)
+                }
             }
             "font" -> {
-                pen.begin(); pen.moveTo(5f, 19.6f); pen.lineTo(12f, 4.4f); pen.lineTo(19f, 19.6f); pen.moveTo(7.8f, 14.2f); pen.lineTo(16.2f, 14.2f)
-                pen.stroke(2.2f)
+                pen.begin(); pen.moveTo(4.9f, 19.6f); pen.lineTo(12f, 4.4f); pen.lineTo(19f, 19.6f); pen.moveTo(7.5f, 14.2f); pen.lineTo(16.5f, 14.2f)
+                pen.stroke(2.1f)
             }
             "keyboard" -> {
-                pen.begin(); pen.roundRect(2.8f, 6.2f, 21.2f, 17.8f, 2.4f); pen.fill(.1f); pen.stroke(W)
-                for (i in 0..3) { val x = 6.1f + i * 3.5f; pen.begin(); pen.roundRect(x, 9.1f, x + 1.8f, 10.9f, .6f); pen.fill() }
-                pen.begin(); pen.roundRect(7.8f, 13.4f, 16.2f, 15f, .8f); pen.fill()
+                pen.begin(); pen.roundRect(2.2f, 5f, 21.8f, 19f, 3.2f); pen.fill(0.1f); pen.stroke(W)
+                for (i in 0..3) { val x = 5f + i * 4f; pen.begin(); pen.roundRect(x, 8.9f, x + 2f, 10.9f, 0.7f); pen.fill(); }
+                pen.begin(); pen.roundRect(7f, 13.4f, 17f, 15.4f, 1f); pen.fill()
             }
             "phone" -> {
-                pen.begin(); pen.roundRect(6.8f, 2.8f, 17.2f, 21.2f, 2.6f); pen.fill(.1f); pen.stroke(W)
+                pen.begin(); pen.roundRect(6f, 2.5f, 18f, 21.5f, 3.3f); pen.fill(0.1f); pen.stroke(W)
                 pen.begin(); pen.moveTo(10.2f, 17.8f); pen.lineTo(13.8f, 17.8f); pen.stroke(1.9f)
             }
             "folder" -> {
-                pen.begin(); pen.moveTo(3.2f, 7.2f); pen.quadTo(3.2f, 5.2f, 5.2f, 5.2f); pen.lineTo(9.4f, 5.2f); pen.lineTo(11.4f, 7.6f)
-                pen.lineTo(18.8f, 7.6f); pen.quadTo(20.8f, 7.6f, 20.8f, 9.6f); pen.lineTo(20.8f, 17.2f); pen.quadTo(20.8f, 19.2f, 18.8f, 19.2f)
-                pen.lineTo(5.2f, 19.2f); pen.quadTo(3.2f, 19.2f, 3.2f, 17.2f); pen.close(); pen.fill(.18f); pen.stroke(W)
+                pen.begin(); pen.moveTo(2.5f, 8f); pen.quadTo(2.5f, 4.5f, 6f, 4.5f)
+                pen.lineTo(8.6f, 4.5f); pen.quadTo(9.8f, 4.5f, 10.8f, 5.6f); pen.lineTo(12.1f, 7f)
+                pen.lineTo(18f, 7f); pen.quadTo(21.5f, 7f, 21.5f, 10.5f); pen.lineTo(21.5f, 16f)
+                pen.quadTo(21.5f, 20f, 17.5f, 20f); pen.lineTo(6.5f, 20f); pen.quadTo(2.5f, 20f, 2.5f, 16f)
+                pen.close(); pen.stroke(W)
+                pen.begin(); pen.moveTo(3f, 10.7f); pen.lineTo(21f, 10.7f); pen.stroke(1.7f)
             }
             "volume", "volume-mute" -> {
                 speaker(pen)
                 if (kind == "volume-mute") {
-                    pen.save(); pen.rotate(90f * outBack(seg(f, 0f, .55f)) - 90f, 17.6f, 12f)
-                    pen.begin(); pen.moveTo(15.2f, 9.6f); pen.lineTo(20f, 14.4f); pen.moveTo(20f, 9.6f); pen.lineTo(15.2f, 14.4f); pen.stroke(W)
+                    pen.save(); pen.rotate(90f * outBack(seg(f, 0f, 0.55f)) - 90f, 18.1f, 12f)
+                    pen.begin(); pen.moveTo(15.7f, 9.6f); pen.lineTo(20.5f, 14.4f); pen.moveTo(20.5f, 9.6f); pen.lineTo(15.7f, 14.4f); pen.stroke(W)
                     pen.restore()
                 } else {
                     // state is the level: the near wave shows from 0, the far one fades in past half.
                     for (i in 0..1) {
-                        val level = if (i == 0) min(1f, s * 3f) else max(0f, s * 2f - 1f)
-                        if (level <= .01f) continue
-                        pen.begin(); pen.arc(11.2f, 12f, if (i == 0) 4f else 7.3f, -46f, 92f); pen.stroke(2.05f, level)
+                        val level = if (i == 0) min(1f, s * 3f) else clamp01(s * 2f - 1f)
+                        if (level <= 0.01f) continue
+                        pen.begin(); pen.arc(11.2f, 12f, if (i == 0) 5.3f else 9.2f, -42f * level, 84f * level); pen.stroke(W, level)
                     }
                 }
             }
@@ -527,162 +610,115 @@ object StayIcons {
                 // springs up leaning into its own lean while its shadow shrinks, lands with a squash that
                 // spreads the floor, and sways once before it stands still.
                 val t = s; val mid = between(s)
-                val crouch = hop(f, 0f, .26f); val stretch = hop(f, .12f, .22f)
-                val air = hop(f, .12f, .46f); val land = hop(f, .52f, .2f); val sway = wobble(f, .62f, .38f)
+                val crouch = hop(f, 0f, 0.26f); val stretch = hop(f, 0.12f, 0.22f)
+                val air = hop(f, 0.12f, 0.46f); val land = hop(f, 0.52f, 0.2f); val sway = wobble(f, 0.62f, 0.38f)
                 pen.save()
-                pen.translate(12f + .4f * mid, 12f - .9f * t + .9f * crouch - 2.6f * air)
-                pen.rotate(-7f * hop(f, .14f, .42f) + 3f * sway, 0f, 6.2f)
-                pen.scale(1f + .1f * crouch - .07f * stretch + .09f * land, 1f - .13f * crouch + .12f * stretch - .11f * land, 0f, 6.2f)
-                val k = mix(.88f, 1f, t) * (1f - .05f * p)
-                pen.scale(k * (1f + .08f * mid), k * (1f - .06f * mid), 0f, 0f)
+                pen.translate(12f + 0.4f * mid, 12f - 0.9f * t + 0.9f * crouch - 2.6f * air)
+                pen.rotate(-7f * hop(f, 0.14f, 0.42f) + 3f * sway, 0f, 6.2f)
+                pen.scale(1f + 0.1f * crouch - 0.07f * stretch + 0.09f * land, 1f - 0.13f * crouch + 0.12f * stretch - 0.11f * land, 0f, 6.2f)
+                val k = mix(0.95f, 1.03f, t) * (1f - 0.05f * p)
+                pen.scale(k * (1f + 0.08f * mid), k * (1f - 0.06f * mid), 0f, 0f)
                 pen.scale(S_SCALE, S_SCALE, 0f, 0f)
                 pen.translate(-503f, -511f)
                 pen.begin(); pen.svgPath(S_MARK); pen.fill()
                 pen.restore()
-                val floor = clamp01(t * 1.35f - .35f)
-                val spread = floor * (1f - .42f * air + .24f * land)
-                if (floor > .01f && spread > .12f) {
-                    slab(pen, 12f - 5.4f * spread, 12f + 5f * spread, 19.8f, 1.65f, true, true, .8f)
-                    pen.fill(floor * (.55f - .25f * air + .3f * land))
+                twinkle(pen, 4.7f, 5.15f, 3.05f, t)
+                val floor = clamp01(t * 1.35f - 0.35f)
+                val spread = floor * (1f - 0.42f * air + 0.24f * land)
+                if (floor > 0.01f && spread > 0.16f) {
+                    slab(pen, 12f - 5.4f * spread, 12f + 5f * spread, 19.8f, 1.65f, true, true, 0.8f)
+                    pen.fill(floor * (0.55f - 0.25f * air + 0.3f * land))
                 }
             }
             "tab-library" -> {
-                // The jacket and its record. Held: the record has slid out and turned. Arriving (f): the
-                // record tucks in, shoots out past its mark with a light running over its grooves, and the
-                // whole jacket rocks on its foot as it comes back.
-                val t = s; val mid = between(s)
-                val tuck = hop(f, 0f, .3f); val shoot = hop(f, .16f, .42f); val rock = wobble(f, .3f, .7f)
-                pen.save(); pen.rotate(3f * tuck - 4f * rock, 8.4f, 18f)
-                val recoil = -.6f * mid
-                val clipX = 15.1f + recoil
-                val cx = 14.8f + 2f * t - .6f * p - 1.6f * tuck + 1.2f * shoot
-                val cy = 12f - .3f * mid - .5f * shoot
-                val r = 5.3f
-                clippedVinyl(pen, cx, cy, r, clipX, 160f * t + 90f * mid, clamp01(t))
-                val shine = hop(f, .2f, .5f)
-                if (shine > .01f && cx > clipX + 1f) {
-                    val gr = r * .62f
-                    val gHalf = (acos(((clipX - cx) / gr).coerceIn(-.95f, .95f).toDouble()) * 180.0 / PI).toFloat()
-                    val a0 = -gHalf + 6f + (2f * gHalf - 34f) * seg(f, .2f, .5f)
-                    pen.begin(); pen.arc(cx, cy, gr, a0, 22f); pen.stroke(1.4f, .95f * shine)
+                // Two record spines and an LP sliding off the shelf.
+                val tuck = hop(f, 0f, 0.29f)
+                val roll = hop(f, 0.14f, 0.48f)
+                val rock = wobble(f, 0.31f, 0.67f)
+                val t = clamp01(s)
+                val cx = 16.1f + 0.35f * t - 0.45f * tuck + 0.45f * roll
+                val cy = 13.6f - t - 1.65f * roll
+                pen.begin(); pen.moveTo(3f, 4f); pen.lineTo(3f, 19.8f); pen.stroke(2.2f)
+                pen.save(); pen.rotate(-5f * tuck + 4f * rock - 5f * t, 7f, 19.8f)
+                pen.begin(); pen.moveTo(7f, 5.8f); pen.lineTo(7f, 19.8f); pen.stroke(2.2f); pen.restore()
+                pen.begin(); pen.circle(cx, cy, 5.45f); pen.stroke(W)
+                if (t > 0f) pen.fill(0.24f * t)
+                pen.begin(); pen.circle(cx, cy, 1.45f + 0.2f * t); pen.fill()
+                twinkle(pen, 11.75f, 4.1f, 2.7f, s)
+                val light = max(t, roll)
+                if (light > 0f) {
+                    pen.begin(); pen.arc(cx, cy, 3.2f, 195f + 360f * inOut(seg(f, 0.1f, 0.8f)), 62f); pen.stroke(1.25f, light)
                 }
-                pen.save(); pen.translate(recoil, 0f)
-                pen.begin(); pen.roundRect(2.4f, 6f, 14.4f, 18f, 2f); pen.fill(.14f + .18f * clamp01(t)); pen.stroke(2f)
-                pen.begin(); pen.moveTo(5.4f, 6.4f); pen.lineTo(5.4f, 17.6f); pen.stroke(1.4f, .42f)
-                pen.restore()
-                pen.restore()
-            }
-            "tab-search" -> {
-                // The lens. Held: tilted into focus with tinted glass and a glint. Arriving (f): it cocks
-                // back, swings forward, a shine crosses the glass and a focus ring opens out while it
-                // scans left and right before settling.
-                val t = s; val mid = between(s)
-                val cock = hop(f, 0f, .28f); val swing = hop(f, .12f, .5f); val scan = wobble(f, .36f, .64f)
-                pen.save(); pen.rotate(-8f * t - 7f * mid + 12f * cock - 10f * swing, 19.2f, 19.2f)
-                val cx = 10.6f - .35f * p - .7f * mid - .6f * swing + 1.5f * scan
-                val cy = 10.6f - .35f * p - .7f * mid - .6f * swing
-                val r = 6.1f + .3f * t + .45f * mid - .5f * cock + .35f * swing
-                lens(pen, cx, cy, r, .18f * clamp01(t))
-                val glint = clamp01(t * 1.5f - .5f)
-                if (glint > .01f) { pen.begin(); pen.arc(cx, cy, r - 2.3f, 204f, 56f * glint); pen.stroke(1.5f, .78f * glint) }
-                val shine = hop(f, .2f, .42f)
-                if (shine > .01f) { pen.begin(); pen.arc(cx, cy, r - 2.3f, 150f + 150f * seg(f, .2f, .42f), 34f); pen.stroke(1.5f, .9f * shine) }
-                val ping = seg(f, .34f, .46f)
-                val ring = .45f * (1f - ping) * min(1f, ping * 6f)
-                if (ring > .01f) { pen.begin(); pen.circle(cx, cy, r + .4f + 3.2f * outCubic(ping)); pen.stroke(.4f + 1.3f * (1f - ping), ring) }
-                pen.restore()
-            }
-            "tab-playlists" -> {
-                // Corte track bars and a disc. Held: the bars reach out and the disc has turned. Arriving
-                // (f): the bars pull in and fire out one after another; the disc hops, spins and bounces.
-                val t = s; val mid = between(s)
-                val pull = hop(f, 0f, .28f)
-                for (i in 0..2) {
-                    val reach = clamp01(t * 1.4f - i * .2f)
-                    val head = PLAYLIST_HEADS[i] - 1.8f + 1.8f * reach + 1.2f * between(reach) - .8f * p -
-                        1.4f * pull + 1.8f * hop(f, .14f + i * .07f, .36f)
-                    if (i < 2) {
-                        slab(pen, 2.8f, head, 5f + i * 5.2f, 2.2f, false, true, .72f); pen.fill()
-                    } else {
-                        pen.begin(); pen.roundRect(2.8f, 5f + i * 5.2f, head, 5f + i * 5.2f + 2.2f, 1.1f); pen.fill()
-                    }
-                }
-                val spin = (360f * inOut(seg(f, .1f, .8f))) % 360f
-                miniDisc(pen, 17.2f, 16.8f - 1.8f * mid - 3.2f * hop(f, .1f, .34f) - .9f * hop(f, .44f, .16f), 4f, 150f * t + 90f * mid + spin)
             }
             "stardust" -> {
-                val tw = 1f + .24f * hop(f, 0f, .35f); val tw2 = 1f + .4f * hop(f, .18f, .35f)
-                star(pen, 10.2f, 13f, 7.6f * tw); pen.fill()
-                star(pen, 18.4f, 5.4f, 3.2f * tw2); pen.fill(.72f)
+                pen.rotate(12f * s, 12f, 12f)
+                star(pen, 10f, 12.7f, 7.9f + 1.45f * hop(f, 0f, 0.35f)); pen.fill()
+                star(pen, 18.6f, 5.1f, 3.35f + 0.95f * hop(f, 0.18f, 0.35f)); pen.fill()
+                pen.begin(); pen.circle(18.7f, 18.7f, 1.5f + 0.55f * hop(f, 0.31f, 0.38f)); pen.fill()
             }
             "aurora", "silk", "caustics" -> {
-                val phase = 2.6f * wobble(f, 0f, .78f)
-                when (kind) {
-                    "aurora" -> for (i in 0..2) {
-                        val y = 6.6f + i * 5.4f; val sh = phase * (1f - i * .3f)
-                        pen.begin(); pen.moveTo(3.2f, y + 1.5f); pen.cubicTo(8.2f + sh, y - 2.8f, 13.2f + sh, y + 4f, 20.8f, y - .6f)
+                val phase = 2.6f * wobble(f, 0f, 0.78f)
+                if (kind == "caustics") twinkle(pen, 17.8f, 6.15f, 3.4f, s)
+                if (kind == "aurora" || kind == "silk") pen.rotate(-12f * s, 12f, 12f)
+                if (kind == "aurora") {
+                    for (i in 0..2) {
+                        val y = 6.6f + i * 5.4f; val sh = phase * (1f - i * 0.3f)
+                        pen.begin(); pen.moveTo(3.2f, y + 1.5f); pen.cubicTo(8.2f + sh, y - 2.8f, 13.2f + sh, y + 4f, 20.8f, y - 0.6f)
                         pen.stroke(2.15f, AURORA[i])
                     }
-                    "silk" -> for (i in 0..1) {
-                        val y = 9.2f + i * 5.6f
-                        pen.begin(); pen.moveTo(3.2f, y); pen.cubicTo(8.2f + phase, y - 4.6f, 12.2f - phase, y + 4.6f, 20.8f, y - 1.6f)
-                        pen.stroke(if (i == 0) 2.2f else 1.8f, if (i == 0) 1f else .6f)
-                    }
-                    else -> {
-                        pen.begin(); pen.moveTo(2.8f, 12f); pen.cubicTo(5.6f, 5f + phase, 8.8f, 5f + phase, 12f, 12f)
-                        pen.cubicTo(15.2f, 19f - phase, 18.4f, 19f - phase, 21.2f, 12f); pen.stroke(2.2f)
-                    }
+                } else if (kind == "silk") {
+                    // A ribbon folding back on itself.
+                    pen.begin(); pen.moveTo(3f, 10.3f); pen.cubicTo(6f + phase, 3f, 21f, 2.9f, 17f, 8.6f)
+                    pen.cubicTo(14f, 12.4f, 5f, 12f, 5f, 16.6f); pen.cubicTo(5f, 20.9f, 17f - phase, 19.3f, 21f, 12.8f)
+                    pen.stroke(2.15f)
+                } else {
+                    pen.begin(); pen.moveTo(2.5f, 12f); pen.cubicTo(5.8f, 3f + phase, 8.7f, 3f + phase, 12f, 12f)
+                    pen.cubicTo(15.3f, 21f - phase, 18.2f, 21f - phase, 21.5f, 12f); pen.stroke(2.1f)
                 }
             }
             "neon" -> {
-                val flick = 1f - .55f * hop(f, .05f, .12f) + .35f * hop(f, .2f, .2f)
-                pen.begin(); pen.moveTo(3.2f, 15f); pen.lineTo(7.6f, 8.6f); pen.lineTo(12f, 15f); pen.lineTo(16.4f, 8.6f); pen.lineTo(20.8f, 13f)
-                pen.stroke(4.8f, .18f * flick); pen.stroke(2.15f, min(1f, flick))
+                val flick = 1f - 0.55f * hop(f, 0.05f, 0.12f) + 0.35f * hop(f, 0.2f, 0.2f)
+                pen.begin(); pen.moveTo(3f, 13f); pen.lineTo(7f, 13f); pen.lineTo(10f, 5f); pen.lineTo(14f, 19f); pen.lineTo(17f, 11f); pen.lineTo(21f, 11f)
+                pen.stroke(4.8f + 1.2f * active, (0.18f + 0.16f * active) * flick); pen.stroke(2.15f, min(1f, flick))
             }
             "ember" -> {
-                val flick = hop(f, 0f, .3f) - .5f * hop(f, .3f, .3f)
-                pen.scale(1f - .05f * flick, 1f + .12f * flick, 12f, 20.2f)
-                pen.begin(); pen.moveTo(12f, 3.4f); pen.cubicTo(16f, 7.8f, 18.2f, 11f, 18.2f, 14.3f)
-                pen.cubicTo(18.2f, 17.8f, 15.4f, 20.4f, 12f, 20.4f); pen.cubicTo(8.6f, 20.4f, 5.8f, 17.8f, 5.8f, 14.3f)
-                pen.cubicTo(5.8f, 11.6f, 7.4f, 9.6f, 9f, 8.4f); pen.cubicTo(9.4f, 10.6f, 10.4f, 11.5f, 11.5f, 11.9f)
-                pen.cubicTo(10.8f, 9f, 11f, 6.2f, 12f, 3.4f); pen.close(); pen.fill()
+                twinkle(pen, 19.65f, 5.25f, 2.75f, s)
+                val flick = hop(f, 0f, 0.3f) - 0.5f * hop(f, 0.3f, 0.3f)
+                pen.scale(1f - 0.05f * flick, 1f + 0.12f * flick, 12f, 20.2f)
+                pen.begin(); pen.moveTo(10.6f, 2.4f)
+                pen.cubicTo(11.7f, 8f, 4.6f, 10f, 4.6f, 15f)
+                pen.cubicTo(4.6f, 18.5f, 7.5f, 21.4f, 12f, 21.4f)
+                pen.cubicTo(17.5f, 21.4f, 21f, 16.6f, 18.6f, 10.6f)
+                pen.quadTo(17.8f, 12.5f, 16.1f, 13.1f)
+                pen.cubicTo(17.7f, 8.1f, 14.9f, 4f, 10.6f, 2.4f); pen.close()
+                // Opposite winding punches the smaller flame through the silhouette.
+                pen.moveTo(12f, 19.2f); pen.cubicTo(10.5f, 19.2f, 9.4f, 18.2f, 9.4f, 16.7f)
+                pen.quadTo(9.4f, 14.8f, 12.6f, 11.5f)
+                pen.cubicTo(12.2f, 14.5f, 14.6f, 15.1f, 14.6f, 16.8f)
+                pen.quadTo(14.6f, 19.2f, 12f, 19.2f); pen.close(); pen.fill()
             }
             "refraction" -> {
-                pen.rotate(7f * wobble(f, 0f, .7f), 12f, 12f)
-                pen.begin(); pen.moveTo(4.6f, 9.4f); pen.lineTo(8.4f, 4.6f); pen.lineTo(15.6f, 4.6f); pen.lineTo(19.4f, 9.4f)
-                pen.lineTo(12f, 19.8f); pen.close(); pen.fill(.2f); pen.stroke(2f)
+                twinkle(pen, 20.25f, 4f, 2.7f, s)
+                pen.rotate(7f * wobble(f, 0f, 0.7f), 12f, 12f)
+                pen.begin(); pen.moveTo(2.8f, 9.4f); pen.lineTo(7.2f, 4f); pen.lineTo(16.8f, 4f); pen.lineTo(21.2f, 9.4f)
+                pen.lineTo(12f, 19.8f); pen.close(); pen.fill(0.2f + 0.24f * active); pen.stroke(2f)
                 pen.begin()
-                pen.moveTo(4.6f, 9.4f); pen.lineTo(19.4f, 9.4f)
-                pen.moveTo(8.4f, 4.6f); pen.lineTo(12f, 9.4f); pen.lineTo(15.6f, 4.6f)
+                pen.moveTo(2.8f, 9.4f); pen.lineTo(21.2f, 9.4f)
+                pen.moveTo(7.2f, 4f); pen.lineTo(12f, 9.4f); pen.lineTo(16.8f, 4f)
                 pen.moveTo(12f, 9.4f); pen.lineTo(12f, 19.8f)
-                pen.stroke(1.4f, .58f)
+                pen.stroke(1.4f, 0.58f)
             }
         }
         pen.restore()
     }
 
-    /** Play splits into two quads inset by 0.75 (half of solid(1.5)) so pause bars have a crisp 4.0u gap. */
-    private val PLAY_QUADS = floatArrayOf(
-        6.95f, 5.55f, 12.8f, 8.775f, 12.8f, 15.225f, 6.95f, 18.45f,
-        12.8f, 8.775f, 18.65f, 12f, 18.65f, 12f, 12.8f, 15.225f,
-    )
-    private val PAUSE_QUADS = floatArrayOf(
-        6.55f, 5.55f, 9.25f, 5.55f, 9.25f, 18.45f, 6.55f, 18.45f,
-        14.75f, 5.55f, 17.45f, 5.55f, 17.45f, 18.45f, 14.75f, 18.45f,
-    )
-    private val SLIDER_KNOB = floatArrayOf(8.2f, 15.8f)
-    private val EQ_KNOB = floatArrayOf(14.4f, 8.4f, 12.8f)
-    private val PLAYING = floatArrayOf(6.6f, 13.8f, 9.8f)
-    private val COLUMNS = floatArrayOf(10.4f, 15.4f, 7.6f)
-    private val AURORA = floatArrayOf(1f, .72f, .45f)
-    private val PLAYLIST_HEADS = floatArrayOf(20.8f, 15.4f, 10.6f)
-    private val MUSIC_BEAM = floatArrayOf(8.4f, 5.8f, 19.8f, 3.8f, 19.8f, 6.4f, 8.4f, 8.4f)
-    private val SPEAKER_POLY = floatArrayOf(3.4f, 9.2f, 7f, 9.2f, 11.2f, 5.4f, 11.2f, 18.6f, 7f, 14.8f, 3.4f, 14.8f)
-    /** Queue rows below the play wedge: left, top, bottom, resting opacity. */
-    /** The queue's waiting songs: centre y, bar end, resting opacity. */
-    private val QUEUE_NEXT = listOf(floatArrayOf(12.2f, 21f, .6f), floatArrayOf(18.6f, 18f, .4f))
+    private val EQ_KNOB = floatArrayOf(14.5f, 8f, 12f)
+    private val PLAYING = floatArrayOf(8f, 15f, 11f, 6f)
+    private val AURORA = floatArrayOf(1f, 0.8f, 0.6f)
+    private val COLUMNS = floatArrayOf(10f, 16f, 12f)
+    private val PLAYLIST_HEADS = floatArrayOf(20.8f, 12.6f, 9.7f)
+
     private const val DIAGONAL = .70710677f
-    private const val LOOP_SAMPLES = 72
     private const val S_SCALE = 20.2f / 610f
 
     /** GitHub's mark, in its own 24-unit box. */
@@ -692,68 +728,31 @@ object StayIcons {
         "L515 418C470 418 452 448 458 470C462 486 478 493 495 493L690 493C715 495 722 515 715 535" +
         "C700 570 650 640 560 680C520 698 470 702 430 702L232 702L365 592L490 592C540 592 568 565 572 540" +
         "C574 522 560 512 540 512L198 512Z"
-    private operator fun FloatArray.component5() = this[4]
 
     /** A chevron: winds back, dashes forward stretched thin, then recoils softly before settling. */
     private fun chevron(pen: IconPen, p: Float, f: Float) {
-        val go = windup(f, 0f, .45f)
-        val x = -.9f * p + 2.8f * go - .55f * hop(f, .45f, .25f)
+        val go = windup(f, 0f, 0.45f)
+        val x = -0.9f * p + 2.8f * go - 0.55f * hop(f, 0.45f, 0.25f)
         val reach = 1.2f * max(0f, go)
-        pen.begin(); pen.moveTo(9.2f + x - reach, 5.4f + reach * .5f); pen.lineTo(15.4f + x, 12f); pen.lineTo(9.2f + x - reach, 18.6f - reach * .5f)
-        pen.stroke(2.2f)
+        pen.begin(); pen.moveTo(9f + x - reach, 5.4f + reach * 0.5f); pen.lineTo(15f + x, 12f); pen.lineTo(9f + x - reach, 18.6f - reach * 0.5f)
+        pen.stroke(2.1f)
     }
 
-    /** Sleek magnifying lens: consistent stroke ring joined seamlessly to its handle. */
-    private fun lens(pen: IconPen, cx: Float, cy: Float, r: Float, glass: Float) {
-        pen.begin(); pen.circle(cx, cy, r)
-        if (glass > 0f) pen.fill(glass)
-        pen.stroke(2.15f)
-        val hx = cx + r * DIAGONAL; val hy = cy + r * DIAGONAL
-        pen.begin(); pen.moveTo(hx, hy); pen.lineTo(hx + 4.4f, hy + 4.4f); pen.stroke(2.35f)
+    private fun arrow(pen: IconPen, x: Float, y: Float, r: Float, weight: Float) {
+        pen.begin(); pen.moveTo(x - r, y - r); pen.lineTo(x, y); pen.lineTo(x - r, y + r); pen.stroke(weight)
     }
 
-    /** One of the S's bars from [x0] to [x1], with optional bevelled ends on StaySound's angle. */
+    /** A rounded lead-in and a cut following the S terminal. */
+    private fun trackLine(pen: IconPen, x: Float, end: Float, y: Float, h: Float) {
+        val r = h / 2f
+        pen.begin(); pen.arc(x + r, y, r, 90f, 180f)
+        pen.lineTo(end, y - r); pen.lineTo(end - CUT * h, y + r); pen.close(); pen.fill()
+    }
+
     private fun slab(pen: IconPen, x0: Float, x1: Float, y: Float, h: Float, cutLeft: Boolean, cutRight: Boolean, ratio: Float = CUT) {
         val k = h * ratio
         pen.begin(); pen.moveTo(x0 + (if (cutLeft) k else 0f), y); pen.lineTo(x1, y)
         pen.lineTo(x1 - (if (cutRight) k else 0f), y + h); pen.lineTo(x0, y + h); pen.close()
-    }
-
-    /** Crisp compact vinyl badge with clear negative space at 24px (no muddy rim-groove collisions). */
-    /** The lit part of a mic grille: the circle left of the chord at x = cx + edge (all of it once edge reaches r). */
-    private fun micSweep(pen: IconPen, cx: Float, cy: Float, r: Float, edge: Float) {
-        if (edge <= -r) return
-        pen.begin()
-        if (edge >= r) { pen.circle(cx, cy, r); pen.fill(); return }
-        val half = Math.toDegrees(kotlin.math.acos((edge / r).toDouble())).toFloat()
-        pen.arc(cx, cy, r, half, 360f - 2f * half); pen.close(); pen.fill()
-    }
-    private fun miniDisc(pen: IconPen, cx: Float, cy: Float, r: Float, turn: Float) {
-        pen.begin(); pen.circle(cx, cy, r); pen.fill(.14f); pen.stroke(1.9f)
-        pen.begin(); pen.circle(cx, cy, 1.25f); pen.fill()
-        pen.begin(); pen.arc(cx, cy, r * .62f, 200f + turn, 56f); pen.stroke(1.05f, .65f)
-    }
-
-    /** Vinyl disc emerging to the right of x = [clipX]: draws only the visible arcs so it never bleeds into the sleeve. */
-    private fun clippedVinyl(pen: IconPen, cx: Float, cy: Float, r: Float, clipX: Float, turn: Float, tint: Float) {
-        val ratio = ((clipX - cx) / r).coerceIn(-.98f, .98f)
-        val half = (acos(ratio.toDouble()) * 180.0 / PI).toFloat()
-        pen.begin(); pen.arc(cx, cy, r, -half, 2f * half); pen.close(); pen.fill(.12f + .1f * tint)
-        pen.begin(); pen.arc(cx, cy, r, -half, 2f * half); pen.stroke(2f)
-        val gr = r * .62f
-        val gRatio = ((clipX - cx) / gr).coerceIn(-.95f, .95f)
-        val gHalf = (acos(gRatio.toDouble()) * 180.0 / PI).toFloat()
-        val raw = (((turn % 360f) + 360f) % 360f) - 180f
-        val a0 = max(-gHalf + 10f, min(gHalf - 44f, -22f + raw * .14f))
-        val sweep = min(44f, gHalf - a0 - 6f)
-        if (sweep > 12f) {
-            pen.begin(); pen.arc(cx, cy, gr, a0, sweep); pen.stroke(1.3f, .65f)
-        }
-        if (cx > clipX + .4f) {
-            val lr = 1.25f
-            val vis = clamp01((cx - (clipX + .4f)) / .8f)
-            pen.begin(); pen.circle(cx, cy, lr); pen.fill(.85f * vis)
-        }
     }
 
     /** Pure-fill polygon with smooth quadratic corner fillets (zero double-alpha stroke halo). */
@@ -782,53 +781,43 @@ object StayIcons {
         roundedPoly(pen, floatArrayOf(ax, ay, tipX, tipY, bx, by), radius, opacity)
     }
 
-    /** A crisp open chevron sitting on a circle at [angle], optically tucked 10° into the arc curvature. */
-    private fun chevronOnCircle(pen: IconPen, cx: Float, cy: Float, r: Float, angle: Float, size: Float, strokeWidth: Float) {
-        val a = Math.toRadians(angle.toDouble()); val c = cos(a).toFloat(); val s = sin(a).toFloat()
-        val ex = cx + r * c; val ey = cy + r * s
-        pen.save(); pen.translate(ex, ey); pen.rotate(angle + 80f, 0f, 0f)
-        pen.begin(); pen.moveTo(-size, -size); pen.lineTo(.2f, 0f); pen.lineTo(-size, size); pen.stroke(strokeWidth)
-        pen.restore()
+    private fun speaker(pen: IconPen) {
+        pen.begin(); pen.moveTo(3.8f, 8.3f); pen.lineTo(6.2f, 8.3f); pen.lineTo(10.6f, 4.6f)
+        pen.quadTo(12f, 3.5f, 12f, 5.4f); pen.lineTo(12f, 18.6f)
+        pen.quadTo(12f, 20.5f, 10.6f, 19.4f); pen.lineTo(6.2f, 15.7f); pen.lineTo(3.8f, 15.7f)
+        pen.quadTo(2.1f, 15.7f, 2.1f, 14f); pen.lineTo(2.1f, 10f); pen.quadTo(2.1f, 8.3f, 3.8f, 8.3f)
+        pen.close(); pen.fill()
     }
-
-    private fun speaker(pen: IconPen) = roundedPoly(pen, SPEAKER_POLY, 1.05f, 1f)
 
     private fun notehead(pen: IconPen, cx: Float, cy: Float) {
-        pen.save(); pen.translate(cx, cy); pen.rotate(-20f, 0f, 0f); pen.scale(1f, .76f, 0f, 0f)
-        pen.begin(); pen.circle(0f, 0f, 2.85f); pen.fill()
-        pen.restore()
-    }
-
-    /** The repeat loop (a stadium rounded rect) walked clockwise from its top-left straight: x, y and tangent angle at [u] laps. */
-    private fun loopPoint(u: Float): Triple<Float, Float, Float> {
-        val x0 = 3.8f; val y0 = 5.8f; val x1 = 20.2f; val y1 = 18.2f; val r = 4.4f
-        val w = x1 - x0 - 2 * r; val h = y1 - y0 - 2 * r; val q = (PI * r / 2).toFloat()
-        val total = 2 * w + 2 * h + 4 * q
-        var d = (((u % 1f) + 1f) % 1f) * total
-        val parts = arrayOf(
-            floatArrayOf(0f, w, x0 + r, y0, 0f), floatArrayOf(1f, q, x1 - r, y0 + r, -90f), floatArrayOf(0f, h, x1, y0 + r, 90f),
-            floatArrayOf(1f, q, x1 - r, y1 - r, 0f), floatArrayOf(0f, w, x1 - r, y1, 180f), floatArrayOf(1f, q, x0 + r, y1 - r, 90f),
-            floatArrayOf(0f, h, x0, y1 - r, 270f), floatArrayOf(1f, q, x0 + r, y0 + r, 180f),
-        )
-        for ((arc, length, ox, oy, angle) in parts) {
-            if (d <= length) {
-                if (arc == 1f) {
-                    val theta = Math.toRadians((angle + 90f * d / length).toDouble())
-                    return Triple(ox + r * cos(theta).toFloat(), oy + r * sin(theta).toFloat(), angle + 90f * d / length + 90f)
-                }
-                val rad = Math.toRadians(angle.toDouble())
-                return Triple(ox + d * cos(rad).toFloat(), oy + d * sin(rad).toFloat(), angle)
-            }
-            d -= length
-        }
-        return Triple(x0 + r, y0, 0f)
+        pen.save(); pen.translate(cx, cy); pen.rotate(-18f, 0f, 0f); pen.scale(1f, 0.78f, 0f, 0f)
+        pen.begin(); pen.circle(0f, 0f, 3.52f); pen.fill(); pen.restore()
     }
 
     private fun heart(pen: IconPen) {
-        pen.moveTo(12f, 20f)
-        pen.cubicTo(5.6f, 15.6f, 3.2f, 12.2f, 3.2f, 8.8f); pen.cubicTo(3.2f, 6f, 5.3f, 4f, 7.8f, 4f)
-        pen.cubicTo(9.6f, 4f, 11f, 5f, 12f, 6.5f); pen.cubicTo(13f, 5f, 14.4f, 4f, 16.2f, 4f)
-        pen.cubicTo(18.7f, 4f, 20.8f, 6f, 20.8f, 8.8f); pen.cubicTo(20.8f, 12.2f, 18.4f, 15.6f, 12f, 20f); pen.close()
+        pen.moveTo(12f, 6.6f)
+        pen.cubicTo(8.8f, 2f, 2.6f, 4f, 2.6f, 9.3f)
+        pen.cubicTo(2.6f, 13.9f, 7.4f, 17.8f, 11.1f, 20f)
+        pen.quadTo(12f, 20.55f, 12.9f, 20f)
+        pen.cubicTo(16.6f, 17.8f, 21.4f, 13.9f, 21.4f, 9.3f)
+        pen.cubicTo(21.4f, 4f, 15.2f, 2f, 12f, 6.6f); pen.close()
+    }
+
+    // A four-point glint opens from its centre and tucks back into the glyph on release.
+    private fun twinkle(pen: IconPen, x: Float, y: Float, r: Float, state: Float) {
+        if (state <= 0f) return
+        val t = clamp01(state)
+        val size = r * (t + 0.45f * between(t) + 1.35f * (state - t))
+        pen.save(); pen.rotate(-55f * (1f - t), x, y)
+        pen.begin(); sparkPath(pen, x, y, size); pen.fill(t)
+        pen.restore()
+    }
+
+    private fun sparkPath(pen: IconPen, x: Float, y: Float, r: Float) {
+        val c = 0.24f * r
+        pen.moveTo(x, y - r)
+        pen.quadTo(x + c, y - c, x + r, y); pen.quadTo(x + c, y + c, x, y + r)
+        pen.quadTo(x - c, y + c, x - r, y); pen.quadTo(x - c, y - c, x, y - r); pen.close()
     }
 
     private fun star(pen: IconPen, x: Float, y: Float, r: Float) {

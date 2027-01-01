@@ -105,4 +105,12 @@ class DetailCatalogTest {
     @Test(expected = org.json.JSONException::class) fun malformedCatalogCanBeSurfacedAsRetryableError() {
         DetailCatalog("not json")
     }
+
+    @Test fun shuffleKeepsTheWholePageAndArtistOnlyOpensFromItsAlbum() {
+        val page = catalog(listOf(song("a"), song("b")), listOf(album("album", "a", "b")), listOf(artist())).album()
+        assertEquals(listOf("a", "b"), page.action("shuffle", "b")!!.trackIds)
+        assertNull(page.action("shuffle", "missing"))
+        assertEquals("artist", page.action("artist", "artist")!!.id)
+        assertNull(page.action("artist", "other"))
+    }
 }

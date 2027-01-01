@@ -17,8 +17,14 @@ const DB_NAME = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
   : 'staysound_lyrics_cache_v3';
 const STORE = 'candidates';
 
-/** Keeps the cache bounded; the oldest entries are dropped past this count. */
-const MAX_ENTRIES = 80;
+/**
+ * The desktop app keeps every letter it finds so the library stays readable
+ * offline (~50 KB per track). Browsers share a tighter origin quota, so there
+ * the oldest entries are dropped past this count.
+ */
+const MAX_ENTRIES = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+  ? Number.POSITIVE_INFINITY
+  : 80;
 
 export interface CachedLyricsCandidate {
   id: string;
@@ -93,11 +99,23 @@ export async function readCachedLyrics(trackKey: string): Promise<CachedLyricsEn
   }
 }
 
+export async function listCachedLyricsKeys(): Promise<string[]> {
+  const db = await openDb();
+  if (!db) return [];
+  try {
+    const store = db.transaction(STORE, 'readonly').objectStore(STORE);
+    return ((await promisifyRequest(store.getAllKeys())) ?? []) as string[];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Drops the oldest entries once the cache grows past {@link MAX_ENTRIES}.
  * Runs inside the caller's write transaction so a prune can never race a put.
  */
 function pruneOldest(store: IDBObjectStore): void {
+  if (!Number.isFinite(MAX_ENTRIES)) return;
   const countRequest = store.count();
   countRequest.onsuccess = () => {
     const excess = countRequest.result - MAX_ENTRIES;

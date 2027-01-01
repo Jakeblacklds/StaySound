@@ -9,12 +9,12 @@ export type KaraokeGenre = 'pop' | 'rock' | 'reggaeton' | 'folk' | 'disco' | 'el
 export interface KaraokeCapabilities {
   demucsReady: boolean;
   transcriptionReady: boolean;
-  alignmentReady: boolean;
   geminiConfigured: boolean;
   pythonVersion: string | null;
 }
 
 export interface KaraokeProgress {
+  scan?: { elapsedMs: number; totalMs: number; pass: 1 | 2; line: number | null } | null;
   stage: 'runtime' | 'separation' | string;
   progress: number;
   detail: string;
@@ -32,7 +32,6 @@ export interface KaraokeStems {
 }
 
 export type LocalLyricsLanguage = 'auto' | 'en-es' | 'es' | 'en';
-export type LyricsAlignmentEngine = 'mfa' | 'qwen-sofa';
 
 export interface LyricsLanguageHint {
   text: string;
@@ -48,8 +47,11 @@ export interface GeneratedLyricsWord {
   syllables?: GeneratedLyricsSyllable[];
   /** A backing vocal ("coro"), rendered small under the lead line. */
   background?: boolean;
-  /** Split into syllables by hand: always filled syllable by syllable. */
+  /** Split into timed syllables: always filled syllable by syllable. */
   syllabic?: boolean;
+  timingSource?: 'music-sylla' | 'sylla-background' | 'manual';
+  timingReview?: 'disagreement' | 'repeat' | 'duration' | 'backing';
+  timingDeltaMs?: number;
 }
 
 export interface GeneratedLyricsSyllable {
@@ -73,7 +75,7 @@ export interface GeneratedLyricsLine {
   text: string;
   startMs: number;
   endMs: number;
-  /** Per-line language used by the bilingual MFA pass. */
+  /** Language metadata on previously saved lyrics. */
   language?: 'en' | 'es' | null;
   words: GeneratedLyricsWord[];
 }
@@ -97,7 +99,7 @@ export interface GeneratedLyrics {
  */
 export function generatedWordDisplayParts(word: GeneratedLyricsWord): GeneratedLyricsSyllable[] {
   const syllables = word.syllables ?? [];
-  // A word the user split by hand is shown exactly as split.
+  // Explicit manual and acoustically supported splits are rendered as saved.
   if (word.syllabic && syllables.length > 1 && syllables.every(syllable => (
     syllable.endMs > syllable.startMs && syllable.startMs >= word.startMs && syllable.endMs <= word.endMs
   ))) {
@@ -227,7 +229,6 @@ export async function getKaraokeCapabilities(): Promise<KaraokeCapabilities> {
     return {
       demucsReady: false,
       transcriptionReady: false,
-      alignmentReady: false,
       geminiConfigured: false,
       pythonVersion: null,
     };
@@ -264,12 +265,8 @@ export async function transcribeKaraokeVocals(
   return invoke<GeneratedLyrics>('transcribe_karaoke_vocals', { path, language, languageHints });
 }
 
-export async function saveLocalGeneratedLyrics(
-  path: string,
-  lyrics: GeneratedLyrics,
-  engine: LyricsAlignmentEngine = 'mfa',
-): Promise<GeneratedLyrics> {
-  return invoke<GeneratedLyrics>('save_local_generated_lyrics', { path, lyrics, engine });
+export async function previewLocalLyrics(path: string, lyrics: GeneratedLyrics): Promise<GeneratedLyrics> {
+  return invoke<GeneratedLyrics>('preview_local_lyrics', { path, lyrics });
 }
 
 export async function persistLocalGeneratedLyrics(

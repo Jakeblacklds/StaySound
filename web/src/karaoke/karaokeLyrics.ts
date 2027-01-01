@@ -1,3 +1,4 @@
+import { isBackingOnly } from './candidateLyrics';
 import type { Track } from '@staysound/types/audio';
 import {
   generatedLineLayers,
@@ -417,7 +418,7 @@ function playerLineToWords(
   lineEnd: number,
 ): KaraokeWord[] {
   const syllables = [
-    ...(line.text ?? []).map(syllable => ({ syllable, background: Boolean(line.background) })),
+    ...(line.text ?? []).map(syllable => ({ syllable, background: isBackingOnly(line) })),
     ...(line.backgroundText ?? []).map(syllable => ({ syllable, background: true })),
   ].filter(({ syllable }) => Boolean(syllable.text?.trim()));
   if (!syllables.length) return [];

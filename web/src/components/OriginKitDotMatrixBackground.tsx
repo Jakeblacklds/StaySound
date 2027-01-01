@@ -1,13 +1,19 @@
 import DottedBackground, {
   type DottedAudioSignal,
 } from '@staysound/components/originkit/ui/dotmatrix';
-import { type RefObject, useMemo, useRef } from 'react';
+import { type RefObject, useMemo, useRef, useSyncExternalStore } from 'react';
 import { useBeatCssVars, useBeatSignal } from '../audio/useBeatSignal';
 import { perfProbe } from '../debug/perfProbe';
 import type { WebDynamicPalette } from '../library/dynamicColors';
 
 /** How much of the eased beat reaches the field. */
 const AMBIENT_PULSE = 0.8;
+
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+function subscribeMotion(update: () => void) {
+  reducedMotion.addEventListener('change', update);
+  return () => reducedMotion.removeEventListener('change', update);
+}
 
 export type DotMatrixVariant = 'player' | 'ambient';
 
@@ -47,12 +53,12 @@ interface VariantTuning {
 
 const TUNING: Record<DotMatrixVariant, VariantTuning> = {
   player: {
-    frequency: 1,
-    speed: 2.4,
-    cellSize: 20,
+    frequency: 1.55,
+    speed: 1.65,
+    cellSize: 14,
     gamma: 4,
-    paletteBias: 10,
-    reactivity: 1,
+    paletteBias: 7,
+    reactivity: 0.68,
     fps: 60,
     maxDpr: 2,
     alpha: ['E8', 'B8'],
@@ -98,6 +104,7 @@ export function OriginKitDotMatrixBackground({
   paused = false,
 }: OriginKitDotMatrixBackgroundProps) {
   const tuning = TUNING[variant];
+  const still = useSyncExternalStore(subscribeMotion, () => reducedMotion.matches);
   // The reactor's signal object outlives any single mount, so the shader can
   // keep this reference even across a StrictMode remount.
   const signal = useBeatSignal(isPlaying, motionKey);
@@ -105,6 +112,7 @@ export function OriginKitDotMatrixBackground({
   // surface tension in one frame and the whole pattern jumped; it gets the
   // eased pulse instead, so the beat swells the blobs rather than hitting them.
   const audioSignalRef = useRef<DottedAudioSignal>({
+    get accent() { return variant === 'player' ? signal.pulse : 0; },
     get bass() { return signal.bass; },
     get mid() { return signal.mid; },
     get treble() { return signal.treble; },
@@ -137,7 +145,7 @@ export function OriginKitDotMatrixBackground({
         reactivity={tuning.reactivity}
         fps={tuning.fps}
         maxDpr={tuning.maxDpr}
-        paused={paused}
+        paused={paused || still || !isPlaying}
         onSlowFrame={reportSlowSubmit[variant]}
       />
     </div>

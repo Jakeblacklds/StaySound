@@ -14,7 +14,7 @@ type TrackActionOptions = {
 
 function getNextPlaylistName(playlists: Playlist[]): string {
   const count = playlists.length + 1;
-  return `My Playlist ${count}`;
+  return `Playlist ${count}`;
 }
 
 export function openTrackActionsMenu({
@@ -59,7 +59,7 @@ export function openTrackActionsMenu({
         icon: 'Playlist',
         onPress: () => {
           const playlistName = getNextPlaylistName(sortedPlaylists);
-          const playlistId = createPlaylist(playlistName, 'Created from quick add');
+          const playlistId = createPlaylist(playlistName);
           addToPlaylist(playlistId, track.id);
         },
       },
@@ -74,7 +74,6 @@ export function openTrackActionsMenu({
 
     useUIStore.getState().openActionSheet({
       title: 'Agregar a playlist',
-      subtitle: 'Elige una playlist de destino',
       actions,
       track,
     });

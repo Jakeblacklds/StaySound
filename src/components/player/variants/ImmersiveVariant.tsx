@@ -1,8 +1,9 @@
 import { Track } from '@/src/types/audio';
 import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import Animated, { Easing, interpolate, interpolateColor, runOnJS, useAnimatedReaction, useAnimatedStyle, useDerivedValue, useSharedValue, withSpring, withSequence, withTiming } from 'react-native-reanimated';
+import Animated, { Easing, interpolate, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { ToggleStayIcon } from '../../ui/ToggleStayIcon';
 import { AnimatedFavoriteButton } from '../parts/PlayerButtons';
 import { playerStyles as styles } from '../playerStyles';
 import { ProgressSlider } from '../ProgressSlider';
@@ -28,6 +29,7 @@ interface ImmersiveVariantProps {
     nextIcon: string;
     previousIcon: string;
     showLyrics: boolean;
+    queueVisible: boolean;
     lrcPreviewText?: string;
     lrcPreviousText?: string;
     lrcNextText?: string;
@@ -135,13 +137,8 @@ const PlayPauseGlyph = React.memo(function PlayPauseGlyph({
     );
 });
 
-/* ------------------------------------------------------------------ *
- *  ActiveGlyph — naked toggle glyph (shuffle / repeat). Animates its
- *  color between an inactive ghost and the album accent, and gives a
- *  little spring "pop" the moment it becomes active.
- * ------------------------------------------------------------------ */
 const ActiveGlyph = React.memo(function ActiveGlyph({
-    name,
+    kind,
     size,
     active,
     activeColor,
@@ -151,7 +148,7 @@ const ActiveGlyph = React.memo(function ActiveGlyph({
     accessibilityState,
     style,
 }: {
-    name: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+    kind: React.ComponentProps<typeof ToggleStayIcon>['kind'];
     size: number;
     active: boolean;
     activeColor: string;
@@ -162,38 +159,9 @@ const ActiveGlyph = React.memo(function ActiveGlyph({
     style?: any;
 }) {
     const pressed = useSharedValue(0);
-    const activeProgress = useSharedValue(active ? 1 : 0);
-    const pop = useSharedValue(0);
-    const firstRun = useRef(true);
-
-    useEffect(() => {
-        activeProgress.value = withTiming(active ? 1 : 0, {
-            duration: 220,
-            easing: Easing.out(Easing.cubic),
-        });
-        // Pop only when turning ON, and never on the very first mount.
-        if (!firstRun.current && active) {
-            pop.value = withSequence(
-                withTiming(1, { duration: 130, easing: Easing.out(Easing.quad) }),
-                withSpring(0, { damping: 9, stiffness: 240, mass: 0.5 }),
-            );
-        }
-        firstRun.current = false;
-    }, [active, activeProgress, pop]);
-
-    const iconColor = useDerivedValue(() =>
-        interpolateColor(activeProgress.value, [0, 1], [inactiveColor, activeColor]),
-    );
-    const [resolvedColor, setResolvedColor] = useState(active ? activeColor : inactiveColor);
-    useAnimatedReaction(
-        () => iconColor.value,
-        (c) => runOnJS(setResolvedColor)(c),
-        [inactiveColor, activeColor],
-    );
-
     const aStyle = useAnimatedStyle(() => ({
         transform: [
-            { scale: interpolate(pressed.value, [0, 1], [1, 0.84]) * interpolate(pop.value, [0, 1], [1, 1.28]) },
+            { scale: interpolate(pressed.value, [0, 1], [1, 0.84]) },
         ],
         opacity: interpolate(pressed.value, [0, 1], [1, 0.6]),
     }));
@@ -210,7 +178,7 @@ const ActiveGlyph = React.memo(function ActiveGlyph({
             style={style}
         >
             <Animated.View style={aStyle}>
-                <MaterialCommunityIcons name={name} size={size} color={resolvedColor} />
+                <ToggleStayIcon kind={kind} size={size} active={active} activeColor={activeColor} inactiveColor={inactiveColor} />
             </Animated.View>
         </Pressable>
     );
@@ -334,6 +302,7 @@ export function ImmersiveVariant({
     onPrimaryColor,
     trackTechLabel,
     showLyrics,
+    queueVisible,
     lrcPreviewText,
     lrcPreviousText,
     lrcNextText,
@@ -461,7 +430,7 @@ export function ImmersiveVariant({
                     {/* Transport — naked glyphs: shuffle · prev · play · next · repeat */}
                     <View style={styles.transportMinimal}>
                         <ActiveGlyph
-                            name="shuffle"
+                            kind="shuffle"
                             size={24}
                             active={shuffleEnabled}
                             activeColor={accentColor}
@@ -495,7 +464,7 @@ export function ImmersiveVariant({
                             style={styles.transportSide}
                         />
                         <ActiveGlyph
-                            name={repeatMode === 'one' ? 'repeat-once' : 'repeat'}
+                            kind={repeatMode === 'one' ? 'repeat-one' : 'repeat'}
                             size={24}
                             active={repeatMode !== 'off'}
                             activeColor={accentColor}
@@ -515,18 +484,24 @@ export function ImmersiveVariant({
 
                     {/* Footer — three quiet actions */}
                     <View style={styles.footerMinimal}>
-                        <Glyph
-                            name="playlist-play"
+                        <ActiveGlyph
+                            kind="queue"
                             size={24}
-                            color={textColor + 'A8'}
+                            active={queueVisible}
+                            activeColor={accentColor}
+                            inactiveColor={textColor + 'A8'}
+                            accessibilityState={{ selected: queueVisible }}
                             onPress={onOpenQueue}
                             accessibilityLabel="Ver cola de reproducción"
                             style={styles.footerBtn}
                         />
-                        <Glyph
-                            name="playlist-music"
+                        <ActiveGlyph
+                            kind="lyrics"
                             size={24}
-                            color={showLyrics ? accentColor : textColor + 'A8'}
+                            active={showLyrics}
+                            activeColor={accentColor}
+                            inactiveColor={textColor + 'A8'}
+                            accessibilityState={{ selected: showLyrics }}
                             onPress={onToggleLyrics}
                             accessibilityLabel={showLyrics ? 'Ocultar letras' : 'Mostrar letras'}
                             style={styles.footerBtn}

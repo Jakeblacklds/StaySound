@@ -95,7 +95,8 @@ internal class PlayerControl(context: Context, name: String, size: Float, label:
     private val flourish = ChromeMotion(1f) { glyph?.flourish = it; icon.flourish = it }
     /** Catalogue-drawn controls animate themselves instead of scaling/dimming the icon. */
     private val drawn get() = glyph != null || icon.kind != null
-    private val holdsPose get() = StayIcons.holdsState(glyph?.let { StayIcons.resolve(it.kind) } ?: icon.kind)
+    private val selectableAction get() = icon.kind in StayIcons.SELECTABLE_ACTIONS
+    private val holdsPose get() = selectableAction || StayIcons.holdsState(glyph?.let { StayIcons.resolve(it.kind) } ?: icon.kind)
     var lyricsControl = false
     var pressedScale = .9f
     var toggleControl = false
@@ -145,7 +146,7 @@ internal class PlayerControl(context: Context, name: String, size: Float, label:
         active = value; button.isSelected = value
         if (first) toggle.snap(if (value) 1f else 0f)
         // Icons that hold a pose (shuffle crossing, repeat closing, the heart filling) spring into it.
-        else if (holdsPose) toggle.spring(if (value) 1f else 0f, if (value) 19f else 31f, 300f, 1f)
+        else if (holdsPose) toggle.spring(if (value) 1f else 0f, if (value) 17f else 27f, 300f, 1f, retune = true)
         else if(lyricsControl) toggle.spring(if(value)1f else 0f,18f,260f,.6f)
         else toggle.timing(if (value) 1f else 0f, 220, true)
         if (becoming && toggleControl && !lyricsControl && !holdsPose) pop.timing(1f, 130) { pop.spring(0f, 9f, 240f, 0.5f) }
@@ -175,7 +176,7 @@ internal class PlayerControl(context: Context, name: String, size: Float, label:
         }
         if (icon.kind != null) {
             icon.press = press.value; pause.alpha = 0f
-            if (holdsPose && (toggleControl || favoriteControl)) icon.state = toggle.value
+            if (selectableAction || (holdsPose && (toggleControl || favoriteControl))) icon.state = toggle.value
             icon.scaleX = 1f + pop.value * .28f; icon.scaleY = icon.scaleX
             icon.ink = gammaColor(baseInk, selectedInk, toggle.value)
             return

@@ -7,7 +7,8 @@ import { cloudTrackFromTidal, playResolvedRemoteTrack, resolveRemoteTrackForDown
 import { SoulseekCompressedFallbackError } from '@/src/services/soulseekDownloadService';
 import { commitImportedSpotifyPlaylist, previewSpotifyPlaylistFromUrl } from '@/src/services/spotifyChartsService';
 import { searchTidal, searchTidalCatalogAll } from '@/src/services/tidalService';
-import { useLibraryStore, usePlayerStore } from '@/src/stores';
+import { offerMp3 } from '@/src/services/offerMp3';
+import { useLibraryStore, useNotificationStore, usePlayerStore } from '@/src/stores';
 import { useTheme } from '@/src/theme';
 import { Track } from '@/src/types';
 import type { TidalTrack } from '@/src/types/audio';
@@ -16,7 +17,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import { router, useFocusEffect } from '@/src/navigation/navigation';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Platform, StyleSheet, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
 import { androidTabPageBottom } from '../../components/player/playerLayout';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -99,16 +100,19 @@ export default function NativePlaylistScreen({ screen, id = '' }: { screen: Scre
     };
   }, [cleanupCover]);
   const reply = useCallback((value: Record<string, unknown>) => {
-    if (mounted.current) setResponse(JSON.stringify({ ...value, nonce: `${Date.now()}_${Math.random()}` }));
+    // Anything worth saying goes through the app's own notice; the native view only gets state.
+    const { message, ...state } = value;
+    if (typeof message === 'string' && message) useNotificationStore.getState().showNotification(message, state.tone === 'error' ? 'error' : 'info');
+    if (mounted.current && state.kind) setResponse(JSON.stringify({ ...state, nonce: `${Date.now()}_${Math.random()}` }));
   }, []);
   const members = useMemo(() => screen === 'detail' ? entries(useLibraryStore.getState(), id) : [],
     [playlists, tracks, cloud, screen, id]);
   const catalog = useMemo(() => JSON.stringify({
     playlists: Array.from(playlists.values(), p => ({ id: p.id, name: p.name, description: p.description,
-      artwork: p.artwork, updatedAt: p.updatedAt, readonly: !!p.readonly, entries: screen === 'detail' && p.id === id
+      artwork: p.artwork, updatedAt: p.updatedAt, readonly: !!p.readonly, count: entries(useLibraryStore.getState(), p.id).length, entries: screen === 'detail' && p.id === id
       ? members.map(e => ({ memberId: e.memberId, song: metadata(e.track) })) : [] })),
     library: screen === 'detail' ? Array.from(tracks.values(), metadata) : [],
-  }), [playlists, tracks, members, screen, id]);
+  }), [playlists, tracks, cloud, members, screen, id]);
   const selection = useMemo(() => JSON.stringify({ screen, id }), [screen, id]);
   const appearance = useMemo(() => ({ background: theme.colors.background, surface: theme.colors.surface,
     surfaceVariant: theme.colors.surfaceVariant, primary: theme.colors.primary, secondary: theme.colors.secondary, onPrimary: theme.colors.onPrimary,
@@ -165,10 +169,7 @@ export default function NativePlaylistScreen({ screen, id = '' }: { screen: Scre
       await downloadFromSoulseek(remote);
     } catch (error) {
       if (!(error instanceof SoulseekCompressedFallbackError)) throw error;
-      if (!inBatch) Alert.alert('No hay FLAC', 'Soulseek encontró MP3 para esta canción.', [
-        { text: 'Cancelar', style: 'cancel' },
-        { text: 'Descargar MP3', onPress: () => { void downloadFromSoulseek(remote, { allowCompressedFallback: true }).then(landed).catch(() => {}); } },
-      ]);
+      if (!inBatch) offerMp3(() => downloadFromSoulseek(remote, { allowCompressedFallback: true }).then(landed));
       return 'unavailable';
     }
     return landed() ? 'done' : 'stopped';
@@ -201,7 +202,7 @@ export default function NativePlaylistScreen({ screen, id = '' }: { screen: Scre
         }
         if (!spotifyUrl(url) || importBusy.current) return;
         importBusy.current = true;
-        reply({ kind: 'import', loading: true, url, message: event.action === 'clipboard' ? 'Encontré una URL de Spotify en el portapapeles…' : '' });
+        reply({ kind: 'import', loading: true, url });
         try {
           const imported = await previewSpotifyPlaylistFromUrl(url);
           // Back during import cancels the UI transaction; do not create a hidden playlist.
@@ -209,7 +210,7 @@ export default function NativePlaylistScreen({ screen, id = '' }: { screen: Scre
           commitImportedSpotifyPlaylist(imported.playlist, imported.tracks);
           router.replace({ pathname: '/playlist/[id]', params: { id: imported.playlist.id } });
         } catch (error) {
-          reply({ kind: 'import', loading: false, error: error instanceof Error ? error.message : 'No pude importar esa playlist de Spotify.' });
+          reply({ kind: 'import', loading: false, error: error instanceof Error ? error.message : 'No se pudo importar esa playlist' });
         } finally { importBusy.current = false; }
         return;
       }
@@ -227,7 +228,7 @@ export default function NativePlaylistScreen({ screen, id = '' }: { screen: Scre
         try {
           const picker = await import('expo-image-picker');
           const permission = await picker.requestMediaLibraryPermissionsAsync();
-          if (!permission.granted) throw new Error('Allow gallery access to pick a playlist cover.');
+          if (!permission.granted) throw new Error('Falta el permiso para ver tus fotos');
           const result = await picker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.85 });
           if (result.canceled || !result.assets[0]?.uri || !mounted.current || canceledDrafts.current.has(event.requestId)) return;
           await FileSystem.makeDirectoryAsync(covers, { intermediates: true });
@@ -387,7 +388,7 @@ export default function NativePlaylistScreen({ screen, id = '' }: { screen: Scre
       const destination = library.playlists.get(event.targetId);
       if (event.action === 'addToPlaylist' && destination && !destination.readonly && library.tracks.has(track.id)) library.addToPlaylist(event.targetId, track.id);
       if (event.action === 'newWithTrack' && library.tracks.has(track.id)) {
-        const createdId = library.createPlaylist(`My Playlist ${library.playlists.size + 1}`, 'Created from quick add');
+        const createdId = library.createPlaylist(event.name.trim() || `Playlist ${library.playlists.size + 1}`);
         library.addToPlaylist(createdId, track.id);
       }
       if (event.action === 'queue') await player.addToQueue(await resolveRemoteTrackForPlayback(track));
@@ -412,11 +413,11 @@ export default function NativePlaylistScreen({ screen, id = '' }: { screen: Scre
           await downloadMember(entry.memberId, track, false);
         } catch (error) {
           const message = error instanceof Error ? error.message : 'No se pudo descargar la canción.';
-          if (!message.toLowerCase().includes('cancel')) reply({ message });
+          if (!message.toLowerCase().includes('cancel')) reply({ message, tone: 'error' });
         }
       }
     };
-    void run().catch(error => reply({ message: error instanceof Error ? error.message : 'No se pudo completar la acción.' }));
+    void run().catch(error => reply({ message: error instanceof Error ? error.message : 'No se pudo completar la acción', tone: 'error' }));
   }, [screen, id, cleanupCover, reply, downloads, batch, cancelDownload, downloadMember, ensureSoulseek]);
 
   if (!NativeView) return null;

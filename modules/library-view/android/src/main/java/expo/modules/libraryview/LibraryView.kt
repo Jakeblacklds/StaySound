@@ -1,7 +1,14 @@
 package expo.modules.libraryview
 
 import expo.modules.playerchrome.stayIcon
+import expo.modules.playerchrome.StayButton
+import expo.modules.playerchrome.StayEmpty
+import expo.modules.playerchrome.StayOption
+import expo.modules.playerchrome.StayPalette
+import expo.modules.playerchrome.StaySheet
+import expo.modules.playerchrome.StaySpinner
 import expo.modules.playerchrome.TrackActionsSheet
+import expo.modules.playerchrome.stayArrive
 import android.animation.ValueAnimator
 import android.os.Build
 import androidx.core.view.ViewCompat
@@ -28,10 +35,17 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import com.bumptech.glide.Glide
-import com.bumptech.glide.load.resource.drawable.DrawableTransitionOptions
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import expo.modules.playerchrome.PlayDisc
+import expo.modules.playerchrome.StayCrate
+import expo.modules.playerchrome.StayFlight
+import expo.modules.playerchrome.StayHero
+import expo.modules.playerchrome.StayIndexRail
+import expo.modules.playerchrome.StayRound
+import expo.modules.playerchrome.StaySleeveView
+import expo.modules.playerchrome.StayWords
+import expo.modules.playerchrome.stayCascade
+import expo.modules.playerchrome.stayMono
+import expo.modules.playerchrome.stayStill
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
@@ -70,25 +84,27 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
     private val motionEnabled get() = colors["motion"] != "off" && (Build.VERSION.SDK_INT < 26 || ValueAnimator.areAnimatorsEnabled())
     private var searchOpen = false
     private var resetScroll = false
-    private var dialog: androidx.appcompat.app.AlertDialog? = null
+    private var sheet: StaySheet? = null
     private var trackSheet: TrackActionsSheet? = null
-    private val title = text(30f, true)
     private val toolbar = LinearLayout(ui)
-    private val tabs = LibraryTabs(ui) { selectTab(it) }
+    private val words = StayWords(ui) { selectTab(TABS[it]) }
     private val search = EditText(ui)
     private val searchToggle = ImageButton(ui)
-    private val content = FrameLayout(ui)
+    private val content = Pager()
     private val layout = GridLayoutManager(ui, 1)
     private val rows = LibraryAdapter()
     private val list = RecyclerView(ui)
-    private val loadingIndicator = ProgressBar(ui).apply { visibility = GONE }
+    private val rail = StayIndexRail(ui, ::jumpTo).apply { visibility = GONE }
+    private var playing = false
+    /** Which way the next section comes in from: 1 from the right, -1 from the left. */
+    private var direction = 1
+    private var arrived = false
+    private val loadingIndicator = StaySpinner(ui).apply { visibility = GONE }
     private val showLoading = Runnable {
         if (filtering && rows.itemCount == 0 && isAttachedToWindow) loadingIndicator.visibility = VISIBLE
     }
-    private val empty = LinearLayout(ui)
-    private val emptyTitle = text(22f, true)
-    private val emptyDescription = text(15f)
-    private val scanButton = MaterialButton(ui)
+    private val empty = FrameLayout(ui)
+    private val emptyState = StayEmpty(ui)
     private val submitWork = Runnable { filter() }
     // Picking songs to pass on: a long press starts it, taps add or remove, the bar takes the toolbar's place.
     private val selected = LinkedHashSet<String>()
@@ -97,7 +113,7 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
     private val selectionClose = ImageButton(ui)
     private val selectionCount = text(17f, true)
     private val selectionAll = TextView(ui)
-    private val selectionPass = MaterialButton(ui)
+    private val selectionPass by lazy { StayButton(ui, palette(pageColor), label("pass"), icon = "phone") { passSelection() } }
     /** Back stops choosing before it leaves the page. */
     private val selectionBack = object : androidx.activity.OnBackPressedCallback(false) {
         override fun handleOnBackPressed() = clearSelection()
@@ -105,14 +121,10 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
 
     init {
         orientation = VERTICAL
-        title.setPadding(dp(24), dp(24), dp(24), dp(16))
-        title.typeface = font(700)
-        ViewCompat.setAccessibilityHeading(title, true)
-        title.letterSpacing = -0.03f
-        addView(title, LayoutParams(-1, -2))
         toolbar.gravity = Gravity.CENTER_VERTICAL
-        toolbar.setPadding(dp(16), 0, dp(16), dp(16))
-        toolbar.addView(tabs, LayoutParams(0, -2, 1f))
+        toolbar.setPadding(dp(20), dp(18), dp(10), dp(10))
+        toolbar.minimumHeight = dp(80)
+        toolbar.addView(words, LayoutParams(0, -2, 1f))
         search.apply {
             visibility = GONE
             setSingleLine(true)
@@ -135,12 +147,12 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
         toolbar.addView(search, LayoutParams(0, -2, 1f))
         searchToggle.setPadding(dp(13), dp(13), dp(13), dp(13))
         searchToggle.setOnClickListener { toggleSearch() }
-        toolbar.addView(searchToggle, LayoutParams(dp(48), dp(48)).apply { marginStart = dp(8) })
+        toolbar.addView(searchToggle, LayoutParams(dp(48), dp(48)).apply { marginStart = dp(6) })
         addView(toolbar, LayoutParams(-1, -2))
         selectionBar.apply {
             visibility = GONE
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), 0, dp(16), dp(16))
+            setPadding(dp(8), dp(18), dp(16), dp(10)); minimumHeight = dp(80)
             selectionClose.setPadding(dp(13), dp(13), dp(13), dp(13))
             selectionClose.setOnClickListener { clearSelection() }
             addView(selectionClose, LayoutParams(dp(48), dp(48)))
@@ -151,36 +163,22 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
                 setOnClickListener { selectAllSongs() }
             }
             addView(selectionAll, LayoutParams(-2, -2))
-            selectionPass.apply {
-                isAllCaps = false; minimumHeight = dp(48); cornerRadius = dp(16)
-                iconPadding = dp(8); iconSize = dp(18)
-                setOnClickListener { passSelection() }
-            }
-            addView(selectionPass, LayoutParams(-2, -2).apply { marginStart = dp(4) })
+            addView(selectionPass, LayoutParams(-2, dp(48)).apply { marginStart = dp(4) })
         }
         addView(selectionBar, LayoutParams(-1, -2))
         list.layoutManager = layout
         list.adapter = rows
         list.itemAnimator = null // No change animation competes with a fling or playback highlight.
         list.clipToPadding = false
-        list.setPadding(dp(16), dp(4), dp(16), dp(120))
+        list.setPadding(dp(SIDE), 0, dp(SIDE), dp(120))
         list.setHasFixedSize(true)
+        layout.spanSizeLookup = object : GridLayoutManager.SpanSizeLookup() { override fun getSpanSize(position: Int) = spanOf(position) }
         list.isVerticalScrollBarEnabled = false
         content.addView(list, FrameLayout.LayoutParams(-1, -1))
-        empty.orientation = VERTICAL
-        empty.gravity = Gravity.CENTER
-        empty.setPadding(dp(28), dp(16), dp(28), dp(120))
-        emptyTitle.gravity = Gravity.CENTER
-        emptyDescription.gravity = Gravity.CENTER
-        emptyDescription.setPadding(0, dp(12), 0, dp(20))
-        empty.addView(emptyTitle, LayoutParams(-1, -2))
-        empty.addView(emptyDescription, LayoutParams(-1, -2))
-        scanButton.isAllCaps = false
-        scanButton.minimumHeight = dp(48)
-        scanButton.setOnClickListener { if (loadFailed) scheduleFilter() else showScanFolders() }
-        empty.addView(scanButton, LayoutParams(-2, -2))
+        content.addView(rail, FrameLayout.LayoutParams(dp(150), -1, Gravity.END))
+        empty.addView(emptyState, FrameLayout.LayoutParams(-1, -2, Gravity.CENTER))
         content.addView(empty, FrameLayout.LayoutParams(-1, -1))
-        content.addView(loadingIndicator, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
+        content.addView(loadingIndicator, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
         addView(content, LayoutParams(-1, 0, 1f))
         updateChrome()
     }
@@ -233,6 +231,11 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
             shape(fill, radius), shape(Color.WHITE, radius),
         )
     }
+    private val pageColor get() = color("background", if (isDark) Color.BLACK else Color.WHITE)
+    private val sheetColor get() = if (isDark) ColorUtils.blendARGB(color("background"), color("surfaceVariant"), .55f) else color("surface", Color.WHITE)
+    private fun palette(on: Int) = StayPalette(on, color("onSurface", if (isDark) Color.WHITE else Color.rgb(11, 11, 12)),
+        color("onSurfaceVariant", if (isDark) Color.LTGRAY else Color.rgb(94, 94, 100)), color("primary", if (isDark) Color.WHITE else Color.BLACK), isDark, motion = motionEnabled)
+    private fun open(next: StaySheet) { sheet?.dispose(); sheet = next }
     private fun emit(action: String, id: String = "", value: String = "") {
         onAction(mapOf("action" to action, "id" to id, "value" to value))
     }
@@ -251,9 +254,8 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
     private fun applyAppearance(value: Map<String, String>) {
         colors = value
         setBackgroundColor(color("background", if (isDark) Color.BLACK else Color.WHITE))
-        tabs.motionEnabled = motionEnabled
         if (!motionEnabled) {
-            list.animate().cancel(); list.alpha = 1f; list.translationY = 0f
+            list.animate().cancel(); list.alpha = 1f; list.translationX = 0f
             search.animate().cancel(); search.alpha = 1f; search.translationX = 0f
         }
         songPalette = buildSongPalette()
@@ -266,20 +268,33 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
         updateEmpty()
         if (finished && tab == "artists") emit("artistsVisible")
     }
+    private var topInset = 0
     fun setTopInset(value: Double) {
-        title.setPadding(dp(24), dp(value.toInt().coerceAtLeast(0)) + dp(24), dp(24), dp(16))
+        topInset = dp(value.toInt().coerceAtLeast(0))
+        toolbar.setPadding(toolbar.paddingLeft, topInset + dp(18), toolbar.paddingRight, toolbar.paddingBottom)
+        toolbar.minimumHeight = topInset + dp(80)
+        selectionBar.setPadding(selectionBar.paddingLeft, topInset + dp(18), selectionBar.paddingRight, selectionBar.paddingBottom)
+        selectionBar.minimumHeight = topInset + dp(80)
     }
     fun setBottomInset(value: Double) {
         val bottom = dp(value.toInt().coerceAtLeast(0))
-        list.setPadding(dp(16), dp(4), dp(16), bottom)
-        empty.setPadding(dp(28), dp(16), dp(28), bottom)
+        list.setPadding(dp(SIDE), 0, dp(SIDE), bottom)
+        rail.setPadding(0, 0, 0, 0)
+        (rail.layoutParams as FrameLayout.LayoutParams).bottomMargin = bottom; rail.requestLayout()
+        empty.setPadding(0, dp(16), 0, bottom)
+    }
+    /** Paused, the record stays out of its sleeve but stops turning. */
+    fun setPlaying(value: Boolean) {
+        if (playing == value) return
+        playing = value
+        rows.currentList.forEachIndexed { index, item -> if (item.type == LibraryRow.SONG && item.id == currentTrack) rows.notifyItemChanged(index, "playing") }
     }
     fun setCurrentTrack(value: String) {
         val previous = currentTrack
         currentTrack = value
         // A playback change only rebinds the old and new rows, not the catalog.
         rows.currentList.forEachIndexed { index, item ->
-            if (item.kind == "songs" && (item.id == previous || item.id == value))
+            if (item.type == LibraryRow.SONG && (item.id == previous || item.id == value))
                 rows.notifyItemChanged(index, "playing")
         }
     }
@@ -294,14 +309,13 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
     override fun onDetachedFromWindow() {
         selectionBack.remove()
         generation++
-        list.animate().cancel(); list.alpha = 1f; list.translationY = 0f
+        list.animate().cancel(); list.alpha = 1f; list.translationX = 0f
         search.animate().cancel(); search.alpha = 1f; search.translationX = 0f
         main.removeCallbacksAndMessages(null)
         work?.cancel(true)
         worker?.shutdownNow()
         worker = null
-        dialog?.dismiss()
-        dialog = null
+        sheet?.dispose(); sheet = null
         trackSheet?.dispose(); trackSheet = null
         super.onDetachedFromWindow()
     }
@@ -330,24 +344,30 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
                     else LibraryCatalog.parse(snapshot, Locale.forLanguageTag(localeTag)).also {
                         parsed.set(ParsedCatalog(snapshot, localeTag, it))
                     }
-                val result = nextCatalog.search(selectedTab, searchQuery)
+                val result = LibraryCatalog.rows(selectedTab, nextCatalog.search(selectedTab, searchQuery), searchQuery.isBlank())
+                val letters = result.filter { it.type == LibraryRow.LETTER }.map { it.letter }
                 main.post {
                     if (version != generation || !isAttachedToWindow) return@post
                     catalog = nextCatalog
                     loadFailed = false
                     rows.submitList(result) {
                         if (version == generation) {
+                            rail.setLetters(letters)
                             if (resetScroll) list.scrollToPosition(0)
                             resetScroll = false
                             filtering = false
                             updateEmpty()
-                            if (sectionTransition) {
-                                sectionTransition = false
-                                list.animate().cancel()
+                            if (sectionTransition || !arrived) {
+                                val section = sectionTransition
+                                sectionTransition = false; arrived = arrived || result.isNotEmpty()
+                                list.animate().cancel(); list.alpha = 1f; list.translationX = 0f
                                 if (motionEnabled && result.isNotEmpty()) {
-                                    list.alpha = .72f; list.translationY = dp(8).toFloat()
-                                    list.animate().alpha(1f).translationY(0f).setDuration(280L)
-                                        .setInterpolator(LibraryPressRow.SETTLE).start()
+                                    // The new section slides in from the side its word is on, and its rows settle one by one.
+                                    if (section) {
+                                        list.alpha = 0f; list.translationX = direction * width * .22f
+                                        list.animate().alpha(1f).translationX(0f).setDuration(420L).setInterpolator(LibraryPressRow.SETTLE).start()
+                                    }
+                                    list.post { stayCascade(list, 0L, if (section) 18f else 36f) }
                                 }
                             }
                         }
@@ -375,35 +395,105 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
         value.substringBefore('#').takeIf { it in setOf("songs", "albums", "artists") }?.let { selectTab(it) }
     }
     private fun selectTab(value: String) {
-        if (tab == value) return
+        if (tab == value) { words.select(TABS.indexOf(tab), motionEnabled); return }
         clearSelection()
+        direction = if (TABS.indexOf(value) > TABS.indexOf(tab)) 1 else -1
         tab = value
         sectionTransition = true; filtering = true
-        list.animate().cancel(); list.alpha = 1f; list.translationY = 0f
+        list.animate().cancel()
         resetScroll = true
+        words.select(TABS.indexOf(value), motionEnabled)
         // Clear before changing the span count so song holders never render as grid cards.
-        rows.submitList(null)
-        layout.spanCount = if (tab == "songs") songColumns(width) else gridColumns(width)
-        setBottomInset(list.paddingBottom / resources.displayMetrics.density.toDouble())
+        rows.submitList(null); rail.setLetters(emptyList()); rail.visibility = GONE
+        applyColumns(width)
         updateChrome()
         scheduleFilter()
         if (tab == "artists") emit("artistsVisible")
     }
+    private fun applyColumns(pixels: Int) {
+        layout.spanCount = when (tab) { "songs" -> songColumns(pixels); "albums" -> gridColumns(pixels); else -> artistColumns(pixels) }
+    }
     /** Unfolded, songs read as two columns of rows instead of one line stretched across the screen. */
     private fun songColumns(pixels: Int) = if (pixels / resources.displayMetrics.density >= 600f) 2 else 1
+    private fun artistColumns(pixels: Int) = if (pixels / resources.displayMetrics.density >= 600f) 12 else 6
     private fun gridColumns(pixels: Int): Int {
         val widthDp = pixels / resources.displayMetrics.density
         val minimumCardWidth = 156f * resources.configuration.fontScale.coerceAtLeast(1f)
         return ((widthDp - 32f) / minimumCardWidth).toInt().coerceAtLeast(1)
     }
+    private fun spanOf(position: Int): Int {
+        val row = rows.currentList.getOrNull(position) ?: return 1
+        return when (row.type) {
+            LibraryRow.SONG, LibraryRow.ALBUM -> 1
+            LibraryRow.ARTIST -> row.span.coerceIn(1, layout.spanCount)
+            else -> layout.spanCount
+        }
+    }
+    private fun jumpTo(letter: String) {
+        val at = rows.currentList.indexOfFirst { it.type == LibraryRow.LETTER && it.letter == letter }
+        if (at >= 0) { list.stopScroll(); layout.scrollToPositionWithOffset(at, 0) }
+    }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        layout.spanCount = if (tab == "songs") songColumns(w) else gridColumns(w)
+        applyColumns(w)
+    }
+
+    /** Dragging the page sideways moves to the next section, and the title is sung along with the finger. */
+    private inner class Pager : FrameLayout(ui) {
+        private val slop = android.view.ViewConfiguration.get(context).scaledPagingTouchSlop
+        private var downX = 0f; private var downY = 0f; private var allowed = false; private var dragging = false
+        private var tracker: android.view.VelocityTracker? = null
+        private fun crateUnder(y: Float): Boolean {
+            for (i in 0 until list.childCount) { val child = list.getChildAt(i); if (child is StayCrate && y < child.bottom) return true }
+            return false
+        }
+        override fun onInterceptTouchEvent(event: android.view.MotionEvent): Boolean {
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_DOWN -> {
+                    downX = event.x; downY = event.y; dragging = false
+                    tracker?.recycle(); tracker = android.view.VelocityTracker.obtain().also { it.addMovement(event) }
+                    allowed = !searchOpen && !selecting && !crateUnder(event.y) && event.x > dp(24) && event.x < width - dp(28)
+                }
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    tracker?.addMovement(event)
+                    val dx = event.x - downX; val dy = event.y - downY
+                    if (allowed && kotlin.math.abs(dx) > slop && kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.6f) {
+                        dragging = true; downX = event.x; parent?.requestDisallowInterceptTouchEvent(true); return true
+                    }
+                }
+            }
+            return false
+        }
+        override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+            if (!dragging) return super.onTouchEvent(event)
+            tracker?.addMovement(event)
+            val index = TABS.indexOf(tab); val dx = event.x - downX
+            val blocked = (index == 0 && dx > 0) || (index == TABS.lastIndex && dx < 0)
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_MOVE -> {
+                    list.translationX = dx * if (blocked) .18f else .5f
+                    if (!blocked) { list.alpha = 1f - .5f * (kotlin.math.abs(dx) / width).coerceIn(0f, 1f); words.drag(index - dx / width) }
+                }
+                android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                    tracker?.computeCurrentVelocity(1000); val speed = tracker?.xVelocity ?: 0f
+                    tracker?.recycle(); tracker = null; dragging = false
+                    val goes = event.actionMasked == android.view.MotionEvent.ACTION_UP && !blocked &&
+                        (kotlin.math.abs(dx) > width * .3f || (kotlin.math.abs(speed) > dp(500) && speed * dx > 0))
+                    if (goes) { performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); selectTab(TABS[index + if (dx < 0) 1 else -1]) }
+                    else {
+                        words.select(index, motionEnabled)
+                        list.animate().translationX(0f).alpha(1f).setDuration(if (motionEnabled) 320L else 0L).setInterpolator(LibraryPressRow.SETTLE).start()
+                    }
+                }
+            }
+            return true
+        }
     }
     private fun toggleSearch() {
         searchOpen = !searchOpen
         search.visibility = if (searchOpen) VISIBLE else GONE
-        tabs.visibility = if (searchOpen) GONE else VISIBLE
+        words.visibility = if (searchOpen) GONE else VISIBLE
+        if (!searchOpen) stayArrive(words, 0f, motionEnabled)
         search.animate().cancel(); search.alpha = 1f; search.translationX = 0f
         if (searchOpen) {
             if (motionEnabled) {
@@ -430,7 +520,7 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
         updateChrome()
         // Starting or ending a selection repaints every row (the options buttons step aside); otherwise only this one.
         if (selected.size <= 1) rows.notifyItemRangeChanged(0, rows.itemCount, "selection")
-        else rows.currentList.forEachIndexed { index, item -> if (item.id == entry.id && item.kind == "songs") rows.notifyItemChanged(index, "selection") }
+        else rows.currentList.forEachIndexed { index, item -> if (item.id == entry.id && item.type == LibraryRow.SONG) rows.notifyItemChanged(index, "selection") }
     }
     /** Leaving the page (another tab, the player) ends the choosing. */
     override fun onVisibilityAggregated(isVisible: Boolean) {
@@ -439,7 +529,7 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
     }
     /** Every song showing now, so a search narrows what "Todas" means. */
     private fun selectAllSongs() {
-        val showing = rows.currentList.filter { it.kind == "songs" }.map { it.id }
+        val showing = rows.currentList.filter { it.type == LibraryRow.SONG }.map { it.id }
         if (showing.all { it in selected }) selected.removeAll(showing.toSet()) else selected += showing
         updateChrome()
         rows.notifyItemRangeChanged(0, rows.itemCount, "selection")
@@ -457,7 +547,7 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
     }
     private fun paintSelection() {
         selectionCount.text = label(if (selected.size == 1) "selectedOne" else "selectedMany").replace("{n}", selected.size.toString())
-        val showing = rows.currentList.filter { it.kind == "songs" }
+        val showing = rows.currentList.filter { it.type == LibraryRow.SONG }
         selectionAll.text = label(if (showing.isNotEmpty() && showing.all { it.id in selected }) "selectNone" else "selectAll")
     }
     private fun updateChrome() {
@@ -465,11 +555,14 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
         val ink = color("onSurface", if (isDark) Color.WHITE else Color.rgb(11, 11, 12))
         val muted = color("onSurfaceVariant", if (isDark) Color.LTGRAY else Color.rgb(94, 94, 100))
         val safePrimary = expo.modules.playerchrome.stayReadableAccent(color("primary", ink), bg, isDark)
-        val safeOnPrimary = expo.modules.playerchrome.stayContrastInk(safePrimary)
         val hairline = color("outlineVariant", expo.modules.playerchrome.stayHairline(ink, isDark))
         selectionBack.isEnabled = selecting
-        toolbar.visibility = if (selecting) GONE else VISIBLE
-        selectionBar.visibility = if (selecting) VISIBLE else GONE
+        if (selecting != (selectionBar.visibility == VISIBLE)) {
+            toolbar.visibility = if (selecting) GONE else VISIBLE
+            selectionBar.visibility = if (selecting) VISIBLE else GONE
+            // The bar drops into the toolbar's place, and the toolbar comes back up into its own.
+            stayArrive(if (selecting) selectionBar else toolbar, if (selecting) -8f else 8f, motionEnabled)
+        }
         selectionClose.setImageDrawable(ui.stayIcon("close"))
         selectionClose.imageTintList = ColorStateList.valueOf(ink)
         selectionClose.background = ripple(Color.TRANSPARENT, 24)
@@ -477,15 +570,11 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
         selectionCount.setTextColor(ink)
         selectionAll.setTextColor(safePrimary)
         selectionAll.background = ripple(Color.TRANSPARENT, 16)
-        selectionPass.text = label("pass")
-        selectionPass.icon = ui.stayIcon("phone")
-        selectionPass.iconTint = ColorStateList.valueOf(safeOnPrimary)
-        selectionPass.backgroundTintList = ColorStateList.valueOf(safePrimary)
-        selectionPass.setTextColor(safeOnPrimary)
+        selectionPass.label = label("pass"); selectionPass.paint(palette(bg))
         if (selecting) paintSelection()
-        title.text = label("title")
-        title.setTextColor(color("onBackground", ink))
-        tabs.update(labels, tab, safePrimary, muted, hairline)
+        words.setWords(TABS.map { label(it) })
+        words.ink = color("onBackground", ink); words.muted = ColorUtils.blendARGB(bg, muted, .72f); words.motion = motionEnabled
+        rail.ink = ink; rail.muted = muted; rail.fill = ColorUtils.blendARGB(bg, ink, if (isDark) .16f else .10f)
         search.hint = label("search")
         search.setTextColor(ink)
         search.setHintTextColor(muted)
@@ -494,11 +583,7 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
         searchToggle.imageTintList = ColorStateList.valueOf(ink)
         searchToggle.background = ripple(Color.TRANSPARENT, 24)
         searchToggle.contentDescription = label(if (searchOpen) "closeSearch" else "search")
-        emptyTitle.setTextColor(ink)
-        emptyDescription.setTextColor(muted)
-        scanButton.backgroundTintList = ColorStateList.valueOf(color("primaryContainer"))
-        scanButton.setTextColor(color("onPrimaryContainer"))
-        loadingIndicator.indeterminateTintList = ColorStateList.valueOf(safePrimary)
+        loadingIndicator.ink = muted
         updateEmpty()
     }
     private fun updateEmpty() {
@@ -509,205 +594,229 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
         val show = loadFailed || rows.itemCount == 0
         empty.visibility = if (show && !filtering) VISIBLE else GONE
         list.visibility = if (show) GONE else VISIBLE
+        if (show) rail.visibility = GONE
         val noEntries = catalog.entries(tab).isEmpty()
-        val suffix = if (noEntries) "none" else "search"
-        emptyTitle.text = label(if (loadFailed) "loadError" else "$tab.$suffix.title")
-        emptyDescription.text = label(if (loadFailed) "loadErrorDescription" else "$tab.$suffix.description")
-        scanButton.visibility = if (noEntries || loadFailed) VISIBLE else GONE
-        scanButton.isEnabled = !scanning
-        scanButton.text = label(if (loadFailed) "retry" else if (scanning) "scanning" else "scan")
+        emptyState.show(palette(pageColor), label(if (loadFailed) "loadError" else if (noEntries) "$tab.none.title" else "noResults"),
+            action = if (loadFailed) label("retry") else if (noEntries) label("scan") else "", busy = scanning && !loadFailed) {
+            if (loadFailed) scheduleFilter() else showScanFolders()
+        }
     }
     private fun showScanFolders() {
-        val paths = arrayOf("/storage/emulated/0/Download/", "/storage/emulated/0/Music/", "")
-        var selected = 0
-        val themed = expo.modules.playerchrome.stayThemeContext(context, isDark)
-        dialog = MaterialAlertDialogBuilder(themed)
-            .setTitle(label("scanWhere"))
-            .setSingleChoiceItems(arrayOf(label("downloads"), label("music"), label("allFolders")), 0) { _, which -> selected = which }
-            .setNegativeButton(label("cancel"), null)
-            .setPositiveButton(label("scan")) { _, _ -> emit("scan", value = paths[selected]) }
-            .show()
+        // "pick" asks JS to open the system folder picker; a folder picked before is offered again by name.
+        val paths = mutableListOf("/storage/emulated/0/Download/", "/storage/emulated/0/Music/", "")
+        val names = mutableListOf(label("downloads"), label("music"), label("allFolders"))
+        val current = labels["scanFolder"]
+        if (current != null && current !in paths) { paths += current; names += label("scanFolderName") }
+        paths += "pick"; names += label("pickFolder")
+        open(StaySheet.choose(context, palette(sheetColor), label("scanWhere"), paths.mapIndexed { index, path ->
+            StayOption(names[index], selected = path == current) { emit("scan", value = path) }
+        }, label("cancel")))
     }
     private fun showActions(entry: LibraryEntry) {
         trackSheet?.dispose()
         val themed = expo.modules.playerchrome.stayThemeContext(context, isDark)
-        val sheetSurface = if (isDark) ColorUtils.blendARGB(color("background"), color("surfaceVariant"), .55f)
-            else color("surface", Color.WHITE)
         trackSheet = TrackActionsSheet(themed, entry.title, entry.subtitle, entry.displayArtwork, entry.fallbackThumbnail,
-            sheetSurface,
+            sheetColor,
             color("onSurface"), color("onSurfaceVariant"), color("primary"), label("cancel"), motionEnabled,
             listOf("queue", "playlist", "remove", "deleteFile").map { action ->
                 TrackActionsSheet.Action(label(action), when (action) {
                     "queue" -> "queue"; "playlist" -> "playlist-add"; else -> "trash"
-                }, if (action == "queue") label("queueHint") else "",
+                },
                     destructive = action == "remove" || action == "deleteFile") {
                 when (action) {
                     "queue" -> emit("queue", entry.id)
                     "playlist" -> showPlaylists(entry)
                     else -> confirmRemoval(entry, action == "deleteFile")
                 }
-            } }).also { it.show() }
+            } }, entry.coverSeed).also { it.show() }
     }
-    private fun showPlaylists(entry: LibraryEntry) {
-        val choices = catalog.playlists.toList()
-        val themed = expo.modules.playerchrome.stayThemeContext(context, isDark)
-        dialog = MaterialAlertDialogBuilder(themed).setTitle(label("playlist"))
-            .setItems((listOf(label("newPlaylist")) + choices.map { it.name }).toTypedArray()) { _, index ->
-                if (index == 0) {
-                    val input = EditText(themed).apply { setSingleLine(true); hint = label("playlistName") }
-                    dialog = MaterialAlertDialogBuilder(themed).setTitle(label("newPlaylist")).setView(input)
-                        .setNegativeButton(label("cancel"), null)
-                        .setPositiveButton(label("create"), null).show().also { alert ->
-                            alert.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                                val name = input.text.toString().trim()
-                                if (name.isEmpty()) input.error = label("playlistName")
-                                else { emit("createPlaylist", entry.id, name); alert.dismiss() }
-                            }
-                        }
-                } else emit("playlist", entry.id, choices[index - 1].id)
-            }.setNegativeButton(label("cancel"), null).show()
-    }
+    private fun showPlaylists(entry: LibraryEntry) = open(StaySheet.addToPlaylist(context, palette(sheetColor),
+        catalog.playlists.map { it.id to it.name }, label("playlist"), label("newPlaylist"), label("playlistName"),
+        label("create"), label("cancel"), { emit("playlist", entry.id, it) }) { emit("createPlaylist", entry.id, it) })
     private fun confirmRemoval(entry: LibraryEntry, file: Boolean) {
-        val themed = expo.modules.playerchrome.stayThemeContext(context, isDark)
-        dialog = MaterialAlertDialogBuilder(themed).setTitle(label(if (file) "deleteFile" else "remove"))
-            .setMessage(label(if (file) "deleteFileMessage" else "removeMessage").replace("{title}", entry.title))
-            .setNegativeButton(label("cancel"), null)
-            .setPositiveButton(label(if (file) "deleteFile" else "remove")) { _, _ -> emit(if (file) "deleteFile" else "remove", entry.id) }
-            .show()
+        val action = if (file) "deleteFile" else "remove"
+        open(StaySheet.confirm(context, palette(sheetColor), label(action),
+            label(if (file) "deleteFileMessage" else "removeMessage").replace("{title}", entry.title),
+            label(if (file) "delete" else "take"), label("cancel"), destructive = true) { emit(action, entry.id) })
     }
 
-    private inner class LibraryAdapter : ListAdapter<LibraryEntry, Holder>(object : DiffUtil.ItemCallback<LibraryEntry>() {
-        override fun areItemsTheSame(a: LibraryEntry, b: LibraryEntry) = a.id == b.id && a.kind == b.kind
-        override fun areContentsTheSame(a: LibraryEntry, b: LibraryEntry) = a == b
-    }) {
-        override fun getItemViewType(position: Int) = when (getItem(position).kind) { "songs" -> 0; "albums" -> 1; else -> 2 }
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int) = Holder(viewType)
-        override fun onBindViewHolder(holder: Holder, position: Int) = holder.bind(getItem(position))
-        override fun onBindViewHolder(holder: Holder, position: Int, payloads: MutableList<Any>) {
-            if (payloads.isEmpty()) holder.bind(getItem(position)) else holder.paint(getItem(position))
+    private fun playSong(id: String) {
+        val options = playbackOptions
+        val shuffle = options["shuffle"] as? Boolean ?: false
+        val playableSongs = catalog.songs.mapNotNull { it.playback?.takeIf(PlaybackTrack::playable) }
+        val signature = "library:${playableSongs.size}:${playableSongs.firstOrNull()?.id.orEmpty()}:${playableSongs.lastOrNull()?.id.orEmpty()}"
+        LibraryPlaybackController.instance?.play(
+            origin = "library",
+            targetId = id,
+            contextSignature = signature,
+            shuffle = shuffle,
+            lastPlayableId = playableSongs.lastOrNull()?.id,
+            resolveSingleTrack = { catalog.songs.firstOrNull { it.id == id }?.playback },
+        ) {
+            PlaybackPlan.create(playableSongs, id,
+                shuffle,
+                (options["contextLimit"] as? Number)?.toInt() ?: 700,
+                (options["recentIds"] as? List<*>)?.filterIsInstance<String>() ?: emptyList())
         }
-        override fun onViewRecycled(holder: Holder) { Glide.with(context.applicationContext).clear(holder.art); holder.bound = null; holder.root.resetMotion() }
+    }
+    private fun openEntry(entry: LibraryEntry, sleeve: StaySleeveView) { StayFlight.take(sleeve); emit(entry.kind, entry.id) }
+    /** The crate holds a different dozen every day, so old records come back to the front. */
+    private fun crateOfTheDay(): List<LibraryEntry> {
+        val day = System.currentTimeMillis() / 86_400_000L
+        return catalog.albums.shuffled(kotlin.random.Random(day)).sortedBy { if (it.displayArtwork.isEmpty()) 1 else 0 }.take(12)
+    }
+
+    private inner class LibraryAdapter : ListAdapter<LibraryRow, RecyclerView.ViewHolder>(object : DiffUtil.ItemCallback<LibraryRow>() {
+        override fun areItemsTheSame(a: LibraryRow, b: LibraryRow) = a.type == b.type && a.id == b.id
+        override fun areContentsTheSame(a: LibraryRow, b: LibraryRow) = a == b && a.type != LibraryRow.HEAD && a.type != LibraryRow.CRATE
+    }) {
+        override fun getItemViewType(position: Int) = getItem(position).type
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder = when (viewType) {
+            LibraryRow.LETTER -> Letter(); LibraryRow.HEAD -> Head(); LibraryRow.CRATE -> Crate(); else -> Holder(viewType)
+        }
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) = when (holder) {
+            is Holder -> holder.bind(getItem(position).entry!!)
+            is Letter -> holder.bind(getItem(position).letter)
+            is Head -> holder.bind()
+            is Crate -> holder.bind()
+            else -> Unit
+        }
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int, payloads: MutableList<Any>) {
+            if (payloads.isEmpty() || holder !is Holder) onBindViewHolder(holder, position) else holder.paint(getItem(position).entry!!)
+        }
+        override fun onViewRecycled(holder: RecyclerView.ViewHolder) { stayStill(holder.itemView); if (holder is Holder) { holder.bound = null; holder.root.resetMotion() } }
+    }
+
+    private inner class Letter : RecyclerView.ViewHolder(text(24f, true)) {
+        private val view = itemView as TextView
+        init { view.layoutParams = RecyclerView.LayoutParams(-1, -2); view.setPadding(dp(8), dp(22), 0, dp(6)); view.letterSpacing = -.02f; ViewCompat.setAccessibilityHeading(view, true) }
+        fun bind(letter: String) { view.text = letter; view.setTextColor(songPalette.secondary) }
+    }
+    /** How many songs there are, and the way to hear them all. */
+    private inner class Head : RecyclerView.ViewHolder(LinearLayout(ui)) {
+        private val count = ui.stayMono("", 13f)
+        private val mix = StayRound(ui)
+        private val play = PlayDisc(ui)
+        init {
+            (itemView as LinearLayout).apply {
+                layoutParams = RecyclerView.LayoutParams(-1, -2); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(6), dp(10), 0); clipChildren = false
+                addView(count, LayoutParams(0, -2, 1f)); addView(mix, LayoutParams(dp(48), dp(48)).apply { marginEnd = dp(10) }); addView(play, LayoutParams(dp(56), dp(56)))
+            }
+        }
+        fun bind() {
+            val p = palette(pageColor); val total = catalog.songs.size
+            count.text = label(if (total == 1) "selectedOne" else "selectedMany").replace("{n}", "%,d".format(Locale.forLanguageTag(labels["locale"] ?: "es-MX"), total)); count.setTextColor(p.muted)
+            mix.bind(p, StayHero.Action("shuffle", label("shuffle")) { emit("shuffle") })
+            play.bind(p, StayHero.Action("play", label("play")) { catalog.songs.firstOrNull { it.playback?.playable == true }?.let { playSong(it.id) } })
+        }
+    }
+    private inner class Crate : RecyclerView.ViewHolder(StayCrate(ui) { id, sleeve -> catalog.albums.firstOrNull { it.id == id }?.let { openEntry(it, sleeve) } }) {
+        private val crate = itemView as StayCrate
+        init { crate.layoutParams = RecyclerView.LayoutParams(-1, -2); crate.setPadding(dp(8), dp(22), dp(8), dp(34)) }
+        fun bind() {
+            crate.bind(crateOfTheDay().map { StayCrate.Item(it.id, it.title, it.subtitle, it.displayArtwork, it.fallbackThumbnail, it.coverSeed) }, palette(pageColor))
+            crate.post { if (crate.isAttachedToWindow) crate.deal() }
+        }
     }
 
     private inner class Holder(val kind: Int) : RecyclerView.ViewHolder(LibraryPressRow(ui) { motionEnabled }) {
-        val song = kind == 0
-        val artist = kind == 2
+        val song = kind == LibraryRow.SONG
+        val artist = kind == LibraryRow.ARTIST
         val root = itemView as LibraryPressRow
-        val art = ImageView(ui)
+        val sleeve = StaySleeveView(ui).apply { round = artist; if (kind == LibraryRow.ALBUM) rest = .8f }
         val media = object : FrameLayout(ui) {
             override fun onMeasure(w: Int, h: Int) {
-                super.onMeasure(w, if (!song) MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(w), MeasureSpec.EXACTLY) else h)
+                // Albums leave room beside the sleeve for the record; artists are round and fill their place.
+                val wide = MeasureSpec.getSize(w)
+                super.onMeasure(w, if (song) h else MeasureSpec.makeMeasureSpec(if (artist) wide else (wide * .84f).toInt(), MeasureSpec.EXACTLY))
             }
         }
-        val name = text(if (song) 16f else 15f, true)
-        val subtitle = text(if (artist) 12f else 13f)
-        val detail = text(12f)
+        val name = text(if (song) 16.5f else 15.5f, true)
+        val subtitle = text(if (artist) 12f else 13.5f)
+        val heart = ImageView(ui)
         val more = ImageButton(ui)
         val check = ImageView(ui)
         var bound: LibraryEntry? = null
         init {
             root.orientation = if (song) HORIZONTAL else VERTICAL
-            root.gravity = Gravity.CENTER_VERTICAL
-            root.setPadding(dp(8), dp(8), dp(8), dp(if (song) 8 else 20))
+            root.gravity = if (artist) Gravity.BOTTOM else Gravity.CENTER_VERTICAL
+            root.setPadding(dp(8), dp(if (song) 7 else 8), dp(if (song) 10 else 8), dp(if (song) 7 else 22))
             root.layoutParams = RecyclerView.LayoutParams(-1, -2)
-            root.minimumHeight = dp(if (song) 80 else 48)
+            root.minimumHeight = dp(if (song) 74 else 48)
             root.isFocusable = true
             root.clipToOutline = song
-            art.scaleType = ImageView.ScaleType.CENTER_CROP
-            art.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            media.clipToOutline = true
-            media.addView(art, FrameLayout.LayoutParams(-1, -1))
-            root.addView(media, LayoutParams(if (song) dp(56) else -1, if (song) dp(56) else -2))
+            root.sleeve = sleeve
+            media.addView(sleeve, FrameLayout.LayoutParams(-1, -1))
+            root.addView(media, LayoutParams(if (song) dp(80) else -1, if (song) dp(60) else -2))
             val copy = LinearLayout(ui).apply {
                 orientation = VERTICAL
-                setPadding(if (song) dp(14) else 0, if (song) 0 else dp(12), if (song) dp(8) else 0, 0)
+                setPadding(if (song) dp(10) else 0, if (song) 0 else dp(12), if (song) dp(8) else 0, 0)
             }
+            // Discs in a row share a floor even when one name needs a second line.
+            if (artist) copy.minimumHeight = (72 * resources.displayMetrics.scaledDensity).toInt()
             name.typeface = font(600)
-            name.maxLines = 2
-            name.letterSpacing = if (song) -0.009f else -0.011f
+            name.maxLines = if (song) 1 else 2
+            name.letterSpacing = -0.012f
             name.ellipsize = TextUtils.TruncateAt.END
             subtitle.maxLines = 1
             subtitle.ellipsize = TextUtils.TruncateAt.END
-            subtitle.setPadding(0, dp(4), 0, 0)
-            name.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            subtitle.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-            detail.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            subtitle.setPadding(0, dp(5), 0, 0)
+            listOf(name, subtitle, heart).forEach { it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
             copy.addView(name, LayoutParams(-1, -2))
             copy.addView(subtitle, LayoutParams(-1, -2))
-            if (artist) { name.gravity = Gravity.CENTER; subtitle.gravity = Gravity.CENTER }
             root.addView(copy, if (song) LayoutParams(0, -2, 1f) else LayoutParams(-1, -2))
             if (song) {
-                root.addView(detail, LayoutParams(-2, -2))
-                more.setImageDrawable(ui.stayIcon("queue"))
+                // The words step aside as the record comes out, and close up again when it goes home.
+                sleeve.onPull = { copy.translationX = -dp(16) * (1f - it) }
+                heart.setImageDrawable(context.stayIcon("heart", 14f, interactive = false)); root.addView(heart, LayoutParams(dp(14), dp(14)))
+                more.setImageDrawable(ui.stayIcon("more-vertical"))
                 more.setPadding(dp(14), dp(14), dp(14), dp(14))
                 root.addView(more, LayoutParams(dp(48), dp(48)))
                 more.setOnClickListener { bound?.let(::showActions) }
                 // A long press starts picking songs to pass on; the options stay on the row's button.
                 root.setOnLongClickListener { bound?.let(::toggleSelection); true }
                 check.setImageDrawable(ui.stayIcon("check"))
-                check.setPadding(dp(14), dp(14), dp(14), dp(14))
+                check.setPadding(dp(16), dp(16), dp(16), dp(16))
                 check.visibility = GONE
-                media.addView(check, FrameLayout.LayoutParams(-1, -1))
+                media.addView(check, FrameLayout.LayoutParams(dp(60), dp(60)))
             }
             root.setOnClickListener { bound?.let { entry ->
                 if (selecting && entry.kind == "songs") toggleSelection(entry)
-                else if (entry.kind != "songs") emit(entry.kind, entry.id)
-                else {
-                    val source = catalog.songs
-                    val options = playbackOptions
-                    val shuffle = options["shuffle"] as? Boolean ?: false
-                    val playableSongs = source.mapNotNull { it.playback?.takeIf(PlaybackTrack::playable) }
-                    val signature = "library:${playableSongs.size}:${playableSongs.firstOrNull()?.id.orEmpty()}:${playableSongs.lastOrNull()?.id.orEmpty()}"
-                    LibraryPlaybackController.instance?.play(
-                        origin = "library",
-                        targetId = entry.id,
-                        contextSignature = signature,
-                        shuffle = shuffle,
-                        lastPlayableId = playableSongs.lastOrNull()?.id,
-                        resolveSingleTrack = { entry.playback },
-                    ) {
-                        PlaybackPlan.create(playableSongs, entry.id,
-                            shuffle,
-                            (options["contextLimit"] as? Number)?.toInt() ?: 700,
-                            (options["recentIds"] as? List<*>)?.filterIsInstance<String>() ?: emptyList())
-                    }
-                }
+                else if (entry.kind != "songs") openEntry(entry, sleeve)
+                else playSong(entry.id)
             } }
         }
         fun paint(entry: LibraryEntry) {
             val picked = song && entry.id in selected
             // While picking, the chosen rows take the highlight; playback steps back.
-            val playing = song && currentTrack == entry.id && !selecting
-            val lit = playing || picked
-            val titleInk = if (lit) songPalette.activeTitle else songPalette.title
-            val secondaryInk = if (lit) songPalette.activeSecondary else songPalette.secondary
-            root.background = ripple(if (lit) songPalette.fill else Color.TRANSPARENT, 16)
+            val current = song && currentTrack == entry.id && !selecting
+            root.background = ripple(if (picked) songPalette.fill else Color.TRANSPARENT, 16)
+            sleeve.surface = pageColor; sleeve.ink = songPalette.title; sleeve.accent = songPalette.favorite
+            sleeve.hairline = if (isDark) 0 else 0x14000000; sleeve.motionAllowed = motionEnabled
             if (song) {
+                sleeve.play(current, current && playing)
                 more.visibility = if (selecting) INVISIBLE else VISIBLE
                 check.visibility = if (picked) VISIBLE else GONE
-                check.background = shape(ColorUtils.setAlphaComponent(color("primary"), 225), 12)
+                check.background = shape(ColorUtils.setAlphaComponent(color("primary"), 225), 4)
                 check.imageTintList = ColorStateList.valueOf(color("onPrimary"))
+                heart.visibility = if (entry.favorite) VISIBLE else GONE
+                heart.imageTintList = ColorStateList.valueOf(songPalette.favorite)
             }
-            name.setTextColor(if (song) titleInk else songPalette.title)
-            subtitle.setTextColor(if (song) secondaryInk else songPalette.secondary)
-            subtitle.alpha = 1f
-            detail.setTextColor(secondaryInk)
-            detail.alpha = 1f
-            detail.compoundDrawableTintList = ColorStateList.valueOf(
-                if (playing) songPalette.activeFavorite else songPalette.favorite)
-            more.imageTintList = ColorStateList.valueOf(secondaryInk)
+            // The record out of its sleeve says what is playing; the title only takes the song's color.
+            name.setTextColor(if (picked) songPalette.activeTitle else if (current) songPalette.favorite else songPalette.title)
+            subtitle.setTextColor(if (picked) songPalette.activeSecondary else songPalette.secondary)
+            more.imageTintList = ColorStateList.valueOf(if (picked) songPalette.activeSecondary else songPalette.secondary)
             more.background = ripple(Color.TRANSPARENT, 24)
             more.contentDescription = "${label("options")}: ${entry.title}"
-            media.background = shape(color(if (artist) "primaryContainer" else "surfaceVariant"), if (song) 12 else if (artist) 1000 else 16)
             if (artist) {
                 subtitle.text = "${entry.count} ${label(if (entry.count == 1) "album" else "albums").lowercase()}"
             }
-            root.isActivated = playing
-            root.isSelected = lit
+            root.isActivated = current
+            root.isSelected = picked || current
             root.contentDescription = listOfNotNull(
                 entry.title, subtitle.text.toString(),
                 if (entry.favorite) label("favorite") else null,
-                if (playing) label("nowPlaying") else null,
+                if (current) label("nowPlaying") else null,
                 if (picked) label("picked") else null,
             ).joinToString(", ")
         }
@@ -716,24 +825,10 @@ class LibraryView(context: Context, appContext: AppContext) : ExpoView(context, 
             bound = entry
             name.text = entry.title
             subtitle.text = entry.subtitle
-            detail.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null,
-                if (entry.favorite) context.stayIcon("heart", 14f, interactive = false) else null, null,
-            )
-            detail.compoundDrawablePadding = dp(6)
-            val seconds = entry.duration / 1000
-            detail.text = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}"
-            paint(entry)
             // No artwork → a StaySound cover, the same one every time for this entry.
-            val cover = expo.modules.playerchrome.StayCoverDrawable(entry.coverSeed)
-            val request = Glide.with(context.applicationContext).load(entry.displayArtwork.ifEmpty { null })
-                .override(dp(if (song) 56 else 240)).centerCrop().dontAnimate()
-                .placeholder(cover).error(cover)
-            if (entry.fallbackThumbnail.isNotEmpty()) {
-                request.error(Glide.with(context.applicationContext).load(entry.fallbackThumbnail)
-                    .override(dp(if (song) 56 else 240)).centerCrop().dontAnimate().error(cover))
-            }
-            if (motionEnabled) request.transition(DrawableTransitionOptions.withCrossFade(160))
-            request.into(art)
+            sleeve.bind("${entry.kind}:${entry.id}", entry.displayArtwork, entry.fallbackThumbnail, entry.coverSeed)
+            paint(entry)
         }
     }
+    private companion object { val TABS = listOf("songs", "albums", "artists"); const val SIDE = 12 }
 }

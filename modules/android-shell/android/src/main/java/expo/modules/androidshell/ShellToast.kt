@@ -25,7 +25,6 @@ import android.view.animation.LinearInterpolator
 import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.core.graphics.ColorUtils
 import kotlin.math.abs
 import kotlin.math.max
@@ -64,7 +63,7 @@ internal class ShellToast(
         else -> style.secondary
     }
     private val badge = ToastGlyph(context, type, accent)
-    private val text = TextView(context)
+    private val text = style.text(message, 15f)
     private val close = ToastGlyph(context, "close", style.secondary)
     private val countdown = View(context)
     private val card = LinearLayout(context)
@@ -101,9 +100,6 @@ internal class ShellToast(
         card.gravity = Gravity.CENTER_VERTICAL
         card.setPadding(dp(14), dp(12), dp(6), dp(12))
         card.addView(badge, LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(12) })
-        text.text = message
-        text.textSize = 14f
-        text.setTextColor(style.text)
         text.maxLines = 6
         text.ellipsize = TextUtils.TruncateAt.END
         text.setLineSpacing(0f, 1.12f)
@@ -112,7 +108,8 @@ internal class ShellToast(
         close.isClickable = true; close.isFocusable = true
         close.setOnClickListener { finish(userAction = true, towardX = 0f) }
         close.background = android.graphics.drawable.RippleDrawable(
-            android.content.res.ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 60)), null, null)
+            android.content.res.ColorStateList.valueOf(ColorUtils.setAlphaComponent(accent, 60)), null,
+            GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.WHITE) })
         card.addView(close, LayoutParams(dp(44), dp(44)).apply { marginStart = dp(4) })
         addView(card, LayoutParams(-1, -2))
 

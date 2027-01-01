@@ -230,6 +230,36 @@ pub async fn read_music_file(
     .map_err(|error| error.to_string())?
 }
 
+fn trash_local_audio(root: &Path, path: &Path) -> Result<(), String> {
+    let root = canonical_directory(root)?;
+    let unauthorized = "El archivo no pertenece a la carpeta de música autorizada.";
+    let parent = path.parent().ok_or(unauthorized)?.canonicalize()
+        .map_err(|error| error.to_string())?;
+    let name = path.file_name().ok_or(unauthorized)?;
+    let source = parent.join(name);
+    if !parent.starts_with(&root) || !is_audio(&source) {
+        return Err(unauthorized.into());
+    }
+
+    match fs::symlink_metadata(&source) {
+        Ok(metadata) if metadata.is_file() => trash::delete(source).map_err(|error| error.to_string()),
+        Ok(_) => Err(unauthorized.into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn trash_music_file(
+    state: State<'_, MusicLibraryState>,
+    path: String,
+) -> Result<(), String> {
+    let root = current_root(&state)?;
+    tauri::async_runtime::spawn_blocking(move || trash_local_audio(&root, Path::new(&path)))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 pub async fn fetch_tidal_artwork(url: String) -> Result<Response, String> {
     const MAX_ARTWORK_BYTES: u64 = 2_500_000;

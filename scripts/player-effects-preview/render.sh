@@ -9,7 +9,7 @@ cd $HERE/../..
 mkdir -p $B/js $B/out
 [[ -x $B/glrender ]] || xcrun clang -O2 $HERE/glrender.c -framework OpenGL -o $B/glrender
 npx --no-install esbuild web/src/effects/effectModels.ts --bundle --format=esm --outfile=$B/js/effectModels.js --log-level=warning
-npx --no-install esbuild web/src/effects/stageLightsShader.ts web/src/effects/discFxShader.ts --format=esm --outdir=$B/js --log-level=warning
+npx --no-install esbuild web/src/effects/stageLightsShader.ts web/src/effects/discFxShader.ts --bundle --format=esm --outdir=$B/js --log-level=warning
 node -e "
 const fs = require('fs');
 Promise.all([import('$B/js/stageLightsShader.js'), import('$B/js/discFxShader.js')]).then(([stage, disc]) => {

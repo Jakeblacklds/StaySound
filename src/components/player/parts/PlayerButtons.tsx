@@ -1,5 +1,6 @@
 import React from 'react';
 import { View } from 'react-native';
+import { StaticStayIcon } from '../../ui/StaticStayIcon';
 import { IconButton } from 'react-native-paper';
 import Animated, {
     interpolate,
@@ -63,14 +64,17 @@ export function AnimatedFavoriteButton({
 
         if (becomingFavorite) {
             scale.value = withSequence(
-                withTiming(1.8, { duration: 200 }),
-                withSpring(1.1, { damping: 30, stiffness: 600, mass: 0.8 }),
+                withTiming(1.3, { duration: 120 }),
+                withSpring(1, { damping: 17, stiffness: 300, mass: 1 }),
             );
 
             particleProgress.value = 0;
             particleProgress.value = withTiming(1, { duration: 400 });
         } else {
-            scale.value = withTiming(1, { duration: 100 });
+            scale.value = withSequence(
+                withTiming(0.88, { duration: 90 }),
+                withSpring(1, { damping: 27, stiffness: 300, mass: 1 }),
+            );
         }
     };
 
@@ -97,7 +101,7 @@ export function AnimatedFavoriteButton({
             </View>
             <Animated.View style={animatedStyle} importantForAccessibility="no">
                 <IconButton
-                    icon={isFavorite ? 'heart' : 'heart-outline'}
+                    icon={({ color, size }) => <StaticStayIcon kind="heart" size={size} color={color} state={isFavorite ? 1 : 0} />}
                     size={size}
                     iconColor={isFavorite ? activeColor : inactiveColor}
                     onPress={handlePress}

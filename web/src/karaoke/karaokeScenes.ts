@@ -11,8 +11,6 @@ import type { Track } from '@staysound/types/audio';
 import type { KaraokeGenre, KaraokeVisualPlan } from './karaokeDesktop';
 import type { SongProfile } from './songShape';
 
-export type KaraokeStageMoment = 'intro' | 'singing' | 'handoff' | 'interlude' | 'outro';
-
 export type KaraokeScene = 'clouds' | 'droplets' | 'liquid' | 'grid' | 'laser' | 'blaze';
 
 /** Order of the ← → cycle: from the calmest room to the loudest. */
@@ -35,6 +33,7 @@ export const KARAOKE_SCENE_LABELS: Record<KaraokeScene, string> = {
 };
 
 const OVERRIDE_STORAGE_KEY = 'staysound_karaoke_scene_v1';
+const AUTO_STORAGE_KEY = 'staysound_karaoke_auto_scene_v1';
 
 interface SceneTarget {
   energy: number;
@@ -119,35 +118,52 @@ export function nextKaraokeScene(current: KaraokeScene, step: 1 | -1): KaraokeSc
   return KARAOKE_SCENES[next];
 }
 
-function overrideKey(track: Track): string {
+function sceneKey(track: Track): string {
   return [track.artist, track.title, track.album]
     .map(value => (value ?? '').trim().toLowerCase())
     .join('::');
 }
 
-function readOverrides(): Record<string, string> {
+function readScenes(storageKey: string): Record<string, string> {
   try {
-    const parsed = JSON.parse(window.localStorage.getItem(OVERRIDE_STORAGE_KEY) ?? '{}');
+    const parsed = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}');
     return parsed && typeof parsed === 'object' ? parsed as Record<string, string> : {};
   } catch {
     return {};
   }
 }
 
-export function getStoredKaraokeScene(track: Track): KaraokeScene | null {
-  const stored = readOverrides()[overrideKey(track)];
+function readScene(storageKey: string, track: Track): KaraokeScene | null {
+  const stored = readScenes(storageKey)[sceneKey(track)];
   return isKaraokeScene(stored) ? stored : null;
+}
+
+function writeScene(storageKey: string, track: Track, scene: KaraokeScene | null): void {
+  try {
+    const scenes = readScenes(storageKey);
+    const key = sceneKey(track);
+    if (scene) scenes[key] = scene;
+    else delete scenes[key];
+    window.localStorage.setItem(storageKey, JSON.stringify(scenes));
+  } catch {
+    // Private mode or a full quota: the pick still holds for this session.
+  }
+}
+
+export function getStoredKaraokeScene(track: Track): KaraokeScene | null {
+  return readScene(OVERRIDE_STORAGE_KEY, track);
+}
+
+/** The scene the analysis chose last time, so a known song opens straight on it. */
+export function getAutoKaraokeScene(track: Track): KaraokeScene | null {
+  return readScene(AUTO_STORAGE_KEY, track);
+}
+
+export function setAutoKaraokeScene(track: Track, scene: KaraokeScene): void {
+  writeScene(AUTO_STORAGE_KEY, track, scene);
 }
 
 /** Remembers the singer's pick; passing the automatic pick forgets it. */
 export function setStoredKaraokeScene(track: Track, scene: KaraokeScene | null): void {
-  try {
-    const overrides = readOverrides();
-    const key = overrideKey(track);
-    if (scene) overrides[key] = scene;
-    else delete overrides[key];
-    window.localStorage.setItem(OVERRIDE_STORAGE_KEY, JSON.stringify(overrides));
-  } catch {
-    // Private mode or a full quota: the pick still holds for this session.
-  }
+  writeScene(OVERRIDE_STORAGE_KEY, track, scene);
 }

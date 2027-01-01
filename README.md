@@ -57,25 +57,25 @@ Descarga el DMG desde [Releases](https://github.com/Jakeblacklds/StaySound/relea
 | App de escritorio | `web/`, `src-tauri/` | React + Vite dentro de Tauri (Rust) |
 | Web de descarga | `sites/landing/` | Next.js |
 
-Requisitos: Node.js 22 o posterior, Rust estable, Android SDK para la app móvil y las dependencias de Tauri para el escritorio.
+Requisitos: Node.js 22 o posterior, [Bun](https://bun.sh) (gestor de paquetes), Rust estable, Android SDK para la app móvil y las dependencias de Tauri para el escritorio.
 
 ```bash
-npm install
+bun install
 ```
 
 ```bash
 # Android: build de producción (APK arm64)
-npm run android:build:release
+bun run android:build:release
 ```
 
 ```bash
 # Escritorio: desarrollo con recarga en caliente
-npm run desktop:dev
+bun run desktop:dev
 ```
 
 ```bash
 # Escritorio: app e instalador para el sistema actual
-npm run desktop:build
+bun run desktop:build
 ```
 
-Las variables de entorno van en un `.env` local (hay una plantilla en `.env.example`); nunca se suben al repositorio. Las versiones de Android se suben con `npm run version:bump`, que actualiza el número, escribe `CHANGELOG.md` y crea el tag.
+Las variables de entorno van en un `.env` local (hay una plantilla en `.env.example`); nunca se suben al repositorio. Las versiones de Android se suben con `bun run version:bump`, que actualiza el número, escribe `CHANGELOG.md` y crea el tag.

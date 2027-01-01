@@ -24,4 +24,9 @@ dependencies {
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
     testImplementation 'org.robolectric:robolectric:4.16'
+    // GalleryPreviewTest renders every native screen side by side.
+    testImplementation 'androidx.recyclerview:recyclerview:1.4.0'
+    for (view in ['home', 'library', 'search', 'detail', 'tidal-detail', 'playlist', 'settings', 'equalizer', 'onboarding']) {
+        testImplementation project(":${view}-view")
+    }
 }

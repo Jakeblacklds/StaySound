@@ -48,6 +48,7 @@ class LibraryViewModule : Module() {
             Prop("appearance") { view: LibraryView, value: Map<String, String> -> view.setAppearance(value) }
             Prop("labels") { view: LibraryView, value: Map<String, String> -> view.setLabels(value) }
             Prop("currentTrackId") { view: LibraryView, value: String? -> view.setCurrentTrack(value.orEmpty()) }
+            Prop("playing") { view: LibraryView, value: Boolean -> view.setPlaying(value) }
             Prop("scanning") { view: LibraryView, value: Boolean -> view.setScanning(value) }
             Prop("requestedTab") { view: LibraryView, value: String? -> view.requestTab(value.orEmpty()) }
             Prop("topInset") { view: LibraryView, value: Double -> view.setTopInset(value) }

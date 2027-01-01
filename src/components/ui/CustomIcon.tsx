@@ -1,52 +1,33 @@
 ﻿import React from 'react';
 import { StyleProp, View, ViewStyle } from 'react-native';
-import * as Icons from './icons';
+import { StaticStayIcon } from './StaticStayIcon';
+import type { StayIconKind } from '../../../web/src/icons/stayIcons';
 import { useTheme } from '@/src/theme';
 
-export type IconName =
-    | 'Ajustes'
-    | 'Album'
-    | 'Artista'
-    | 'Cancion'
-    | 'Checkmark'
-    | 'Cola'
-    | 'Descargar'
-    | 'Heart'
-    | 'Home'
-    | 'Library'
-    | 'Lyrics'
-    | 'Next'
-    | 'Pause'
-    | 'Play'
-    | 'Playlist'
-    | 'Previous'
-    | 'Reciente'
-    | 'Repetir 0'
-    | 'Repetir 1'
-    | 'Shuffle';
+const iconMap = {
+    Ajustes: 'settings',
+    Album: 'disc',
+    Artista: 'artist',
+    Cancion: 'music',
+    Checkmark: 'check',
+    Cola: 'queue',
+    Descargar: 'download',
+    Heart: 'heart',
+    Home: 'tab-home',
+    Library: 'tab-library',
+    Lyrics: 'lyrics',
+    Next: 'next',
+    Pause: 'pause',
+    Play: 'play',
+    Playlist: 'playlist',
+    Previous: 'previous',
+    Reciente: 'history',
+    'Repetir 0': 'repeat',
+    'Repetir 1': 'repeat-one',
+    Shuffle: 'shuffle',
+} satisfies Record<string, StayIconKind>;
 
-const iconMap: Record<IconName, React.ElementType> = {
-    Ajustes: Icons.Ajustes,
-    Album: Icons.Album,
-    Artista: Icons.Artista,
-    Cancion: Icons.Cancion,
-    Checkmark: Icons.Checkmark,
-    Cola: Icons.Cola,
-    Descargar: Icons.Descargar,
-    Heart: Icons.Heart,
-    Home: Icons.Home,
-    Library: Icons.Library,
-    Lyrics: Icons.Lyrics,
-    Next: Icons.Next,
-    Pause: Icons.Pause,
-    Play: Icons.Play,
-    Playlist: Icons.Playlist,
-    Previous: Icons.Previous,
-    Reciente: Icons.Reciente,
-    'Repetir 0': Icons.Repetir0,
-    'Repetir 1': Icons.Repetir1,
-    Shuffle: Icons.Shuffle,
-};
+export type IconName = keyof typeof iconMap;
 
 interface CustomIconProps {
     name: IconName;
@@ -149,9 +130,9 @@ export const CustomIcon: React.FC<CustomIconProps> = ({
     style,
 }) => {
     const { theme } = useTheme();
-    const SvgComponent = iconMap[name];
+    const kind = iconMap[name];
 
-    if (!SvgComponent) {
+    if (!kind) {
         console.warn(`Icon ${name} not found!`);
         return null;
     }
@@ -162,7 +143,7 @@ export const CustomIcon: React.FC<CustomIconProps> = ({
 
     return (
         <View style={style}>
-            <SvgComponent width={size} height={size} color={dynamicColor} />
+            <StaticStayIcon kind={kind} size={size} color={dynamicColor} />
         </View>
     );
 };

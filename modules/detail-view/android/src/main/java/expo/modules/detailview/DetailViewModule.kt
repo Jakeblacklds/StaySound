@@ -13,6 +13,7 @@ class DetailViewModule : Module() {
             Prop("artistInfo") { view: DetailView, value: Map<String, String> -> view.setArtistInfo(value) }
             Prop("appearance") { view: DetailView, value: Map<String, String> -> view.setAppearance(value) }
             Prop("labels") { view: DetailView, value: Map<String, String> -> view.setLabels(value) }
+            Prop("playing") { view: DetailView, value: Boolean -> view.setPlaying(value) }
             Prop("currentTrackId") { view: DetailView, value: String -> view.setCurrentTrackId(value) }
             Prop("topInset") { view: DetailView, value: Double -> view.setTopInset(value) }
             Prop("bottomInset") { view: DetailView, value: Double -> view.setBottomInset(value) }

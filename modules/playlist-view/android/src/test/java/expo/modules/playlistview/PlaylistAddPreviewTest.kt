@@ -190,8 +190,6 @@ class PlaylistAddPreviewTest {
             ring { pose("downloading", .08f) }, ring { pose("downloading", .45f) }, ring { pose("downloading", .9f) },
             ring { pose("done", 1f, previous = "downloading", morph = .4f, burst = .25f, check = .45f) },
             ring { pose("done", 1f, burst = .7f) }, ring { pose("done", 1f) }, ring { pose("error", previous = "downloading", morph = .5f) }, ring { pose("error") }))
-        strip("playing-bars", listOf(0L, 90L, 180L, 270L, 360L).map { at -> PlayingBars(style).apply { playing = true; frozenAt = at } } +
-            PlayingBars(style).apply { playing = false })
         strip("pills", listOf(
             PillButton(style, "add").apply { text = "Agregar canciones" },
             PillButton(style, "download").apply { text = "Descargar 12" },

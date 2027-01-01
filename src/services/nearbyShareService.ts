@@ -1,6 +1,6 @@
 /** Passing a song to another StaySound nearby or on the same Wi‑Fi (a phone or the desktop app): the bundle that leaves this phone and the import when one arrives. */
 import * as FileSystem from 'expo-file-system/legacy';
-import { Alert } from 'react-native';
+import { useNotificationStore } from '@/src/stores/notificationStore';
 import {
     finishNearbyReceive, hasNearbyPermissions, hasNearbyRadio, isNearbyShareAvailable, requestNearbyPermissions, sendManyNearby,
     type NearbyReceivedEvent, type NearbySendBundle, type NearbySendResult,
@@ -83,13 +83,13 @@ export async function sendTracksNearby(tracks: readonly Track[], accent: string)
 /** Every "Pasar" button in the app: sends, and explains in plain words when it cannot. */
 export async function passTracksNearby(tracks: readonly Track[], accent: string): Promise<NearbySendOutcome> {
     const outcome = await sendTracksNearby(tracks, accent);
-    const title = 'Pasar a alguien cerca';
-    if (outcome === 'denied') Alert.alert(title, 'StaySound necesita permiso para encontrar dispositivos cercanos.');
-    else if (outcome === 'unavailable') Alert.alert(title, 'No se pudo preparar el envío en este teléfono.');
-    else if (outcome === 'notLocal') Alert.alert(title, tracks.length === 1
-        ? 'Solo se pueden pasar canciones guardadas en este teléfono.'
-        : 'Ninguna de estas canciones está guardada en este teléfono.');
-    else if (outcome === 'busy') Alert.alert(title, 'Ya hay una canción pasando. Intenta cuando termine.');
+    const say = (message: string) => useNotificationStore.getState().showNotification(message, 'error');
+    if (outcome === 'denied') say('Falta el permiso para encontrar dispositivos cercanos');
+    else if (outcome === 'unavailable') say('No se pudo preparar el envío en este teléfono');
+    else if (outcome === 'notLocal') say(tracks.length === 1
+        ? 'Solo se pueden pasar canciones guardadas en este teléfono'
+        : 'Ninguna de estas canciones está guardada en este teléfono');
+    else if (outcome === 'busy') say('Ya hay una canción pasando');
     return outcome;
 }
 

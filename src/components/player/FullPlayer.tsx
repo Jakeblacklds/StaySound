@@ -967,6 +967,7 @@ function LegacyFullPlayer() {
     accentBgStyle,
     ARTWORK_SIZE,
     showLyrics,
+    queueVisible,
     lrcPreviewText,
     lrcPreviousText,
     lrcNextText,

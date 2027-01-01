@@ -13,7 +13,12 @@ try {
             build.onResolve({ filter: /^\.\/storage$/ }, args => args.importer.endsWith('/lyricsRepository.ts') ? { path: stub } : undefined);
         } }],
     });
-    process.exitCode = spawnSync(process.execPath, ['--test', outfile], { stdio: 'inherit' }).status ?? 1;
+    const web = await Promise.all(['offline-lyrics', 'karaoke-sweep', 'karaoke-flow', 'karaoke-world', 'vocal-removal'].map(async name => {
+        const webOutfile = join(directory, `${name}.cjs`);
+        await build({ entryPoints: [`scripts/tests/${name}.test.ts`], bundle: true, platform: 'node', format: 'cjs', outfile: webOutfile });
+        return webOutfile;
+    }));
+    process.exitCode = spawnSync(process.execPath, ['--test', outfile, ...web], { stdio: 'inherit' }).status ?? 1;
 } finally {
     await rm(directory, { recursive: true, force: true });
 }

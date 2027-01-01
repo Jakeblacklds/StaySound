@@ -1,250 +1,125 @@
 package expo.modules.searchview
 
-import expo.modules.playerchrome.stayIcon
 import android.content.Context
-import android.content.res.ColorStateList
 import android.text.InputType
-import android.view.Gravity
-import android.view.View
-import android.view.WindowManager
-import android.view.inputmethod.InputMethodManager
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.textfield.TextInputEditText
-import com.google.android.material.textfield.TextInputLayout
+import expo.modules.playerchrome.StayButton
+import expo.modules.playerchrome.StayField
+import expo.modules.playerchrome.StayOption
+import expo.modules.playerchrome.StaySheet
 import org.json.JSONObject
 
+/** Download settings: one sheet whose pages (quality, servers, Soulseek) slide in place. */
 internal class SearchSheets(private val context: Context, private val style: SearchStyle,
     private val emit: (String, String, String) -> Unit) {
     var credentials = emptyMap<String, String>()
     private var settings = JSONObject()
-    private var dialog: BottomSheetDialog? = null
+    private var sheet: StaySheet? = null
     private var kind = ""
+    /** The sheet was opened from Settings, so its pages lead back there. */
+    private var nested = false
     private var legacy = false
-    private var content: LinearLayout? = null
-    private var scroll: ScrollView? = null
-    private var save: MaterialButton? = null
-    private var username: TextInputEditText? = null
-    private var password: TextInputEditText? = null
+    private var save: StayButton? = null
+    private var fields = emptyList<StayField>()
 
     fun setSettings(value: JSONObject) {
         val saved = value.optInt("authRevision") > settings.optInt("authRevision")
         settings = value
-        if (saved && kind == "auth") { dismiss(); return }
-        if (kind == "auth") updateSaving()
-        else if (kind == "mirrors" || kind == "quality") rebuild()
-    }
-    fun refreshAppearance() { if (kind.isNotBlank() && kind != "auth") rebuild() }
-    fun dismiss() { dialog?.dismiss() }
-    fun show(next: String) {
-        if (kind == next && dialog?.isShowing == true) return
-        dismiss()
-        kind = next
-        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
-        val sheet = BottomSheetDialog(themed)
-        dialog = sheet
-        val container = LinearLayout(themed).apply { orientation = LinearLayout.VERTICAL }
-        val body = ScrollView(themed).apply { isFillViewport = false; addView(container) }
-        content = container; scroll = body
-        sheet.setContentView(body)
-        sheet.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-        sheet.behavior.maxWidth = style.dp(640)
-        sheet.setOnDismissListener {
-            if (next == "mirrors") emit("mirrorsVisible", "", "false")
-            if (dialog === sheet) {
-                kind = ""; dialog = null; content = null; scroll = null
-                username?.setText(""); password?.setText("")
-                username = null; password = null; save = null
-            }
-        }
-        ViewCompat.setOnApplyWindowInsetsListener(body) { view, insets ->
-            val bottom = maxOf(insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom,
-                insets.getInsets(WindowInsetsCompat.Type.ime()).bottom)
-            view.setPadding(0, 0, 0, bottom)
-            insets
-        }
-        rebuild()
-        sheet.setOnShowListener {
-            expo.modules.playerchrome.stayStyleBottomSheet(sheet, style.color("surface"), style.dark, style.dp(24).toFloat())
-            sheet.behavior.state = BottomSheetBehavior.STATE_EXPANDED
-        }
-        sheet.show()
-        ViewCompat.requestApplyInsets(body)
-        if (next == "mirrors") emit("mirrorsVisible", "", "true")
-    }
-
-    private fun params() = LinearLayout.LayoutParams(-1, -2)
-    private fun button(title: String, selected: Boolean = false, ctx: Context = content?.context ?: context, action: () -> Unit) = MaterialButton(
-        ctx, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
-        text = title; isAllCaps = false; minimumHeight = style.dp(56)
-        gravity = Gravity.CENTER_VERTICAL or Gravity.START
-        textSize = 15f; typeface = style.font(if (selected) 700 else 500)
-        setPadding(style.dp(12), style.dp(10), style.dp(12), style.dp(10))
-        val accent = style.ink("primary", "surface")
-        setTextColor(if (selected) accent else style.ink("onSurface", "surface"))
-        rippleColor = ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, if (style.dark) 38 else 26))
-        if (selected) {
-            icon = ctx.stayIcon("check")
-            iconTint = ColorStateList.valueOf(accent)
-        }
-        setOnClickListener { action() }
-    }
-    private fun option(title: String, description: String = "", selected: Boolean = false,
-        enabled: Boolean = true, action: () -> Unit) {
-        val item = button(if (description.isEmpty()) title else "$title\n$description", selected, action = action)
-        item.isEnabled = enabled; item.alpha = if (enabled) 1f else 0.5f
-        item.contentDescription = "$title. $description" + if (selected) ". Seleccionado" else ""
-        content?.addView(item, params())
-    }
-    private fun rebuild() {
-        val container = content ?: return
-        val themed = container.context
-        val offset = scroll?.scrollY ?: 0
-        container.removeAllViews()
-        container.setPadding(style.dp(16), style.dp(10), style.dp(16), style.dp(24))
-        container.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-        dialog?.let {
-            expo.modules.playerchrome.stayStyleBottomSheet(it, style.color("surface"), style.dark, style.dp(24).toFloat())
-        }
-        val handle = android.widget.FrameLayout(themed).apply {
-            addView(android.view.View(themed).apply {
-                background = style.shape(androidx.core.graphics.ColorUtils.setAlphaComponent(style.ink("onSurface", "surface"), if (style.dark) 64 else 48), 2)
-            }, android.widget.FrameLayout.LayoutParams(style.dp(34), style.dp(4), Gravity.CENTER))
-        }
-        container.addView(handle, LinearLayout.LayoutParams(-1, style.dp(20)))
-        val header = LinearLayout(themed).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, style.dp(4), 0, style.dp(8)) }
-        val heading = style.text(22f, 700).apply {
-            setTextColor(style.ink("onSurface", "surface")); isAccessibilityHeading = true
-            text = when (kind) { "quality" -> "Fidelidad"; "mirrors" -> "Servidores"
-                "auth" -> "Conectar Soulseek"; else -> "Ajustes de descarga" }
-        }
-        header.addView(heading, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(button("Cerrar") { dismiss() }, LinearLayout.LayoutParams(-2, -2))
-        container.addView(header, params())
         when (kind) {
-            "settings" -> {
-                option("Calidad de audio", "Formato de los archivos descargados") { show("quality") }
-                option("Catálogo de búsqueda", "Automático es lo recomendado") { show("mirrors") }
-                option("Sesión Soulseek", "Cambia tus credenciales") { show("auth") }
-                container.addView(style.text(13f).apply {
-                    text = "StaySound no es infalible. Las descargas llegan de otras personas conectadas a Soulseek: " +
-                        "puede que una canción no aparezca, que tarde o que falle a medias. Si pasa, prueba otra " +
-                        "versión o inténtalo más tarde."
-                    setTextColor(style.ink("onSurfaceVariant", "surface"))
-                    setLineSpacing(0f, 1.25f)
-                    setPadding(style.dp(12), style.dp(16), style.dp(12), style.dp(4))
-                }, params())
-            }
-            "quality" -> {
-                listOf(
-                    Triple("LOSSLESS", "Lossless (FLAC)", "16 bits · Calidad de CD"),
-                    Triple("MP3", "MP3", "320 kbps · Tamaño moderado"),
-                    Triple("HI_RES_LOSSLESS", "Hi-Res Lossless (FLAC)", "24 bits · Archivos de mayor tamaño"),
-                    Triple("LOW", "Básica (AAC)", "96 kbps · Menor espacio"),
-                ).forEach { (id, title, detail) ->
-                    option(title, detail, settings.optString("quality") == id) {
-                        emit("quality", "", id); dismiss()
-                    }
-                }
-            }
-            "mirrors" -> {
-                option("Enrutamiento automático", "Alterna servidores si falla la conexión.", settings.optString("mirror") == "auto") {
-                    emit("mirror", "", "auto"); dismiss()
-                }
-                val mirrors = settings.optJSONArray("mirrors")
-                fun addMirrors(isLegacy: Boolean) {
-                    if (mirrors != null) for (i in 0 until mirrors.length()) {
-                        val item = mirrors.optJSONObject(i) ?: continue
-                        if (item.optBoolean("legacy") != isLegacy) continue
-                        val id = item.optString("id")
-                        option(item.optString("title"), item.optString("description"),
-                            settings.optString("mirror") == id, item.optBoolean("enabled", true)) {
-                            emit("mirror", "", id); dismiss()
-                        }
-                    }
-                }
-                addMirrors(false)
-                option(if (legacy) "Ocultar otros servidores" else "Mostrar otros servidores") {
-                    legacy = !legacy; rebuild()
-                }
-                if (legacy) addMirrors(true)
-            }
-            "auth" -> {
-                val note = style.text(14f).apply {
-                    text = "Usa tu cuenta de Soulseek. Si no tienes una, escribe un usuario y una contraseña nuevos: " +
-                        "Soulseek la crea la primera vez que entras."
-                    setTextColor(style.ink("onSurfaceVariant", "surface"))
-                    setPadding(style.dp(12), style.dp(4), style.dp(12), style.dp(16))
-                }
-                container.addView(note, params())
-                fun input(label: String, secret: Boolean): TextInputEditText {
-                    val accent = style.ink("primary", "surface")
-                    val muted = style.ink("onSurfaceVariant", "surface")
-                    val strokeStates = ColorStateList(
-                        arrayOf(intArrayOf(android.R.attr.state_focused), intArrayOf()),
-                        intArrayOf(accent, style.color("outline")),
-                    )
-                    val field = TextInputLayout(themed).apply {
-                        hint = label; boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_OUTLINE
-                        defaultHintTextColor = ColorStateList.valueOf(muted)
-                        hintTextColor = ColorStateList.valueOf(accent)
-                        setBoxStrokeColorStateList(strokeStates)
-                        if (secret) {
-                            endIconMode = TextInputLayout.END_ICON_PASSWORD_TOGGLE
-                            setEndIconTintList(ColorStateList.valueOf(muted))
-                        }
-                    }
-                    val edit = TextInputEditText(field.context).apply {
-                        setSingleLine(true); textSize = 16f; minimumHeight = style.dp(56)
-                        setTextColor(style.ink("onSurface", "surface"))
-                        inputType = InputType.TYPE_CLASS_TEXT or if (secret) InputType.TYPE_TEXT_VARIATION_PASSWORD
-                            else InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
-                        imeOptions = if (secret) android.view.inputmethod.EditorInfo.IME_ACTION_DONE
-                            else android.view.inputmethod.EditorInfo.IME_ACTION_NEXT
-                    }
-                    field.addView(edit, params())
-                    container.addView(field, params().apply { bottomMargin = style.dp(14) })
-                    return edit
-                }
-                username = input("Usuario", false).apply { setText(credentials["username"].orEmpty()) }
-                password = input("Contraseña", true).apply { setText(credentials["password"].orEmpty()) }
-                val saveBg = style.ink("primary", "surface")
-                save = MaterialButton(themed).apply {
-                    isAllCaps = false; minimumHeight = style.dp(48)
-                    backgroundTintList = ColorStateList.valueOf(saveBg)
-                    setTextColor(expo.modules.playerchrome.stayContrastInk(saveBg))
-                    setOnClickListener {
-                        val user = username?.text?.toString()?.trim().orEmpty()
-                        val secret = password?.text?.toString()?.trim().orEmpty()
-                        if (user.isEmpty()) { username?.error = "Escribe tu usuario"; username?.requestFocus(); return@setOnClickListener }
-                        if (secret.isEmpty()) { password?.error = "Escribe tu contraseña"; password?.requestFocus(); return@setOnClickListener }
-                        isEnabled = false; text = "Guardando…"
-                        (context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
-                            ?.hideSoftInputFromWindow(windowToken, 0)
-                        emit("saveCredentials", user, secret)
-                    }
-                }
-                container.addView(save, params())
-                password?.setOnEditorActionListener { _, action, _ ->
-                    if (action == android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
-                        if (save?.isEnabled == true) save?.performClick()
-                        true
-                    } else false
-                }
-                updateSaving()
+            "auth" -> if (saved) dismiss() else updateSaving()
+            "mirrors" -> mirrors()
+        }
+    }
+    fun dismiss() { sheet?.dismiss() }
+    fun dispose() { sheet?.dispose(); closed() }
+    fun show(next: String) {
+        if (kind == next && sheet?.isShowing == true) return
+        sheet?.dispose(); closed()
+        nested = next == "settings"
+        sheet = StaySheet(context, style.palette("surface")).apply { onClosed { closed() } }
+        open(next)
+        sheet?.show()
+    }
+    private fun closed() {
+        if (kind == "mirrors") emit("mirrorsVisible", "", "false")
+        kind = ""; sheet = null; save = null; fields = emptyList()
+    }
+    private fun open(next: String) {
+        if (kind == "mirrors" && next != "mirrors") emit("mirrorsVisible", "", "false")
+        val arriving = kind != next
+        kind = next
+        when (next) {
+            "quality" -> quality()
+            "mirrors" -> { if (arriving) emit("mirrorsVisible", "", "true"); mirrors() }
+            "auth" -> auth()
+            else -> home()
+        }
+    }
+    private fun back(): (() -> Unit)? = if (nested) ({ open("settings") }) else null
+
+    private val qualities = listOf(
+        Triple("HI_RES_LOSSLESS", "Hi-Res", "FLAC · 24 bits"), Triple("LOSSLESS", "Lossless", "FLAC · 16 bits"),
+        Triple("MP3", "MP3", "320 kbps"), Triple("LOW", "Básica", "AAC · 96 kbps"),
+    )
+    private fun home() {
+        val quality = qualities.firstOrNull { it.first == settings.optString("quality") }?.second.orEmpty()
+        val mirror = settings.optString("mirror")
+        val server = if (mirror == "auto") "Automático" else servers().firstOrNull { it.optString("id") == mirror }?.optString("title").orEmpty()
+        sheet?.page("Descargas") {
+            option(StayOption("Calidad", quality, icon = "disc", stays = true) { open("quality") })
+            option(StayOption("Servidor", server, icon = "layers", stays = true) { open("mirrors") })
+            option(StayOption("Soulseek", credentials["username"].orEmpty().ifBlank { "Sin cuenta" }, icon = "download", stays = true) { open("auth") })
+        }
+    }
+    private fun quality() {
+        sheet?.page("Calidad", back()) {
+            qualities.forEach { (id, name, detail) ->
+                option(StayOption(name, detail, selected = settings.optString("quality") == id) { emit("quality", "", id) })
             }
         }
-        scroll?.post { scroll?.scrollTo(0, offset) }
+    }
+    private fun servers() = settings.optJSONArray("mirrors")?.let { list -> (0 until list.length()).mapNotNull { list.optJSONObject(it) } }.orEmpty()
+    private fun mirrors() {
+        sheet?.page("Servidor", back()) {
+            val current = settings.optString("mirror")
+            option(StayOption("Automático", selected = current == "auto") { emit("mirror", "", "auto") })
+            fun list(old: Boolean) = servers().filter { it.optBoolean("legacy") == old }.forEach { item ->
+                val id = item.optString("id")
+                option(StayOption(item.optString("title"), item.optString("description"), selected = current == id,
+                    enabled = item.optBoolean("enabled", true)) { emit("mirror", "", id) })
+            }
+            list(false)
+            if (servers().any { it.optBoolean("legacy") }) {
+                if (legacy) list(true)
+                else option(StayOption("Otros servidores", icon = "more", stays = true) { legacy = true; mirrors() })
+            }
+        }
+    }
+    private fun auth() {
+        sheet?.page("Soulseek", back()) {
+            note("Si no tienes cuenta, elige un usuario y una contraseña: se crea al entrar.")
+            val user = field("Usuario", credentials["username"].orEmpty())
+            user.input.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            val secret = field("Contraseña", credentials["password"].orEmpty(), secret = true)
+            fields = listOf(user, secret)
+            fun submit() {
+                if (save?.busy == true) return
+                val name = user.text.trim(); val key = secret.text.trim()
+                user.error = if (name.isEmpty()) "Escribe tu usuario" else ""
+                secret.error = if (key.isEmpty()) "Escribe tu contraseña" else ""
+                if (name.isEmpty() || key.isEmpty()) return
+                save?.busy = true
+                hideKeyboard()
+                emit("saveCredentials", name, key)
+            }
+            secret.onDone(::submit)
+            save = button("Guardar") { submit() }.also { buttons(it) }
+            updateSaving()
+            if (user.text.isBlank()) focus(user)
+        }
     }
     private fun updateSaving() {
         val saving = settings.optBoolean("saving")
-        save?.text = if (saving) "Guardando…" else "Guardar credenciales"
-        save?.isEnabled = !saving
-        username?.isEnabled = !saving; password?.isEnabled = !saving
+        save?.busy = saving
+        fields.forEach { it.isEnabled = !saving }
     }
 }

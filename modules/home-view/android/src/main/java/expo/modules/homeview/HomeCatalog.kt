@@ -46,7 +46,7 @@ internal class HomeCatalog(raw: String, seed: Long) {
     private val json = JSONObject(raw)
     val songs = HomeItem.parseList(json.optJSONArray("songs") ?: JSONArray())
     private val byId = songs.associateBy { it.id }
-    val picks = songs.sortedBy { (it.id + seed).hashCode() }.take(10)
+    val picks = songs.sortedBy { (it.id + seed).hashCode() }.take(HERO_LIGHT + RAIL)
     private val added = songs.sortedByDescending { it.dateAdded }.take(15)
     private val downloads = songs.filter { it.downloadedAt != null }.sortedByDescending { it.downloadedAt }.take(12)
     private val albums = HomeItem.parseList(json.optJSONArray("albums") ?: JSONArray())
@@ -58,12 +58,17 @@ internal class HomeCatalog(raw: String, seed: Long) {
     }
 
     fun rows(recent: List<HomeItem>, lightweight: Boolean): List<HomeRow> = buildList {
-        add(HomeRow("hero", picks.take(if (lightweight) 8 else 5)))
-        if (picks.isNotEmpty()) add(HomeRow("picks", picks))
+        // The rail goes on where the discs above it stop, so no song is offered twice in a row.
+        val featured = picks.take(if (lightweight) HERO_LIGHT else HERO)
+        val more = picks.drop(featured.size).take(RAIL)
+        add(HomeRow("hero", featured))
+        if (more.size >= 3) add(HomeRow("picks", more))
         if (recent.isNotEmpty()) add(HomeRow("recentlyPlayed", recent.take(10).map { byId[it.id] ?: it }))
         if (downloads.isNotEmpty()) add(HomeRow("recentDownloads", downloads))
         if (added.isNotEmpty()) add(HomeRow("recentlyAdded", added))
         if (albums.isNotEmpty()) add(HomeRow("albumsSection", albums))
         if (songs.isEmpty()) add(HomeRow("empty"))
     }
+
+    private companion object { const val HERO = 5; const val HERO_LIGHT = 8; const val RAIL = 10 }
 }

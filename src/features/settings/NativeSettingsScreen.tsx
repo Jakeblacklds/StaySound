@@ -3,6 +3,7 @@ import { LYRICS_FONT_OPTIONS, type LyricsFontId } from '@/src/components/player/
 import { TIDAL_API_BASES, TIDAL_MIRROR_NAMES, getTidalMirrorOptions } from '@/src/services/tidalService';
 import { applyDownloadedOtaUpdate, checkForAppUpdates, downloadAndInstallBinaryUpdate, getAppUpdateConfig, getInstalledVersionLabel } from '@/src/services/appUpdateService';
 import { getSoulseekCredentials, setSoulseekCredentials } from '@/src/services/soulseekDownloadService';
+import { PICK_SCAN_FOLDER, pickScanFolder, scanFolderRelativeName } from '@/src/services/scanFolder';
 import { hasNearbyPermissions, hasNearbyRadio, isNearbyShareAvailable, requestNearbyPermissions } from '@/modules/nearby-share/src';
 import { useAppUpdateStore, useLibraryStore, useNotificationStore, useSettingsStore } from '@/src/stores';
 import { useOnboardingStore } from '@/src/stores/onboardingStore';
@@ -12,7 +13,7 @@ import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modu
 import * as ImagePicker from 'expo-image-picker';
 import { router } from '@/src/navigation/navigation';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Linking, Platform, StyleSheet, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { Linking, Platform, StyleSheet, type NativeSyntheticEvent, type ViewProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const GITHUB_REPO_URL = 'https://github.com/Jakeblacklds/StaySound';
@@ -61,17 +62,19 @@ export default function NativeSettingsScreen() {
         dark: String(isDark), motion: config.lightweightMode ? 'off' : 'on',
     }), [theme, isDark, config.lightweightMode]);
     const tracks = library.getAllTracks();
+    const english = settings.language === 'en';
     const snapshot = JSON.stringify({
         language: settings.language, mode: settings.mode, dynamicColors: settings.dynamicColors,
         lightweightMode: settings.lightweightMode, accentColor: settings.accentColor,
         spectrumTheme: settings.spectrumTheme, spectrumDelayMs: settings.spectrumDelayMs,
-        userName: onboarding.userName, soulseekUser,
+        userName: onboarding.userName, avatar: onboarding.userAvatarUri ?? '', soulseekUser,
         quality: settings.tidalDownloadQuality, mirror: settings.tidalMirror,
-        mirrorLabel: settings.tidalMirror === 'auto' ? 'Automático' : TIDAL_MIRROR_NAMES[settings.tidalMirror] ?? settings.tidalMirror,
         mirrors: mirrors.map(url => ({ url, label: TIDAL_MIRROR_NAMES[url] ?? url })),
-        equalizerSummary: settings.equalizer.mode === 'system' ? 'Sistema' : settings.equalizer.enabled ? 'StaySound DSP' : 'Apagado',
+        equalizerSummary: settings.equalizer.mode === 'system' ? (english ? 'System' : 'Sistema')
+            : settings.equalizer.enabled ? 'StaySound' : english ? 'Off' : 'Apagado',
         trackCount: tracks.length, missingMetadataCount: tracks.filter(isMissingMetadata).length,
         busy: busy || library.isScanning, artworkStatus,
+        scanFolder: library.scanFolder, scanFolderName: scanFolderRelativeName(library.scanFolder),
         lyricsSources: LYRICS_SOURCES.map(source => ({ id: source.id, label: source.label, enabled: settings.lyricsSources.includes(source.id) })),
         lyricsFonts: LYRICS_FONT_OPTIONS, lyricsFont: settings.lyricsFont,
         nearbyAvailable: isNearbyShareAvailable(), nearbyReceive: settings.nearbyReceive,
@@ -101,10 +104,7 @@ export default function NativeSettingsScreen() {
                 case 'spectrumDelay': if (/^-?\d+$/.test(value.trim())) settings.setSpectrumDelayMs(Number(value)); break;
                 case 'accentColor': if (/^#[\da-fA-F]{6}$/.test(value)) settings.setAccentColor(value.toUpperCase()); break;
                 case 'quality': if (['LOW', 'HIGH', 'MP3', 'LOSSLESS', 'HI_RES_LOSSLESS'].includes(value)) settings.setTidalDownloadQuality(value as TidalQuality); break;
-                case 'mirror': if (value === 'auto' || mirrors.includes(value)) {
-                    settings.setTidalMirror(value);
-                    notify(value === 'auto' ? 'Servidor automático seleccionado' : `Servidor ${TIDAL_MIRROR_NAMES[value] ?? value} seleccionado`, 'success');
-                } break;
+                case 'mirror': if (value === 'auto' || mirrors.includes(value)) settings.setTidalMirror(value); break;
                 case 'lyricsSource': settings.setLyricsSourceEnabled(id as LyricsSourceId, value === 'true'); break;
                 case 'lyricsFont': if (LYRICS_FONT_OPTIONS.some(option => option.id === value)) settings.setLyricsFont(value as LyricsFontId); break;
                 case 'equalizer': router.push('/equalizer'); break;
@@ -121,13 +121,21 @@ export default function NativeSettingsScreen() {
                 }
                 case 'scan': {
                     setBusy(true);
-                    try { await library.scanLibrary(); Alert.alert('Biblioteca', `${useLibraryStore.getState().getAllTracks().length} pistas encontradas`); }
+                    try { await library.scanLibrary(); notify(`${useLibraryStore.getState().getAllTracks().length} canciones en tu biblioteca`, 'success'); }
+                    finally { setBusy(false); }
+                    break;
+                }
+                case 'scanFolder': {
+                    const folder = value === PICK_SCAN_FOLDER ? await pickScanFolder() : value;
+                    if (folder === null) break;
+                    setBusy(true);
+                    try { await library.scanLibrary(folder); notify(`${useLibraryStore.getState().getAllTracks().length} canciones en tu biblioteca`, 'success'); }
                     finally { setBusy(false); }
                     break;
                 }
                 case 'repair': {
                     setBusy(true);
-                    try { const count = await library.repairMissingMetadata(); notify(`Metadata actualizada en ${count} canciones`, 'success'); }
+                    try { const count = await library.repairMissingMetadata(); notify(count ? `${count} canciones completadas` : 'No faltaba nada', count ? 'success' : 'info'); }
                     finally { setBusy(false); }
                     break;
                 }
@@ -135,7 +143,7 @@ export default function NativeSettingsScreen() {
                     setBusy(true);
                     let pending = 0;
                     let found = 0;
-                    const show = () => setArtworkStatus(pending ? `Buscando… ${found} de ${pending} encontradas` : 'Buscando portadas…');
+                    const show = () => setArtworkStatus(pending ? `${found} de ${pending}` : 'Buscando…');
                     show();
                     try {
                         const count = await library.hydrateMetadataFromTidalForLibrary(message => {

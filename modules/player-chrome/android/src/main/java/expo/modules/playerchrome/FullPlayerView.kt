@@ -262,7 +262,7 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         title.setTextColor(ink); artist.setTextColor(accent); contextTitle.setTextColor(ink); tech.setTextColor(ink)
         close.colors(alphaColor(ink, .44f)); favorite.colors(ink, accent)
         preview.colors(accent, ink); progressView.accent = accent; progressView.ink = ink; progressView.invalidate()
-        transport.colors(accent, ink, c("onPrimary")); footerButtons.forEach { it.colors(alphaColor(ink, .66f)) }
+        transport.colors(accent, ink, c("onPrimary")); footerButtons.forEach { it.colors(alphaColor(ink, .66f), accent) }
         artwork.colors(accent, ink); spectrum.setGlowColor(c("spectrum")); lens.setGlowColor(c("spectrum"))
         backdrop.setBackgroundColor(c("background")); backdrop.colors(accent,c("secondary"));mesh?.palette(c("background"),accent,c("secondary"),c("meshAccent"))
         val miniTitle = if (palette.containsKey("miniTitle")) c("miniTitle") else ink
@@ -407,6 +407,8 @@ class FullPlayerView(context: Context, appContext: AppContext) : ExpoView(contex
         // One loud layer at a time: beside the words the disc's halo runs quieter.
         spectrum.setIntensity(if (wide) 0.6f else 1f)
         val wordsVisible = expanded && if (wide) !queueOpen else lyricsOpen
+        lyricsButton.selected(wordsVisible)
+        queueButton.selected(expanded && queueOpen)
         if (wordsVisible != reportedWords) { reportedWords = wordsVisible; action("lyricsState", mapOf("visible" to wordsVisible)) }
         updateSpectrumAnchor()
     }

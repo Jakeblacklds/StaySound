@@ -1,25 +1,23 @@
 package expo.modules.homeview
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.os.Handler
 import android.os.Looper
 import android.os.Parcelable
 import android.view.Gravity
 import android.view.ViewGroup
-import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import expo.modules.playerchrome.StayEmpty
+import expo.modules.playerchrome.StaySheet
 import expo.modules.playerchrome.TrackActionsSheet
 import org.json.JSONArray
 import java.util.concurrent.ExecutorService
@@ -47,12 +45,14 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
     private val parsedRecent = ThreadLocal<RecentCache>()
     private var catalog: HomeCatalog? = null
     private var scanning = false
+    private var currentId = ""
+    private var playing = false
     private var lightweight = false
     private var userName = ""
     private var avatar = ""
     private var topInset = 0
     private var bottomInset = style.dp(180)
-    private var dialog: AlertDialog? = null
+    private var sheet: StaySheet? = null
     private var trackSheet: TrackActionsSheet? = null
     private val railPositions = mutableMapOf<String, Parcelable?>()
     private val list = RecyclerView(ui)
@@ -92,6 +92,10 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
     fun setUserName(value: String) { userName = value; refreshHero() }
     fun setAvatar(value: String) { avatar = value; refreshHero() }
     private fun refreshHero() { if (rows.itemCount > 0) rows.notifyItemChanged(0) }
+    fun setCurrentTrackId(value: String) { if (currentId != value) { currentId = value; follow() } }
+    fun setPlaying(value: Boolean) { if (playing != value) { playing = value; follow() } }
+    /** Only the records react; nothing is bound again. */
+    private fun follow() { for (i in 0 until list.childCount) (list.getChildViewHolder(list.getChildAt(i)) as? Holder)?.follow() }
     fun setScanning(value: Boolean) { scanning = value; repaint() }
     fun setLightweight(value: Boolean) {
         if (lightweight != value) { lightweight = value; style.lightweight = value; schedule(); repaint() }
@@ -119,7 +123,7 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
         generation++
         scrollState = list.layoutManager?.onSaveInstanceState()
         main.removeCallbacksAndMessages(null); work?.cancel(true); worker?.shutdownNow(); worker = null
-        dialog?.dismiss(); dialog = null
+        sheet?.dispose(); sheet = null
         trackSheet?.dispose(); trackSheet = null
         super.onDetachedFromWindow()
     }
@@ -152,7 +156,7 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
                     catalog = snapshot
                     rows.submitList(content) {
                         scrollState?.let { list.layoutManager?.onRestoreInstanceState(it); scrollState = null }
-                        if (!entered && content.size > 1) { entered = true; list.post { cascade() } }
+                        if (!entered && content.size > 1) { entered = true; androidx.core.view.OneShotPreDrawListener.add(list) { cascade() } }
                     }
                 }.onFailure {
                     rows.submitList(listOf(HomeRow("hero"), HomeRow("error")))
@@ -175,7 +179,7 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
             actions.map { action ->
                 TrackActionsSheet.Action(style.label(action), when (action) {
                     "queue" -> "queue"; "playlist" -> "playlist-add"; else -> "trash"
-                }, if (action == "queue") style.label("queueHint") else "",
+                },
                     destructive = action == "remove" || action == "deleteFile") {
                 when (action) {
                     "queue" -> emit(action, item.id)
@@ -185,33 +189,18 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
             } }).also { it.show() }
     }
 
-    private fun showPlaylists(item: HomeItem) {
-        val choices = catalog?.playlists.orEmpty()
-        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
-        dialog = MaterialAlertDialogBuilder(themed).setTitle(style.label("playlist"))
-            .setItems((listOf(style.label("newPlaylist")) + choices.map { it.name }).toTypedArray()) { _, index ->
-                if (index == 0) {
-                    val input = EditText(themed).apply { setSingleLine(true); hint = style.label("playlistName") }
-                    dialog = MaterialAlertDialogBuilder(themed).setTitle(style.label("newPlaylist")).setView(input)
-                        .setNegativeButton(style.label("cancel"), null)
-                        .setPositiveButton(style.label("create"), null).show().also { alert ->
-                            alert.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                                val name = input.text.toString().trim()
-                                if (name.isEmpty()) input.error = style.label("playlistName")
-                                else { emit("createPlaylist", item.id, name); alert.dismiss() }
-                            }
-                        }
-                } else emit("playlist", item.id, choices[index - 1].id)
-            }.setNegativeButton(style.label("cancel"), null).show()
-    }
+    private fun palette(surface: Int) = style.palette(surface)
+    private fun open(next: StaySheet) { sheet?.dispose(); sheet = next }
+
+    private fun showPlaylists(item: HomeItem) = open(StaySheet.addToPlaylist(context, palette(style.panel),
+        catalog?.playlists.orEmpty().map { it.id to it.name }, style.label("playlist"), style.label("newPlaylist"), style.label("playlistName"),
+        style.label("create"), style.label("cancel"), { emit("playlist", item.id, it) }) { emit("createPlaylist", item.id, it) })
 
     private fun confirmRemoval(item: HomeItem, file: Boolean) {
         val action = if (file) "deleteFile" else "remove"
-        val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
-        dialog = MaterialAlertDialogBuilder(themed).setTitle(style.label(action))
-            .setMessage(style.label(if (file) "deleteFileMessage" else "removeMessage").replace("{title}", item.title))
-            .setNegativeButton(style.label("cancel"), null)
-            .setPositiveButton(style.label(action)) { _, _ -> emit(action, item.id) }.show()
+        open(StaySheet.confirm(context, palette(style.panel), style.label(action),
+            style.label(if (file) "deleteFileMessage" else "removeMessage").replace("{title}", item.title),
+            style.label(if (file) "delete" else "take"), style.label("cancel"), destructive = true) { emit(action, item.id) })
     }
 
     private inner class Rows : ListAdapter<HomeRow, Holder>(object : DiffUtil.ItemCallback<HomeRow>() {
@@ -240,7 +229,11 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
     }) {
         init { itemView.layoutParams = RecyclerView.LayoutParams(-1, -2) }
         fun savePosition() { (itemView as? HomeRail)?.let { railPositions[it.key] = it.saveScroll() } }
+        fun follow() {
+            (itemView as? HomeHero)?.playing(currentId, playing); (itemView as? HomeRail)?.playing(currentId, playing)
+        }
         fun bind(row: HomeRow) {
+            follow()
             when (val view = itemView) {
                 is HomeHero -> view.bind(row.items, userName, avatar)
                 is HomeRail -> {
@@ -259,34 +252,12 @@ class HomeView(context: Context, appContext: AppContext) : ExpoView(context, app
         }
     }
 
-    private inner class Empty : LinearLayout(ui) {
-        private val icon = HomeGlyph(style, false)
-        private val title = style.text(20f, 800)
-        private val description = style.text(14f)
-        private val button = MaterialButton(ui)
+    private inner class Empty : FrameLayout(ui) {
+        private val state = StayEmpty(ui)
         private var error = false
-        init {
-            orientation = VERTICAL; gravity = Gravity.CENTER
-            setPadding(style.dp(48), style.dp(32), style.dp(48), style.dp(32))
-            minimumHeight = style.dp(300)
-            title.gravity = Gravity.CENTER; description.gravity = Gravity.CENTER
-            addView(icon, LayoutParams(style.dp(64), style.dp(64)).apply { bottomMargin = style.dp(20) })
-            addView(title, LayoutParams(-1, -2))
-            addView(description, LayoutParams(-1, -2).apply { topMargin = style.dp(8); bottomMargin = style.dp(24) })
-            button.isAllCaps = false; button.minimumHeight = style.dp(48); button.cornerRadius = style.dp(24)
-            addView(button, LayoutParams(-2, -2))
-            button.setOnClickListener { if (error) schedule() else if (!scanning) emit("scan") }
-            icon.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
+        init { minimumHeight = style.dp(300); addView(state, LayoutParams(-1, -2, Gravity.CENTER)) }
         fun bind(failed: Boolean) { error = failed; paint() }
-        fun paint() {
-            icon.tint = style.primary
-            title.text = style.label(if (error) "loadError" else "emptyTitle"); title.setTextColor(style.ink)
-            description.text = style.label(if (error) "loadErrorDescription" else "emptyDescription")
-            description.setTextColor(style.secondary)
-            button.text = style.label(if (error) "retry" else if (scanning) "scanning" else "scan")
-            button.isEnabled = error || !scanning
-            button.backgroundTintList = ColorStateList.valueOf(style.primary); button.setTextColor(style.onAccent)
-        }
+        fun paint() = state.show(palette(style.background), style.label(if (error) "loadError" else "emptyTitle"),
+            action = style.label(if (error) "retry" else "scan"), busy = !error && scanning) { if (error) schedule() else if (!scanning) emit("scan") }
     }
 }

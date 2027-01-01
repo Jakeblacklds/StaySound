@@ -59,7 +59,7 @@ internal class AddSongsPanel(
 
     private val column = LinearLayout(ui).apply { orientation = LinearLayout.VERTICAL }
     private val grip = View(ui)
-    private val title = style.text("Agregar canciones", 26f, 800).apply { letterSpacing = -.03f; maxLines = 1 }
+    private val title = style.text("Agregar canciones", 26f, 700).apply { letterSpacing = -.03f; maxLines = 1 }
     private val subtitle = style.text("", 13f, color = style.subtle).apply { maxLines = 1 }
     private val closeGlyph = PlaylistGlyph(style, "down", style.ink)
     private val close = FrameLayout(ui)
@@ -73,11 +73,11 @@ internal class AddSongsPanel(
     private val rows = Rows()
     private val tray = LinearLayout(ui).apply { gravity = Gravity.CENTER_VERTICAL }
     private val stack = FrameLayout(ui)
-    private val discs = List(3) { PlaylistArtwork(style, 16, glyph = 14, placeholder = "music") }
-    private val count = RollingCount(style, 16f, 800)
+    private val discs = List(3) { PlaylistArtwork(style, 16) }
+    private val count = RollingCount(style, 16f, 700)
     private val countLabel = style.text("", 15f, 700).apply { maxLines = 1 }
     private val pending = style.text("", 12f, color = style.subtle).apply { maxLines = 1 }
-    private val finish = style.text("Listo", 14f, 800).apply { gravity = Gravity.CENTER }
+    private val finish = style.text("Listo", 14f, 700).apply { gravity = Gravity.CENTER }
     private val ghosts = FrameLayout(ui)
     private var trayUp = false
     private val commit = Runnable { dispatch() }
@@ -379,7 +379,7 @@ internal class AddSongsPanel(
                     layoutParams = RecyclerView.LayoutParams(-1, -2)
                     setPadding(style.dp(20), style.dp(8), style.dp(10), style.dp(8)); isFocusable = true
                 }
-                val art = PlaylistArtwork(style, 24, glyph = 20, placeholder = "music")
+                val art = PlaylistArtwork(style, 4)
                 val name = style.text("", 15f, 700).apply { maxLines = 1 }
                 val detail = style.text("", 13f, color = style.subtle).apply { maxLines = 1 }
                 val button = AddStateButton(style)
@@ -399,7 +399,7 @@ internal class AddSongsPanel(
                     layoutParams = RecyclerView.LayoutParams(-1, -2)
                     setPadding(style.dp(20), style.dp(14), style.dp(8), style.dp(2))
                 }
-                val name = style.text("", 11f, 900).apply { letterSpacing = .14f; maxLines = 1; ViewCompat.setAccessibilityHeading(this, true) }
+                val name = style.text("", 17f, 700).apply { maxLines = 1; ViewCompat.setAccessibilityHeading(this, true) }
                 val more = style.text("Ver todo", 13f, 700).apply {
                     setPadding(style.dp(12), style.dp(8), style.dp(12), style.dp(8)); isClickable = true; isFocusable = true
                 }
@@ -421,9 +421,9 @@ internal class AddSongsPanel(
                     layoutParams = RecyclerView.LayoutParams(-1, -2)
                     setPadding(style.dp(36), style.dp(44), style.dp(36), style.dp(20))
                 }
-                val name = style.text("", 19f, 800).apply { gravity = Gravity.CENTER; maxLines = 2; accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE }
+                val name = style.text("", 19f, 700).apply { gravity = Gravity.CENTER; maxLines = 2; accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE }
                 val detail = style.text("", 14f, color = style.subtle).apply { gravity = Gravity.CENTER; maxLines = 4; setLineSpacing(0f, 1.25f) }
-                val more = style.text("", 14f, 800).apply {
+                val more = style.text("", 14f, 700).apply {
                     gravity = Gravity.CENTER; setPadding(style.dp(22), 0, style.dp(22), 0); isClickable = true; isFocusable = true
                     Motion.lift(this, style.dp(2).toFloat())
                 }
@@ -447,7 +447,7 @@ internal class AddSongsPanel(
                 holder.name.text = row.song?.title ?: row.remote?.title.orEmpty()
                 holder.detail.text = row.song?.subtitle ?: row.remote?.subtitle.orEmpty()
                 holder.detail.setTextColor(style.subtle)
-                holder.art.bind(row.song?.artwork ?: row.remote?.artwork.orEmpty())
+                holder.art.bind(row.song?.artwork ?: row.remote?.artwork.orEmpty(), expo.modules.playerchrome.StayCover.seed(row.song?.title ?: row.remote?.title.orEmpty(), row.song?.artist ?: row.remote?.artist.orEmpty()))
                 holder.root.foreground = style.ripple(0)
                 holder.state(row)
                 holder.root.setOnClickListener { toggle(row, holder) }

@@ -1,8 +1,7 @@
 ﻿import { MaterialLiquidTabBar } from '@/src/components/navigation/MaterialLiquidTabBar';
-import { CustomIcon } from '@/src/components/ui';
+import { StaticStayIcon } from '@/src/components/ui/StaticStayIcon';
 import { useI18n } from '@/src/i18n';
 import { typeScale, useTheme } from '@/src/theme';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { Tabs } from 'expo-router';
 import React from 'react';
@@ -44,12 +43,8 @@ export default function TabLayout() {
           name="index"
           options={{
             title: t('tabs.home'),
-            tabBarIcon: ({ color }) => (
-              <CustomIcon
-                name="Home"
-                size={26}
-                color={color}
-              />
+            tabBarIcon: ({ color, focused }) => (
+              <StaticStayIcon kind="tab-home" size={26} color={color} state={focused ? 1 : 0} />
             ),
           }}
         />
@@ -57,12 +52,8 @@ export default function TabLayout() {
           name="library"
           options={{
             title: t('tabs.library'),
-            tabBarIcon: ({ color }) => (
-              <CustomIcon
-                name="Library"
-                size={26}
-                color={color}
-              />
+            tabBarIcon: ({ color, focused }) => (
+              <StaticStayIcon kind="tab-library" size={26} color={color} state={focused ? 1 : 0} />
             ),
           }}
         />
@@ -70,12 +61,8 @@ export default function TabLayout() {
           name="tidal"
           options={{
             title: 'Buscar',
-            tabBarIcon: ({ color }) => (
-              <MaterialCommunityIcons
-                name="magnify"
-                size={26}
-                color={color}
-              />
+            tabBarIcon: ({ color, focused }) => (
+              <StaticStayIcon kind="tab-search" size={26} color={color} state={focused ? 1 : 0} />
             ),
           }}
         />
@@ -83,12 +70,8 @@ export default function TabLayout() {
           name="playlists"
           options={{
             title: t('tabs.playlists'),
-            tabBarIcon: ({ color }) => (
-              <CustomIcon
-                name="Playlist"
-                size={26}
-                color={color}
-              />
+            tabBarIcon: ({ color, focused }) => (
+              <StaticStayIcon kind="tab-playlists" size={26} color={color} state={focused ? 1 : 0} />
             ),
           }}
         />
@@ -97,12 +80,8 @@ export default function TabLayout() {
           options={{
             href: null,
             title: t('tabs.settings'),
-            tabBarIcon: ({ color }) => (
-              <MaterialCommunityIcons
-                name="cog"
-                size={26}
-                color={color}
-              />
+            tabBarIcon: ({ color, focused }) => (
+              <StaticStayIcon kind="settings" size={26} color={color} state={focused ? 1 : 0} />
             ),
           }}
         />

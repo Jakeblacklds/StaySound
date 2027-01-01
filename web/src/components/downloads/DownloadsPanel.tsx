@@ -9,11 +9,14 @@ import {
   loadSoulseekCredentials,
   monochromeDownloadProvider,
   rescanSoulseekShares,
+  resolveSelectedSoulseekFile,
   saveSoulseekCredentials,
   soulseekDownloadProvider,
   warmSoulseekBridge,
   type DownloadSearchResult,
   type DownloadSource,
+  type ResolvedDownload,
+  type SoulseekMatch,
   type SoulseekShareStatus,
 } from '../../downloads/downloadProvider';
 import {
@@ -48,7 +51,7 @@ import {
   DownloadIcon,
   FolderIcon,
   GearIcon,
-  SearchIcon,
+  SearchTabIcon,
   SpinnerIcon,
 } from '../icons';
 import {
@@ -56,6 +59,8 @@ import {
   type DownloadCatalogFilter,
 } from './DownloadBrowseView';
 import { DownloadQueue, type DownloadQueueItem } from './DownloadQueue';
+import { useWebLibraryStore } from '../../library/webLibraryStore';
+import { SoulseekReplacementView } from './SoulseekReplacementView';
 import { useDownloadsStatus } from './downloadsStatus';
 import { flyDiscTo } from '../../motion/motionSystem';
 import { DownloadAlbumView } from './DownloadAlbumView';
@@ -84,6 +89,7 @@ const SEARCH_AS_YOU_TYPE_MIN_CHARS = 2;
 
 type DownloadRoute =
   | { kind: 'browse' }
+  | { kind: 'soulseek'; track: Track }
   | { kind: 'album'; id: number; seed?: CatalogAlbum }
   | { kind: 'artist'; id: number; seed?: CatalogArtist };
 
@@ -99,6 +105,9 @@ type DownloadHistory = {
 
 function sameRoute(left: DownloadRoute, right: DownloadRoute): boolean {
   if (left.kind === 'browse' || right.kind === 'browse') return left.kind === right.kind;
+  if (left.kind === 'soulseek' || right.kind === 'soulseek') {
+    return left.kind === 'soulseek' && right.kind === 'soulseek' && left.track === right.track;
+  }
   return left.kind === right.kind && left.id === right.id;
 }
 
@@ -122,14 +131,20 @@ export function DownloadsPanel({
   onDownloaded,
   onGetApp,
   active = true,
+  replacementSearch,
 }: {
   onDownloaded: (track: Track) => Promise<void>;
   onGetApp: () => void;
   /** The desktop shell keeps the panel mounted so the queue survives leaving the page. */
   active?: boolean;
+  replacementSearch?: Track | null;
 }) {
+  const library = useWebLibraryStore(state => state.tracks);
+  const installedTidalIds = useMemo(() => new Set(Array.from(library.values(), track => track.tidalId)), [library]);
+  const consumedReplacement = useRef<Track | null>(null);
   const source: DownloadSource = 'soulseek';
   const [history, setHistory] = useState<DownloadHistory>({ entries: [{ route: { kind: 'browse' }, scrollTop: 0 }], index: 0 });
+  const [searchFocused, setSearchFocused] = useState(false);
   const [queryDraft, setQueryDraft] = useState('');
   const [activeQuery, setActiveQuery] = useState('');
   const [results, setResults] = useState<CatalogSearch | null>(null);
@@ -167,6 +182,7 @@ export function DownloadsPanel({
   activeRef.current = active;
 
   const route = history.entries[history.index].route;
+  const searchingSoulseek = route.kind === 'soulseek';
   const canGoBack = history.index > 0;
   const canGoForward = history.index < history.entries.length - 1;
 
@@ -203,14 +219,14 @@ export function DownloadsPanel({
   const trackStates = useMemo(() => {
     const map = new Map<number, DownloadItemState>();
     for (const item of downloadQueue) {
-      if (!item.tidalId) continue;
+      if (!item.tidalId || (item.status === 'done' && !installedTidalIds.has(item.tidalId))) continue;
       // "Lista" es pegajosa: un reintento posterior no debe borrar el hecho de
       // que esa canción ya está en la biblioteca.
       if (map.get(item.tidalId)?.status === 'done') continue;
       map.set(item.tidalId, { status: item.status, progress: item.progress });
     }
     return map;
-  }, [downloadQueue]);
+  }, [downloadQueue, installedTidalIds]);
 
   useEffect(() => { queueRef.current = downloadQueue; }, [downloadQueue]);
   useEffect(() => { folderRef.current = downloadFolder; }, [downloadFolder]);
@@ -269,6 +285,12 @@ export function DownloadsPanel({
     });
   }, [currentScrollTop]);
 
+  useEffect(() => {
+    if (!active || !replacementSearch || consumedReplacement.current === replacementSearch) return;
+    consumedReplacement.current = replacementSearch;
+    navigate({ kind: 'soulseek', track: replacementSearch });
+  }, [active, navigate, replacementSearch]);
+
   const jumpTo = useCallback((resolveIndex: (state: DownloadHistory) => number) => {
     const scrollTop = currentScrollTop();
     setHistory(state => {
@@ -313,9 +335,11 @@ export function DownloadsPanel({
       if (event.defaultPrevented) return;
       const meta = event.metaKey || event.ctrlKey;
       if ((meta && event.key.toLowerCase() === 'k') || (event.key === '/' && !isTyping(event.target))) {
+        const searchInput = searchInputRef.current ?? panelRef.current?.querySelector<HTMLInputElement>('.dl-replacement input');
+        if (!searchInput) return;
         event.preventDefault();
-        searchInputRef.current?.focus();
-        searchInputRef.current?.select();
+        searchInput.focus();
+        searchInput.select();
         return;
       }
       if (isTyping(event.target)) return;
@@ -403,6 +427,7 @@ export function DownloadsPanel({
   // Búsqueda mientras se escribe, como en Spotify: sin botón ni Enter. Vaciar
   // el campo vuelve a la portada de recientes.
   useEffect(() => {
+    if (searchingSoulseek) return undefined;
     const trimmed = queryDraft.trim();
     if (!trimmed) {
       searchRunRef.current += 1;
@@ -419,7 +444,7 @@ export function DownloadsPanel({
     return () => window.clearTimeout(timer);
     // runSearch se recrea en cada render; lo único que dispara esto es el texto.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queryDraft]);
+  }, [queryDraft, searchingSoulseek]);
 
   function updateQueueItem(queueId: string, patch: Partial<DownloadQueueItem>) {
     // A finished song leaves its card for the library, before the card goes away.
@@ -504,12 +529,13 @@ export function DownloadsPanel({
     };
   }
 
-  function enqueueDownloads(tracks: TidalTrack[]) {
+  function enqueueDownloads(tracks: TidalTrack[], resolved?: ResolvedDownload) {
     if (tracks.length === 0) return;
     const queuedItems = tracks.map((track, index): DownloadQueueItem => ({
       queueId: `${source}:${track.id}:${Date.now()}:${index}`,
       source,
       result: toDownloadResult(track),
+      resolved,
       tidalId: track.id,
       status: 'queued',
       progress: 0,
@@ -540,7 +566,7 @@ export function DownloadsPanel({
               updatedAt: startedAt,
               history: [...next.history, { at: startedAt, message: 'Buscando coincidencias y fuentes disponibles' }],
             });
-            const resolved = await itemProvider.resolveDownload(next.result);
+            const resolved = next.resolved ?? await itemProvider.resolveDownload(next.result);
             updateQueueItem(next.queueId, {
               status: 'downloading',
               progress: 0.08,
@@ -619,8 +645,10 @@ export function DownloadsPanel({
   }
 
   const downloadTracks = useCallback(async (tracks: TidalTrack[]) => {
+    const installedIds = new Set(Array.from(useWebLibraryStore.getState().tracks.values(), track => track.tidalId));
     const actionable = tracks.filter(track => {
-      const existing = [...queueRef.current].reverse().find(item => item.tidalId === track.id);
+      const existing = [...queueRef.current].reverse().find(item => item.tidalId === track.id
+        && (item.status !== 'done' || installedIds.has(track.id)));
       return !existing || existing.status === 'error';
     });
     if (actionable.length === 0) return;
@@ -629,7 +657,7 @@ export function DownloadsPanel({
     const fresh: TidalTrack[] = [];
     for (const track of actionable) {
       const failed = [...queueRef.current].reverse().find(item => item.tidalId === track.id && item.status === 'error');
-      if (failed) retryQueueItem(failed.queueId);
+      if (failed && !failed.resolved) retryQueueItem(failed.queueId);
       else fresh.push(track);
     }
     enqueueDownloads(fresh);
@@ -637,6 +665,18 @@ export function DownloadsPanel({
     // de identidad de forma relevante para este callback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  function hasPendingDownload(trackId: number) {
+    return queueRef.current.some(item => item.tidalId === trackId
+      && (item.status === 'queued' || item.status === 'resolving' || item.status === 'downloading'));
+  }
+
+  async function downloadReplacement(track: Track, match: SoulseekMatch) {
+    const resolved = resolveSelectedSoulseekFile(track, match);
+    const { id } = resolved.track;
+    if (hasPendingDownload(id) || !(await ensureDownloadTarget()) || hasPendingDownload(id)) return;
+    enqueueDownloads([resolved.track], resolved);
+  }
 
   // Lo que se abre o descarga desde los resultados de una búsqueda pasa a
   // "Recientes" (como en Spotify); navegar dentro de una ficha no.
@@ -775,8 +815,8 @@ export function DownloadsPanel({
             <FolderIcon size={16} />
             {needsFolderPermission ? 'Reconectar carpeta' : folderLabel ?? 'Elegir carpeta'}
           </button>
-          <button className="dl-icon-btn" onClick={() => setShowSettings(true)} aria-label="Opciones de descargas" title="Opciones de descargas">
-            <GearIcon size={18} />
+          <button className="dl-icon-btn" onClick={() => setShowSettings(true)} aria-expanded={showSettings} aria-label="Opciones de descargas" title="Opciones de descargas">
+            <GearIcon size={18} state={showSettings ? 1 : 0} />
           </button>
         </div>
       </div>
@@ -793,7 +833,7 @@ export function DownloadsPanel({
               </button>
             </div>
           ) : null}
-          <form className="dl-search-field" role="search" onSubmit={event => {
+          {!searchingSoulseek && <form className="dl-search-field" role="search" onSubmit={event => {
             event.preventDefault();
             const trimmed = queryDraft.trim();
             if (!trimmed) return;
@@ -801,9 +841,11 @@ export function DownloadsPanel({
             if (trimmed !== activeQuery || searchError) void runSearch(trimmed);
             else if (route.kind !== 'browse') navigate({ kind: 'browse' });
           }}>
-            <SearchIcon size={18} />
+            <SearchTabIcon size={18} state={searchFocused ? 1 : 0} />
             <input
               ref={searchInputRef}
+              onFocus={() => setSearchFocused(true)}
+              onBlur={() => setSearchFocused(false)}
               value={queryDraft}
               onChange={event => setQueryDraft(event.target.value)}
               onKeyDown={event => {
@@ -826,7 +868,7 @@ export function DownloadsPanel({
                   </button>
                 )
                 : <kbd className="dl-search-kbd" aria-hidden="true">⌘K</kbd>}
-          </form>
+          </form>}
         </div>
       </header>
 
@@ -859,6 +901,13 @@ export function DownloadsPanel({
             onClearRecent={clearRecentItems}
             onRetry={() => void runSearch(activeQuery)}
             api={catalogApi}
+          />
+        )}
+        {route.kind === 'soulseek' && (
+          <SoulseekReplacementView
+            track={route.track}
+            busy={Boolean(route.track.tidalId && hasPendingDownload(route.track.tidalId))}
+            onDownload={match => void downloadReplacement(route.track, match)}
           />
         )}
         {route.kind === 'album' && (

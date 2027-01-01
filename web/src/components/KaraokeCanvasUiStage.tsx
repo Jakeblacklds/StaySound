@@ -5,36 +5,24 @@ import {
   type CanvasUiAudioFrame,
   type CanvasUiEffectName,
 } from '../karaoke/CanvasUiEffectStage';
-import type { KaraokeMixer, KaraokeSpectrumFrame } from '../karaoke/KaraokeMixer';
+import { SILENT_FRAME, type KaraokeSpectrumSource } from '../karaoke/karaokeSpectrum';
 import { karaokeSceneOptions } from '../karaoke/karaokeSceneTuning';
 import '../styles/canvasui-karaoke.css';
 
 interface KaraokeCanvasUiStageProps {
   effect: CanvasUiEffectName;
   palette: WebDynamicPalette;
-  mixer: KaraokeMixer;
+  spectrum: KaraokeSpectrumSource;
   isPlaying: boolean;
   targetRef: RefObject<HTMLElement | null>;
   /** Section intensity at the current position, or null before the analysis lands. */
   readLift: () => number | null;
 }
 
-const IDLE_FRAME: KaraokeSpectrumFrame = {
-  bass: 0,
-  mid: 0,
-  treble: 0,
-  level: 0,
-  vocalPitch: 0.5,
-  vocalEnergy: 0,
-  kick: 0,
-  midHit: 0,
-  sparkle: 0,
-};
-
 export function KaraokeCanvasUiStage({
   effect,
   palette,
-  mixer,
+  spectrum,
   isPlaying,
   targetRef,
   readLift,
@@ -48,7 +36,7 @@ export function KaraokeCanvasUiStage({
   const fallbackLiftRef = useRef(0.35);
 
   const sampleAudio = useCallback((): CanvasUiAudioFrame => {
-    const frame = playingRef.current ? mixer.sampleSpectrum() : IDLE_FRAME;
+    const frame = playingRef.current ? spectrum.sampleSpectrum() : SILENT_FRAME;
     fallbackLiftRef.current += (frame.level * 1.4 - fallbackLiftRef.current) * 0.004;
     const lift = Math.max(0, Math.min(1, readLiftRef.current() ?? fallbackLiftRef.current));
     const target = targetRef.current;
@@ -79,7 +67,7 @@ export function KaraokeCanvasUiStage({
       glow: frame.sparkle,
       lift,
     };
-  }, [mixer, targetRef]);
+  }, [spectrum, targetRef]);
 
   return (
     <CanvasUiEffectStage

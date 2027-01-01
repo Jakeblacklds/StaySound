@@ -1,5 +1,13 @@
 package expo.modules.searchview
 
+import expo.modules.playerchrome.StayEmpty
+import expo.modules.playerchrome.StayCover
+import expo.modules.playerchrome.StayFlight
+import expo.modules.playerchrome.StayOption
+import expo.modules.playerchrome.StayPressRow
+import expo.modules.playerchrome.StaySleeveView
+import expo.modules.playerchrome.StaySungText
+import expo.modules.playerchrome.StaySheet
 import expo.modules.playerchrome.stayIcon
 import android.content.Context
 import android.content.res.ColorStateList
@@ -22,10 +30,6 @@ import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
-import com.bumptech.glide.Glide
-import com.bumptech.glide.load.resource.bitmap.CircleCrop
-import com.bumptech.glide.load.resource.bitmap.RoundedCorners
-import com.google.android.material.button.MaterialButton
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
@@ -41,7 +45,7 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
     private val style = SearchStyle(ui)
     private val main = Handler(Looper.getMainLooper())
     private val session = SearchSession()
-    private val title = style.text(30f, 900)
+    private val title = StaySungText(ui).apply { textSize = 34f; typeface = style.font(700); includeFontPadding = false }
     private val toolbar = LinearLayout(ui)
     private val settingsButton = icon("settings", "Ajustes de descarga") { hideKeyboard(); sheets.show("settings") }
     private val searchDock = LinearLayout(ui)
@@ -73,6 +77,7 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
     private var bottomInset = 180
     private var topInset = 0
     private var authRequest = 0
+    private var menu: StaySheet? = null
     private val commit = Runnable { dispatchSearch() }
 
     init {
@@ -87,11 +92,11 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
         searchDock.gravity = Gravity.CENTER_VERTICAL
         searchIcon.setImageDrawable(ui.stayIcon("search", interactive = false))
         searchIcon.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        searchDock.addView(searchIcon, LayoutParams(style.dp(24), style.dp(24)).apply { marginStart = style.dp(14) })
+        searchDock.addView(searchIcon, LayoutParams(style.dp(22), style.dp(22)).apply { marginStart = style.dp(18) })
         search.apply {
             hint = "Artistas, canciones, álbumes…"
-            textSize = 14f
-            typeface = style.font(600)
+            textSize = 16f
+            typeface = style.font(500)
             background = null
             setSingleLine(true)
             minimumHeight = style.dp(56)
@@ -105,7 +110,8 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                     session.edit(s?.toString().orEmpty())
                     main.removeCallbacks(commit)
-                    error = ""; loading = session.query.isNotEmpty()
+                    // Qualified: inside this block a bare `error` is the field's own error icon.
+                    this@SearchView.error = ""; loading = session.query.isNotEmpty()
                     // Like Spotify, the previous results stay (dimmed) while the next ones
                     // arrive; only an empty field goes back to recents and suggestions.
                     if (session.query.isEmpty()) clearResults()
@@ -172,7 +178,7 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
     private fun count(id: String) = when (id) {
         "songs" -> songs.size; "artists" -> artists.size; "albums" -> albums.size; else -> 1
     }
-    private fun openEntity(entity: SearchEntity) { hideKeyboard(); emit("open", entity.kind, entity.id) }
+    private fun openEntity(entity: SearchEntity, cover: StaySleeveView? = null) { hideKeyboard(); cover?.let(StayFlight::take); emit("open", entity.kind, entity.id) }
     private fun runQuery(text: String) {
         search.setText(text); search.setSelection(search.length())
         main.removeCallbacks(commit); dispatchSearch(); hideKeyboard()
@@ -181,42 +187,10 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
         if (id == filter) return
         filter = id; armEntrance(); render(resetScroll = true)
     }
-    /** Cards lift toward the finger instead of shrinking away from it. */
-    private fun lift(view: View) {
-        view.stateListAnimator = android.animation.StateListAnimator().apply {
-            addState(intArrayOf(android.R.attr.state_pressed),
-                android.animation.ObjectAnimator.ofFloat(view, View.TRANSLATION_Y, -style.dp(3).toFloat()).setDuration(140L))
-            addState(intArrayOf(),
-                android.animation.ObjectAnimator.ofFloat(view, View.TRANSLATION_Y, 0f).setDuration(240L))
-        }
-    }
-    private fun card(fill: Int, radius: Int, onDark: Boolean = style.dark): android.graphics.drawable.RippleDrawable {
-        val tint = if (onDark) {
-            val p = style.color("primary")
-            if (ColorUtils.calculateLuminance(p) < 0.25) Color.WHITE else p
-        } else style.ink("primary")
-        val stroke = if (!style.dark && fill == style.color("surface")) style.color("outlineVariant") else Color.TRANSPARENT
-        return android.graphics.drawable.RippleDrawable(
-            ColorStateList.valueOf(ColorUtils.setAlphaComponent(tint, if (onDark) 42 else 28)),
-            style.shape(fill, radius, stroke), style.shape(Color.WHITE, radius),
-        )
-    }
-    private fun raised() = if (style.dark) {
-        ColorUtils.blendARGB(style.color("surface"), style.color("onSurface"), .06f)
-    } else {
-        style.color("surfaceVariant")
-    }
-    private fun loadArt(view: ImageView, entity: SearchEntity, radius: Int = 12) {
-        // Missing photos and covers become StaySound covers, clipped like the real image would be.
-        val placeholder = expo.modules.playerchrome.StayCoverDrawable(entity.title + entity.subtitle.substringBefore(" · "),
-            radius = style.dp(radius).toFloat(), round = entity.round)
-        val request = Glide.with(this).load(entity.artwork.ifBlank { null })
-            .placeholder(placeholder).error(placeholder)
-        if (entity.round) request.transform(CircleCrop()).into(view)
-        else request.centerCrop().transform(RoundedCorners(style.dp(radius))).into(view)
-        val border = if (style.dark) Color.TRANSPARENT else style.color("outlineVariant")
-        view.background = if (entity.round) style.shape(style.color("surfaceVariant"), 999, border)
-            else style.shape(style.color("surfaceVariant"), radius, border)
+    private fun page() = style.palette("background")
+    private fun cover(view: StaySleeveView, entity: SearchEntity) {
+        view.round = entity.round; view.dress(page())
+        view.bind(entity.key, entity.artwork, "", StayCover.seed(entity.title, entity.subtitle.substringBefore(" · ")))
     }
     private fun retry() {
         session.retry(); loading = true; error = ""; render(); dispatchSearch()
@@ -229,7 +203,7 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
         search.setTextColor(style.ink("onSurface", dockSurfaceKey))
         search.setHintTextColor(style.ink("onSurfaceVariant", dockSurfaceKey))
         searchIcon.imageTintList = ColorStateList.valueOf(style.ink(if (style.dark) "primary" else "onSurfaceVariant", dockSurfaceKey))
-        searchDock.background = style.shape(style.color(dockSurfaceKey), 14).apply {
+        searchDock.background = style.shape(style.color(dockSurfaceKey), 28).apply {
             val focusStroke = style.ink("primary", dockSurfaceKey)
             val restStroke = if (style.dark) ColorUtils.setAlphaComponent(style.color("outline"), 85) else style.color("outlineVariant")
             setStroke(style.dp(1).coerceAtLeast(1), if (search.hasFocus()) focusStroke else restStroke)
@@ -251,7 +225,6 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
     private fun applyAppearance(value: Map<String, String>) {
         style.colors = value; updateChrome()
         adapter.notifyItemRangeChanged(0, adapter.itemCount, "appearance")
-        sheets.refreshAppearance()
     }
     fun setRecentSearches(value: List<String>) {
         recent = value.mapNotNull(::parseRecent); if (session.query.isEmpty()) render()
@@ -351,7 +324,7 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                     hasResults -> addAll(resultRows())
                     loading -> addAll(skeletons(7))
                     else -> add(SearchRow("empty", SearchRow.MESSAGE, "Sin resultados",
-                        "No encontramos nada para “${session.query}”. Revisa la ortografía o prueba con el nombre del artista."))
+                        "“${session.query}”"))
                 }
                 search.hasFocus() && recent.isNotEmpty() -> {
                     add(SearchRow("recent", SearchRow.HEADING, "Búsquedas recientes", action = "clear"))
@@ -360,7 +333,7 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 openMix != null && mixes[openMix] != null -> {
                     val mix = mixes.getValue(openMix!!)
                     add(SearchRow("mix-open:${mix.id}", SearchRow.HEADING, mix.title,
-                        "${mix.tracks.size} canciones · se renueva cada mañana", action = "closeMix"))
+                        "${mix.tracks.size} canciones", action = "closeMix"))
                     mix.tracks.forEach { add(SearchRow("track:${it.id}", SearchRow.TRACK, track = it)) }
                 }
                 discover.isNotEmpty() -> {
@@ -375,14 +348,10 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                     if (recommending) addAll(skeletons(2))
                 }
                 else -> {
-                    add(SearchRow("suggestions", SearchRow.HEADING, "Sugerencias", action = "refresh"))
+                    if (recommending || recommendations.isNotEmpty()) add(SearchRow("suggestions", SearchRow.HEADING, "Sugerencias", action = "refresh"))
                     if (recommending && recommendations.isEmpty()) addAll(skeletons(5))
                     else if (recommendationError.isNotBlank())
-                        add(SearchRow("recommendation-error", SearchRow.MESSAGE, "No se pudieron cargar las sugerencias",
-                            "Comprueba tu conexión e inténtalo de nuevo.", action = "refresh"))
-                    else if (recommendations.isEmpty())
-                        add(SearchRow("welcome", SearchRow.MESSAGE, "Encuentra tu próxima canción",
-                            "Busca un título, artista o álbum. Las descargas vienen de otras personas en Soulseek, así que no siempre hay una copia disponible."))
+                        add(SearchRow("recommendation-error", SearchRow.MESSAGE, "No se pudieron cargar las sugerencias", action = "refresh"))
                     recommendations.forEach { add(SearchRow("track:${it.id}", SearchRow.TRACK, track = it)) }
                 }
             }
@@ -396,22 +365,22 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
         adapter.submitList(rows) { if (resetScroll) list.scrollToPosition(0) }
     }
     override fun onDetachedFromWindow() {
-        main.removeCallbacks(commit); sheets.dismiss(); super.onDetachedFromWindow()
+        main.removeCallbacks(commit); sheets.dispose(); menu?.dispose(); menu = null; super.onDetachedFromWindow()
     }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        title.sing()
         if (session.query.isNotEmpty() && loading) { session.retry(); main.postDelayed(commit, 350) }
     }
 
     private inner class Holder(val root: LinearLayout, val copy: LinearLayout, val title: TextView,
-        val subtitle: TextView, val artwork: ImageView, val button: ImageButton,
-        val progress: ProgressBar, val retry: MaterialButton,
-        val state: DownloadStateButton? = null, val more: TextView? = null, val pill: TextView? = null,
+        val subtitle: TextView, val button: ImageButton, val sleeve: StaySleeveView? = null, val glyph: ImageView? = null,
+        val message: StayEmpty? = null,
+        val state: DownloadStateButton? = null, val more: TextView? = null,
         val go: ImageView? = null, val strip: LinearLayout? = null,
         val scroller: HorizontalScrollView? = null,
         val stage: TextView? = null, val steps: StepBarView? = null) : RecyclerView.ViewHolder(root) {
         var lastKey = ""
-        var lastStatus = ""
     }
 
     private inner class SearchAdapter : ListAdapter<SearchRow, Holder>(object : DiffUtil.ItemCallback<SearchRow>() {
@@ -425,26 +394,22 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 SearchRow.TOP -> return topHolder()
                 SearchRow.RAIL, SearchRow.CHIPS -> return stripHolder(type)
                 SearchRow.ENTITY, SearchRow.RECENT -> return entityHolder(type)
+                SearchRow.MESSAGE -> return messageHolder()
             }
-            val root = LinearLayout(ui).apply {
-                orientation = if (type == SearchRow.MESSAGE) VERTICAL else HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
+            val song = type == SearchRow.TRACK
+            val root = StayPressRow(ui).apply {
+                isFocusable = song
                 layoutParams = RecyclerView.LayoutParams(-1, -2)
-                minimumHeight = style.dp(if (type == SearchRow.TRACK) 72 else 56)
-                setPadding(style.dp(16), style.dp(if (type == SearchRow.MESSAGE) 36 else 10), style.dp(16), style.dp(10))
+                minimumHeight = style.dp(if (song) 66 else 64)
+                if (song) setPadding(style.dp(16), style.dp(6), style.dp(8), style.dp(6))
+                else setPadding(style.dp(16), style.dp(18), style.dp(8), style.dp(8))
             }
-            // Song rows get the record that spins while a download is in flight.
-            val art = (if (type == SearchRow.TRACK) DiscArtworkView(ui, style) else ImageView(ui))
-                .apply { scaleType = ImageView.ScaleType.CENTER_CROP; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
             val copy = LinearLayout(ui).apply { orientation = VERTICAL }
-            val name = style.text(if (type == SearchRow.HEADING || type == SearchRow.MESSAGE) 20f else 15f, 700)
-            val sub = style.text(13f)
-            if (type != SearchRow.MESSAGE) {
-                name.maxLines = 1; name.ellipsize = TextUtils.TruncateAt.END
-                sub.maxLines = 1; sub.ellipsize = TextUtils.TruncateAt.END
-            }
+            val name = style.text(if (song) 16f else 24f, if (song) 600 else 700).apply { letterSpacing = if (song) -.012f else -.02f }
+            val sub = style.text(13.5f, 400)
+            oneLine(name); oneLine(sub)
             copy.addView(name, LayoutParams(-1, -2))
-            copy.addView(sub, LayoutParams(-1, -2).apply { topMargin = style.dp(4) })
+            copy.addView(sub, LayoutParams(-1, -2).apply { topMargin = style.dp(5) })
             val stage = if (type == SearchRow.TRACK) TextView(ui).apply {
                 textSize = 11.5f; typeface = style.mono(); includeFontPadding = false
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END; visibility = GONE
@@ -453,16 +418,17 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
             val steps = if (type == SearchRow.TRACK) StepBarView(ui, style).apply { visibility = GONE }
                 .also { copy.addView(it, LayoutParams(-1, style.dp(3)).apply { topMargin = style.dp(6) }) } else null
             val button = icon("download", "Descargar") {}
-            val progress = ProgressBar(ui, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-            // Track rows show progress in the download ring; only messages keep a bar.
-            if (type != SearchRow.TRACK) copy.addView(progress, LayoutParams(-1, style.dp(3)).apply { topMargin = style.dp(6) })
-            val state = if (type == SearchRow.TRACK) DownloadStateButton(ui, style) else null
-            val retry = MaterialButton(ui).apply { isAllCaps = false; minimumHeight = style.dp(48) }
+            val state = if (song) DownloadStateButton(ui, style).apply { quiet = true } else null
             val more = if (type == SearchRow.HEADING) style.text(13f, 700).apply {
                 setPadding(style.dp(12), style.dp(10), style.dp(4), style.dp(10))
             } else null
-            if (type == SearchRow.TRACK) root.addView(art, LayoutParams(style.dp(52), style.dp(52)).apply { marginEnd = style.dp(14) })
-            root.addView(copy, if (type == SearchRow.MESSAGE) LayoutParams(-1, -2) else LayoutParams(0, -2, 1f))
+            // The record lives beside its sleeve; the words step aside when it slides out.
+            val sleeve = if (song) StaySleeveView(ui).apply {
+                onPressed = StayFlight::toLibrary
+                onPull = { out -> copy.translationX = -style.dp(12) * (1f - out) }
+                root.sleeve = this; root.addView(this, LayoutParams(style.dp(72), style.dp(54)).apply { marginEnd = style.dp(10) })
+            } else null
+            root.addView(copy, LayoutParams(0, -2, 1f))
             if (more != null) root.addView(more, LayoutParams(-2, -2))
             when {
                 state != null -> {
@@ -471,41 +437,34 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                     button.visibility = GONE
                     root.addView(button, LayoutParams(style.dp(48), style.dp(48)).apply { marginStart = style.dp(8) })
                 }
-                type != SearchRow.MESSAGE -> root.addView(button, LayoutParams(style.dp(48), style.dp(48)).apply { marginStart = style.dp(8) })
-                else -> root.addView(retry, LayoutParams(-2, -2).apply { topMargin = style.dp(16) })
+                else -> root.addView(button, LayoutParams(style.dp(48), style.dp(48)).apply { marginStart = style.dp(8) })
             }
-            return Holder(root, copy, name, sub, art, button, progress, retry, state, more = more, stage = stage, steps = steps)
+            return Holder(root, copy, name, sub, button, sleeve, state = state, more = more, stage = stage, steps = steps)
         }
         private fun oneLine(view: TextView) = view.apply { maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
-        /** "Mejor resultado": the one card that answers most searches in a single tap. */
+        /** "Mejor resultado": the cover at full size, straight on the page, with its one action beside the name. */
         private fun topHolder(): Holder {
-            val root = LinearLayout(ui).apply {
-                orientation = VERTICAL
-                layoutParams = RecyclerView.LayoutParams(-1, -2).apply {
-                    leftMargin = style.dp(16); rightMargin = style.dp(16); bottomMargin = style.dp(10)
-                }
-                setPadding(style.dp(18), style.dp(18), style.dp(14), style.dp(14))
+            val root = StayPressRow(ui).apply {
+                orientation = VERTICAL; gravity = Gravity.START
+                layoutParams = RecyclerView.LayoutParams(-1, -2)
+                setPadding(style.dp(16), style.dp(4), style.dp(12), style.dp(8))
             }
-            lift(root)
-            val art = ImageView(ui).apply { scaleType = ImageView.ScaleType.CENTER_CROP; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
-            root.addView(art, LayoutParams(style.dp(96), style.dp(96)))
-            val name = oneLine(style.text(26f, 900)).apply { letterSpacing = -0.03f }
-            root.addView(name, LayoutParams(-1, -2).apply { topMargin = style.dp(16) })
-            val bottom = LinearLayout(ui).apply { gravity = Gravity.CENTER_VERTICAL; minimumHeight = style.dp(48) }
-            val pill = style.text(12f, 700).apply { setPadding(style.dp(10), style.dp(5), style.dp(10), style.dp(5)) }
-            val sub = oneLine(style.text(14f, 600))
-            val state = DownloadStateButton(ui, style)
+            val art = StaySleeveView(ui).apply { rest = .8f; onPressed = StayFlight::toLibrary }
+            root.sleeve = art; root.addView(art, LayoutParams(style.dp(232), style.dp(172)))
+            val line = LinearLayout(ui).apply { gravity = Gravity.CENTER_VERTICAL }
+            val copy = LinearLayout(ui).apply { orientation = VERTICAL }
+            val name = oneLine(style.text(30f, 700)).apply { letterSpacing = -.03f }
+            val sub = oneLine(style.text(14.5f, 400))
+            copy.addView(name, LayoutParams(-1, -2)); copy.addView(sub, LayoutParams(-1, -2).apply { topMargin = style.dp(6) })
+            val state = DownloadStateButton(ui, style).apply { quiet = true }
             val go = ImageView(ui).apply {
                 setImageDrawable(ui.stayIcon("forward", 20f)); scaleType = ImageView.ScaleType.CENTER
                 importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             }
-            bottom.addView(pill, LayoutParams(-2, -2))
-            bottom.addView(sub, LayoutParams(0, -2, 1f).apply { marginStart = style.dp(10); marginEnd = style.dp(8) })
-            bottom.addView(state, LayoutParams(style.dp(48), style.dp(48)))
-            bottom.addView(go, LayoutParams(style.dp(44), style.dp(44)))
-            root.addView(bottom, LayoutParams(-1, -2).apply { topMargin = style.dp(6) })
-            return Holder(root, LinearLayout(ui), name, sub, art, ImageButton(ui), ProgressBar(ui), MaterialButton(ui),
-                state = state, pill = pill, go = go)
+            line.addView(copy, LayoutParams(0, -2, 1f))
+            line.addView(state, LayoutParams(style.dp(48), style.dp(48))); line.addView(go, LayoutParams(style.dp(48), style.dp(48)))
+            root.addView(line, LayoutParams(-1, -2).apply { topMargin = style.dp(16) })
+            return Holder(root, copy, name, sub, ImageButton(ui), art, state = state, go = go)
         }
         /** Filter chips and the artist/album rails: both scroll sideways inside the list. */
         private fun stripHolder(type: Int): Holder {
@@ -520,24 +479,27 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 addView(strip, LayoutParams(-2, -2))
             }
             root.addView(scroller, LayoutParams(-1, -2))
-            return Holder(root, LinearLayout(ui), TextView(ui), TextView(ui), ImageView(ui), ImageButton(ui),
-                ProgressBar(ui), MaterialButton(ui), strip = strip, scroller = scroller)
+            return Holder(root, LinearLayout(ui), TextView(ui), TextView(ui), ImageButton(ui),
+                strip = strip, scroller = scroller)
         }
         /** Artist/album rows (filtered views) and recents: artwork, two lines, one trailing control. */
         private fun entityHolder(type: Int): Holder {
-            val root = LinearLayout(ui).apply {
-                gravity = Gravity.CENTER_VERTICAL
+            val root = StayPressRow(ui).apply {
                 layoutParams = RecyclerView.LayoutParams(-1, -2)
                 minimumHeight = style.dp(72)
                 setPadding(style.dp(16), style.dp(8), style.dp(if (type == SearchRow.RECENT) 4 else 12), style.dp(8))
             }
-            val art = ImageView(ui).apply { scaleType = ImageView.ScaleType.CENTER_CROP; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+            val art = StaySleeveView(ui).apply { rest = .8f }
+            val glyph = ImageView(ui).apply { scaleType = ImageView.ScaleType.CENTER; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+            root.sleeve = art
             val copy = LinearLayout(ui).apply { orientation = VERTICAL }
-            val name = oneLine(style.text(15f, 700))
-            val sub = oneLine(style.text(13f))
+            val name = oneLine(style.text(16f, 600).apply { letterSpacing = -.012f })
+            val sub = oneLine(style.text(13.5f, 400))
             copy.addView(name, LayoutParams(-1, -2))
             copy.addView(sub, LayoutParams(-1, -2).apply { topMargin = style.dp(4) })
-            root.addView(art, LayoutParams(style.dp(56), style.dp(56)).apply { marginEnd = style.dp(14) })
+            root.addView(FrameLayout(ui).apply {
+                addView(art, FrameLayout.LayoutParams(-1, -1)); addView(glyph, FrameLayout.LayoutParams(-1, -1))
+            }, LayoutParams(style.dp(72), style.dp(56)).apply { marginEnd = style.dp(12) })
             root.addView(copy, LayoutParams(0, -2, 1f))
             val forget = icon("close", "Quitar de recientes") {}
             val go = ImageView(ui).apply {
@@ -545,7 +507,12 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
             }
             if (type == SearchRow.RECENT) root.addView(forget, LayoutParams(style.dp(48), style.dp(48)))
             else root.addView(go, LayoutParams(style.dp(22), style.dp(22)))
-            return Holder(root, copy, name, sub, art, forget, ProgressBar(ui), MaterialButton(ui), go = go)
+            return Holder(root, copy, name, sub, forget, art, glyph, go = go)
+        }
+        private fun messageHolder(): Holder {
+            val message = StayEmpty(ui)
+            val root = LinearLayout(ui).apply { layoutParams = RecyclerView.LayoutParams(-1, -2); setPadding(0, style.dp(56), 0, 0); addView(message, LayoutParams(-1, -2)) }
+            return Holder(root, LinearLayout(ui), TextView(ui), TextView(ui), ImageButton(ui), message = message)
         }
         private fun skeletonHolder(): Holder {
             val root = LinearLayout(ui).apply {
@@ -555,8 +522,7 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }
             root.addView(SkeletonRowView(ui, style), LayoutParams(-1, -2))
-            return Holder(root, LinearLayout(ui), TextView(ui), TextView(ui), ImageView(ui), ImageButton(ui),
-                ProgressBar(ui), MaterialButton(ui))
+            return Holder(root, LinearLayout(ui), TextView(ui), TextView(ui), ImageButton(ui))
         }
         override fun onBindViewHolder(holder: Holder, position: Int) {
             bind(holder, getItem(position), true); enter(holder, position)
@@ -576,14 +542,13 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 .setStartDelay(position * 32L).setDuration(420L)
                 .setInterpolator(SearchMotion.SETTLE).start()
         }
-        /** A soft accent wash crosses the row when its download lands. */
         /**
          * Disc, plain-language step and the six-segment bar while Soulseek works; a filled play
          * button and "Lista · tócala para escucharla" once it's in the library.
          */
         private fun bindTransfer(h: Holder, track: SearchTrack, transfer: Transfer, active: Boolean) {
             val sameSong = h.lastKey == track.id
-            (h.artwork as? DiscArtworkView)?.bind(track.id, transfer.status, transfer.step, transfer.progress)
+            h.sleeve?.download(track.id, transfer.status, transfer.progress)
             val downloading = transfer.status == "downloading"
             val done = transfer.status == "done"
             val message = when {
@@ -602,10 +567,12 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 bind(if (downloading) transfer.step.coerceAtLeast(1) else 0, sameSong)
             }
             val state = h.state ?: return
-            state.visibility = if (done) GONE else VISIBLE
-            h.button.visibility = if (done) VISIBLE else GONE
-            if (done) {
-                h.button.setImageDrawable(ui.stayIcon(if (active && playing) "pause" else "play"))
+            // Only the song that just landed asks to be played; the rest keep their check.
+            val ready = done && transfer.fresh && !active
+            state.visibility = if (ready) GONE else VISIBLE
+            h.button.visibility = if (ready) VISIBLE else GONE
+            if (ready) {
+                h.button.setImageDrawable(ui.stayIcon("play"))
                 h.button.imageTintList = ColorStateList.valueOf(style.color("background"))
                 h.button.background = android.graphics.drawable.InsetDrawable(
                     android.graphics.drawable.GradientDrawable().apply {
@@ -614,21 +581,6 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 h.button.setPadding(style.dp(16), style.dp(16), style.dp(16), style.dp(16))
                 h.button.contentDescription = "Escuchar ${track.title}"
                 h.button.setOnClickListener { hideKeyboard(); emit("track", track.id) }
-            }
-        }
-        private fun celebrate(h: Holder) {
-            if (!SearchMotion.enabled()) return
-            val wash = android.graphics.drawable.GradientDrawable().apply {
-                setColor(ColorUtils.setAlphaComponent(style.color("primary"), 34)); cornerRadius = style.dp(16).toFloat()
-            }
-            h.root.foreground = wash
-            android.animation.ValueAnimator.ofInt(0, 255, 0).apply {
-                duration = 1100L; interpolator = SearchMotion.STANDARD
-                addUpdateListener { wash.alpha = it.animatedValue as Int }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) { h.root.foreground = null }
-                })
-                start()
             }
         }
         private fun bind(h: Holder, row: SearchRow, loadImage: Boolean) {
@@ -641,17 +593,17 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 return
             }
             when (row.kind) {
-                SearchRow.TOP -> { bindTop(h, row, loadImage); return }
+                SearchRow.TOP -> { bindTop(h, row); return }
                 SearchRow.RAIL -> { bindRail(h, row, loadImage); return }
                 SearchRow.CHIPS -> { bindChips(h, row); return }
-                SearchRow.ENTITY, SearchRow.RECENT -> { bindEntity(h, row, loadImage); return }
+                SearchRow.ENTITY, SearchRow.RECENT -> { bindEntity(h, row); return }
             }
             h.title.setTextColor(style.ink())
             h.subtitle.setTextColor(style.ink("onSurfaceVariant"))
-            h.root.background = style.ripple()
+            h.root.background = if (row.kind == SearchRow.TRACK) style.ripple() else null
             h.button.background = style.ripple()
             h.button.imageTintList = ColorStateList.valueOf(style.ink("primary"))
-            h.button.visibility = GONE; h.progress.visibility = GONE; h.retry.visibility = GONE
+            h.button.visibility = GONE
             h.subtitle.visibility = if (row.kind == SearchRow.TRACK || row.description.isNotEmpty()) VISIBLE else GONE
             h.title.text = row.title; h.subtitle.text = row.description
             h.root.setOnClickListener(null)
@@ -664,11 +616,9 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                     val active = track.id == activeId
                     h.title.text = track.title; h.subtitle.text = track.subtitle
                     h.title.setTextColor(style.ink(if (active) "primary" else "onSurface"))
-                    if (loadImage) Glide.with(this@SearchView).load(track.artwork.ifBlank { null })
-                        .placeholder(expo.modules.playerchrome.StayCoverDrawable(track.title + track.subtitle.substringBefore(" · "), radius = style.dp(12).toFloat()))
-                        .error(expo.modules.playerchrome.StayCoverDrawable(track.title + track.subtitle.substringBefore(" · "), radius = style.dp(12).toFloat()))
-                        .centerCrop().transform(RoundedCorners(style.dp(12))).into(h.artwork)
-                    h.artwork.background = style.shape(style.color("surfaceVariant"))
+                    h.sleeve?.apply {
+                        dress(page()); bind(track.id, track.artwork, "", StayCover.seed(track.title, track.artist)); play(active, active && playing)
+                    }
                     h.copy.contentDescription = "${track.title}, ${track.subtitle}" + if (active) {
                         if (playing) ", reproduciéndose" else ", en pausa"
                     } else ""
@@ -684,8 +634,7 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                     state.setOnClickListener { emit("download", track.id) }
                     state.bind(track.id, transfer.status, transfer.progress)
                     bindTransfer(h, track, transfer, active)
-                    if (h.lastKey == track.id && h.lastStatus == "downloading" && transfer.status == "done") celebrate(h)
-                    h.lastKey = track.id; h.lastStatus = transfer.status
+                    h.lastKey = track.id
                 }
                 SearchRow.HEADING -> {
                     h.title.isAccessibilityHeading = true
@@ -715,62 +664,44 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 }
                 SearchRow.MESSAGE -> {
                     h.root.background = null
-                    h.title.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
-                    if (row.action == "loading") {
-                        h.progress.visibility = VISIBLE; h.progress.isIndeterminate = true
-                        h.progress.indeterminateTintList = ColorStateList.valueOf(style.ink("primary"))
-                    } else if (row.action.isNotEmpty()) {
-                        val retryBg = style.ink("primary")
-                        h.retry.visibility = VISIBLE; h.retry.text = "Reintentar"
-                        h.retry.backgroundTintList = ColorStateList.valueOf(retryBg)
-                        h.retry.setTextColor(expo.modules.playerchrome.stayContrastInk(retryBg))
-                        h.retry.setOnClickListener { if (row.action == "retry") retry() else emit("refresh") }
+                    h.message?.show(style.palette("background"), row.title, row.description, if (row.action.isEmpty()) "" else "Reintentar") {
+                        if (row.action == "retry") retry() else emit("refresh")
                     }
                 }
             }
         }
-        private fun bindTop(h: Holder, row: SearchRow, loadImage: Boolean) {
+        private fun bindTop(h: Holder, row: SearchRow) {
             val entity = row.entity ?: return
-            val track = row.track
-            h.root.background = card(raised(), 18)
+            val track = row.track; val sleeve = h.sleeve ?: return
+            h.root.background = style.ripple()
             h.title.text = entity.title
-            h.title.setTextColor(style.ink("onSurface"))
             val label = entity.label.ifBlank {
                 when (entity.kind) { "artist" -> "Artista"; "album" -> "Álbum"; else -> "Canción" }
             }
-            h.pill?.apply {
-                text = label
-                if (style.dark) {
-                    setTextColor(style.ink("onSurface", "surfaceVariant"))
-                    background = style.shape(ColorUtils.blendARGB(raised(), style.color("onSurface"), .12f), 999)
-                } else {
-                    setTextColor(style.ink("onSurface", "surface"))
-                    background = style.shape(style.color("surface"), 999, style.color("outlineVariant"))
-                }
-            }
-            h.subtitle.text = entity.subtitle
-            h.subtitle.visibility = if (entity.subtitle.isBlank()) INVISIBLE else VISIBLE
-            h.subtitle.setTextColor(style.ink("onSurfaceVariant", "surfaceVariant"))
-            if (loadImage) loadArt(h.artwork, entity, 14)
-            val go = h.go
-            val state = h.state
-            if (entity.kind == "track" && track != null && state != null) {
-                go?.visibility = GONE
-                state.visibility = VISIBLE
+            h.subtitle.text = listOf(label, entity.subtitle).filter { it.isNotBlank() }.joinToString(" · ")
+            h.subtitle.setTextColor(style.ink("onSurfaceVariant"))
+            sleeve.layoutParams.width = style.dp(if (entity.round) 172 else 232)
+            cover(sleeve, entity)
+            val song = entity.kind == "track" && track != null
+            val active = song && track?.id == activeId
+            h.title.setTextColor(style.ink(if (active) "primary" else "onSurface"))
+            sleeve.play(active, active && playing)
+            h.go?.visibility = if (song) GONE else VISIBLE
+            h.state?.visibility = if (song) VISIBLE else GONE
+            if (song && track != null) {
                 val transfer = transfers[track.id] ?: Transfer()
-                state.isEnabled = transfer.status != "done"
-                state.contentDescription = if (transfer.status == "done") "Descargada: ${track.title}" else "Descargar ${track.title}"
-                state.setOnClickListener { emit("download", track.id) }
-                state.bind(track.id, transfer.status, transfer.progress)
-                h.title.setTextColor(style.ink(if (track.id == activeId) "primary" else "onSurface"))
+                sleeve.download(entity.key, transfer.status, transfer.progress)
+                h.state?.apply {
+                    isEnabled = transfer.status != "done"
+                    contentDescription = if (transfer.status == "done") "Descargada: ${track.title}" else "Descargar ${track.title}"
+                    setOnClickListener { emit("download", track.id) }
+                    bind(track.id, transfer.status, transfer.progress)
+                }
                 h.root.setOnClickListener { hideKeyboard(); emit("track", track.id) }
             } else {
-                state?.visibility = GONE
-                go?.visibility = VISIBLE
-                val goBg = style.ink("primary")
-                go?.background = style.shape(goBg, 999)
-                go?.imageTintList = ColorStateList.valueOf(expo.modules.playerchrome.stayContrastInk(goBg))
-                h.root.setOnClickListener { openEntity(entity) }
+                sleeve.download(entity.key, "idle", 0)
+                h.go?.imageTintList = ColorStateList.valueOf(style.ink("onSurfaceVariant"))
+                h.root.setOnClickListener { openEntity(entity, sleeve) }
             }
             h.root.contentDescription = listOf(label, entity.title, entity.subtitle).filter { it.isNotBlank() }.joinToString(", ")
         }
@@ -780,41 +711,35 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
             if (loadImage || h.lastKey != signature) {
                 strip.removeAllViews()
                 row.entities.forEach { entity ->
-                    val size = style.dp(if (entity.round) 116 else 136)
-                    val tile = LinearLayout(ui).apply {
+                    val size = style.dp(if (entity.round) 128 else 176)
+                    val art = StaySleeveView(ui).apply { rest = .8f }
+                    val tile = StayPressRow(ui).apply {
+                        sleeve = art
                         orientation = VERTICAL
-                        gravity = if (entity.round) Gravity.CENTER_HORIZONTAL else Gravity.START
-                        setPadding(style.dp(6), style.dp(6), style.dp(6), style.dp(8))
-                        background = card(Color.TRANSPARENT, 14)
+                        gravity = Gravity.START
+                        setPadding(0, style.dp(4), style.dp(if (entity.round) 18 else 8), style.dp(8))
                         contentDescription = "${entity.title}, ${entity.subtitle}"
                         setOnClickListener {
                             // A mix opens right here; everything else is its own page.
                             if (entity.kind == "mix") { openMix = entity.id; armEntrance(); render(resetScroll = true) }
-                            else openEntity(entity)
+                            else openEntity(entity, art)
                         }
                         if (entity.kind == "artist" && row.key == "rail:similarArtists") setOnLongClickListener {
-                            val themed = expo.modules.playerchrome.stayThemeContext(context, style.dark)
-                            com.google.android.material.dialog.MaterialAlertDialogBuilder(themed)
-                                .setTitle(entity.title)
-                                .setMessage("Dejará de aparecer en tus sugerencias.")
-                                .setNegativeButton("Cancelar", null)
-                                .setPositiveButton("No me interesa") { _, _ -> emit("hideArtist", entity.id, entity.title) }
-                                .show()
+                            menu?.dispose()
+                            menu = StaySheet.choose(context, style.palette("surface"), entity.title,
+                                listOf(StayOption("No me interesa", icon = "close") { emit("hideArtist", entity.id, entity.title) }))
                             true
                         }
                     }
-                    lift(tile)
-                    val art = ImageView(ui).apply { scaleType = ImageView.ScaleType.CENTER_CROP; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
-                    tile.addView(art, LayoutParams(size, size))
-                    val name = oneLine(style.text(13f, 700)).apply {
-                        text = entity.title; gravity = if (entity.round) Gravity.CENTER_HORIZONTAL else Gravity.START
+                    tile.addView(art, LayoutParams(size, style.dp(if (entity.round) 128 else 140)))
+                    val name = oneLine(style.text(15f, 600)).apply {
+                        text = entity.title
                     }
-                    tile.addView(name, LayoutParams(size, -2).apply { topMargin = style.dp(9) })
-                    val sub = oneLine(style.text(12f)).apply {
-                        text = entity.subtitle; gravity = name.gravity
+                    tile.addView(name, LayoutParams(style.dp(if (entity.round) 128 else 140), -2).apply { topMargin = style.dp(12) })
+                    val sub = oneLine(style.text(13f, 400)).apply {
+                        text = entity.subtitle
                     }
-                    tile.addView(sub, LayoutParams(size, -2).apply { topMargin = style.dp(3) })
-                    loadArt(art, entity)
+                    tile.addView(sub, LayoutParams(style.dp(if (entity.round) 128 else 140), -2).apply { topMargin = style.dp(4) })
                     strip.addView(tile, LayoutParams(-2, -2))
                 }
                 if (h.lastKey != signature) h.scroller?.scrollTo(0, 0)
@@ -823,9 +748,7 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
             for (index in 0 until strip.childCount) {
                 val tile = strip.getChildAt(index) as? LinearLayout ?: continue
                 val entity = row.entities.getOrNull(index)
-                tile.background = card(Color.TRANSPARENT, 14)
-                val border = if (style.dark) Color.TRANSPARENT else style.color("outlineVariant")
-                (tile.getChildAt(0) as? ImageView)?.background = style.shape(style.color("surfaceVariant"), if (entity?.round == true) 999 else 12, border)
+                if (entity != null) (tile.getChildAt(0) as? StaySleeveView)?.let { cover(it, entity) }
                 (tile.getChildAt(1) as? TextView)?.setTextColor(style.ink())
                 (tile.getChildAt(2) as? TextView)?.setTextColor(style.ink("onSurfaceVariant"))
             }
@@ -835,22 +758,18 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
             strip.removeAllViews()
             row.entities.forEach { option ->
                 val selected = option.id == row.action
-                val chip = style.text(14f, 700).apply {
-                    text = option.title
-                    gravity = Gravity.CENTER
-                    minHeight = style.dp(36)
-                    setPadding(style.dp(16), 0, style.dp(16), 0)
-                    isSelected = selected
-                    val fill = if (selected) style.ink("onSurface") else style.color("surfaceVariant")
-                    background = card(fill, 999, onDark = if (selected) !style.dark else style.dark)
-                    setTextColor(if (selected) style.color("background") else style.ink("onSurface", "surfaceVariant"))
+                val chip = style.text(18f, 700).apply {
+                    text = option.title; letterSpacing = -.02f
+                    gravity = Gravity.CENTER_VERTICAL
+                    isSelected = selected; isFocusable = true
+                    setTextColor(if (selected) style.ink() else ColorUtils.setAlphaComponent(style.ink("onSurfaceVariant"), 150))
                     contentDescription = "Filtro ${option.title}" + if (selected) ", seleccionado" else ""
                     setOnClickListener { selectFilter(option.id) }
                 }
-                strip.addView(chip, LayoutParams(-2, style.dp(36)).apply { marginEnd = style.dp(8) })
+                strip.addView(chip, LayoutParams(-2, style.dp(48)).apply { marginEnd = style.dp(20) })
             }
         }
-        private fun bindEntity(h: Holder, row: SearchRow, loadImage: Boolean) {
+        private fun bindEntity(h: Holder, row: SearchRow) {
             val entity = row.entity ?: return
             h.root.background = style.ripple()
             h.title.text = entity.title
@@ -860,20 +779,12 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
             h.subtitle.setTextColor(style.ink("onSurfaceVariant"))
             h.go?.imageTintList = ColorStateList.valueOf(style.ink("onSurfaceVariant"))
             h.root.contentDescription = "${entity.title}, ${entity.subtitle}"
-            if (entity.kind == "query") {
-                Glide.with(this@SearchView).clear(h.artwork)
-                h.artwork.setImageDrawable(ui.stayIcon("search", interactive = false))
-                h.artwork.scaleType = ImageView.ScaleType.CENTER
-                h.artwork.imageTintList = ColorStateList.valueOf(style.ink("onSurfaceVariant", "surfaceVariant"))
-                h.artwork.background = style.shape(style.color("surfaceVariant"), 999)
-            } else if (loadImage) {
-                h.artwork.scaleType = ImageView.ScaleType.CENTER_CROP
-                h.artwork.imageTintList = null
-                loadArt(h.artwork, entity)
-            } else {
-                val border = if (style.dark) Color.TRANSPARENT else style.color("outlineVariant")
-                h.artwork.background = style.shape(style.color("surfaceVariant"), if (entity.round) 999 else 12, border)
-            }
+            val words = entity.kind == "query"
+            h.sleeve?.visibility = if (words) GONE else VISIBLE
+            h.glyph?.visibility = if (words) VISIBLE else GONE
+            if (words) h.glyph?.apply {
+                setImageDrawable(ui.stayIcon("search", interactive = false)); imageTintList = ColorStateList.valueOf(style.ink("onSurfaceVariant"))
+            } else h.sleeve?.let { cover(it, entity) }
             if (row.kind == SearchRow.RECENT) {
                 h.button.background = style.ripple()
                 h.button.imageTintList = ColorStateList.valueOf(style.ink("onSurfaceVariant"))
@@ -881,7 +792,7 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                 h.button.setOnClickListener { emit("forgetRecent", value = entity.key) }
                 h.root.setOnClickListener {
                     when (entity.kind) {
-                        "artist", "album" -> openEntity(entity)
+                        "artist", "album" -> openEntity(entity, h.sleeve)
                         else -> {
                             runQuery(entity.query)
                             if (entity.kind == "query") emit("remember", value = entity.query)
@@ -889,13 +800,12 @@ class SearchView(context: Context, appContext: AppContext) : ExpoView(context, a
                     }
                 }
             } else {
-                h.root.setOnClickListener { openEntity(entity) }
+                h.root.setOnClickListener { openEntity(entity, h.sleeve) }
             }
         }
         override fun onViewRecycled(holder: Holder) {
             holder.root.animate().cancel()
-            holder.root.alpha = 1f; holder.root.translationY = 0f; holder.root.foreground = null
-            Glide.with(this@SearchView).clear(holder.artwork)
+            holder.root.alpha = 1f; holder.root.translationY = 0f
             super.onViewRecycled(holder)
         }
     }

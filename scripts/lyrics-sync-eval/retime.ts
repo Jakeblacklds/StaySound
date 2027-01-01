@@ -1,12 +1,12 @@
 // node retime.mjs language <phrases.json>
-// node retime.mjs retime <draft.json> <phrases.json> <out.json>
+// node retime.mjs retime|plain <draft.json> <phrases.json> <out.json>
 import './browser-shim';
 import { readFileSync, writeFileSync } from 'node:fs';
 import {
   applyProviderPhraseWindows,
   buildEditedLyricsLines,
   transcriptionLanguageFromText,
-} from '../../web/src/components/LocalLyricsGenerator';
+} from './legacyRetime';
 
 const [mode, ...paths] = process.argv.slice(2);
 const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'));
@@ -18,6 +18,7 @@ if (mode === 'language') {
   const draft = read(draftPath);
   const phrases = read(phrasesPath);
   const retimed = buildEditedLyricsLines(draft.lines, phrases.map((phrase: { text: string }) => phrase.text).join('\n'));
-  const lines = applyProviderPhraseWindows(retimed.lines, phrases);
-  writeFileSync(outPath, JSON.stringify({ ...draft, textSource: 'LRCLIB', textMatch: retimed.match, lines }));
+  const plain = mode === 'plain';
+  const lines = plain ? retimed.lines : applyProviderPhraseWindows(retimed.lines, phrases);
+  writeFileSync(outPath, JSON.stringify({ ...draft, textSource: plain ? 'JamendoLyrics' : 'LRCLIB', textMatch: retimed.match, lines }));
 }

@@ -13,11 +13,11 @@ cada persona abrir la primera instalación con clic derecho > **Abrir**.
    copiar ni subir a GitHub.
 
    ```bash
-   npm run desktop:build
+   bun run desktop:build
 
    TAURI_SIGNING_PRIVATE_KEY_PATH=/Users/jacob/.tauri/staysound-updater.key \
    TAURI_SIGNING_PRIVATE_KEY_PASSWORD='' \
-   npx tauri signer sign src-tauri/target/release/bundle/macos/StaySound.app.tar.gz
+   bunx tauri signer sign src-tauri/target/release/bundle/macos/StaySound.app.tar.gz
    ```
 
 3. Crea la release con el tag correspondiente en `Jakeblacklds/StaySound` apuntando al commit del build y sube estos archivos desde

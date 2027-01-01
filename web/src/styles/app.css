@@ -488,11 +488,6 @@ html.tauri-shell .view {
   }
 }
 
-.karaoke-line.cue {
-  opacity: .3;
-  transform: translateY(8px) scale(.96);
-  filter: blur(.25px);
-}
 .karaoke-word {
   position: relative;
   display: inline-block;
@@ -535,34 +530,8 @@ html.tauri-shell .view {
 input.karaoke-timeline[type="range"] {
   width: 100%;
   --track-h: 4px;
-  border-radius: 999px;
-  appearance: none;
-  -webkit-appearance: none;
-  background: linear-gradient(to right,
-    var(--fp-primary) var(--val, 0%),
-    rgba(255,255,255,.12) var(--val, 0%));
-  cursor: pointer;
+  --range-fill: var(--fp-primary);
 }
-input.karaoke-timeline[type="range"]::-webkit-slider-thumb {
-  width: 14px;
-  height: 14px;
-  border: 0;
-  border-radius: 50%;
-  appearance: none;
-  -webkit-appearance: none;
-  background: #fff;
-  box-shadow: 0 2px 12px rgba(0,0,0,.34);
-}
-
-@media (max-width: 1050px) {
-  .karaoke-controls {
-    grid-template-columns: minmax(154px, auto) 1fr;
-  }
-  .karaoke-track-toggle {
-    grid-column: 1 / -1;
-  }
-}
-
 .actions {
   display: flex;
   gap: 8px;
@@ -2522,280 +2491,162 @@ input[type="range"]::-moz-range-thumb {
   box-shadow: 0 0 26px color-mix(in srgb, var(--fp-primary) 18%, transparent);
 }
 
+/* Black between songs: the screen of one gives way to the next one's over it. */
+.karaoke-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 219;
+  background: #000;
+  animation: karaokeStageEnter 220ms ease backwards;
+  transition: opacity 240ms ease;
+}
+.karaoke-backdrop:has(+ .karaoke-experience.is-leaving) {
+  opacity: 0;
+}
+/* The player waits underneath without being drawn, and is back for the fade. */
+.full-player-overlay.is-covered {
+  visibility: hidden;
+}
+.full-player-overlay.is-covered:has(~ .karaoke-experience.is-leaving) {
+  visibility: visible;
+}
 .karaoke-experience {
   position: fixed;
   inset: 0;
   z-index: 220;
-  --karaoke-bass: 0;
-  --karaoke-mid: 0;
-  --karaoke-treble: 0;
-  --karaoke-level: 0;
-  --karaoke-pitch: .5;
   --karaoke-vocal: 0;
-  --karaoke-pulse: 0;
   --karaoke-beat: 0;
-  --karaoke-hit: 0;
   --karaoke-glow: 0;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   color: var(--fp-text);
   overflow: hidden;
   isolation: isolate;
-  animation: karaokeStageEnter 680ms cubic-bezier(.16, 1, .3, 1) both;
+  user-select: none;
+  -webkit-user-select: none;
+  animation: karaokeStageEnter 280ms ease backwards;
+  transition: opacity 240ms ease;
+}
+/* LEAVE_MS in KaraokeExperience waits for this. */
+.karaoke-experience.is-leaving {
+  opacity: 0;
+  pointer-events: none;
 }
 
 .karaoke-background,
-.karaoke-background-color,
+.karaoke-world,
 .karaoke-stage-canvas,
+.karaoke-canvasui-stage,
 .karaoke-background-scrim {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
 }
 .karaoke-background {
   z-index: -2;
   overflow: hidden;
-  background: var(--fp-bg);
-}
-.karaoke-background-color {
-  inset: -6%;
-  background: var(--fp-gradient);
-  filter: saturate(1.12) contrast(1.03);
-  transform: scale(1.06);
-  animation: karaokeColorDrift 28s ease-in-out infinite alternate;
-}
-.karaoke-stage-canvas {
-  width: 100%;
-  height: 100%;
-  opacity: .96;
-  mix-blend-mode: screen;
-}
-.karaoke-canvasui-stage {
-  width: 100%;
-  height: 100%;
-}
-.phase-ready .karaoke-background-color {
-  animation: none;
-}
-/* Once the stage is up the room is black; the scene brings the colour. The
-   album gradient would otherwise show through the lyric band of the mask. */
-.phase-ready .karaoke-background {
   background: #000;
 }
-.phase-ready .karaoke-background-color {
-  opacity: 0;
-  transition: opacity 900ms ease;
+.karaoke-world canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
-/* With a black room the scrim is only a soft frame for the header and the
-   controls, not a fog over the whole stage. */
+/* A machine without the graphics for a world still gets the song's colours. */
+.karaoke-world.is-plain {
+  background:
+    radial-gradient(circle at 22% 18%, color-mix(in srgb, var(--fp-primary) 26%, transparent), transparent 46%),
+    radial-gradient(circle at 80% 84%, color-mix(in srgb, var(--fp-secondary) 24%, transparent), transparent 50%);
+}
+/* Only there to read the controls, so it leaves with them. */
 .karaoke-background-scrim {
+  pointer-events: none;
   background:
-    linear-gradient(180deg, rgba(0, 0, 0, .42), transparent 20%, transparent 78%, rgba(0, 0, 0, .55));
+    linear-gradient(180deg, rgba(0, 0, 0, .5), transparent 18%, transparent 78%, rgba(0, 0, 0, .62));
 }
 
-.karaoke-close {
-  position: absolute;
-  z-index: 8;
-  top: max(24px, env(safe-area-inset-top));
-  right: max(26px, env(safe-area-inset-right));
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  color: rgba(255,255,255,.78);
-  background: rgba(255,255,255,.075);
-  border: 1px solid rgba(255,255,255,.11);
-  backdrop-filter: blur(18px) saturate(1.2);
-  -webkit-backdrop-filter: blur(18px) saturate(1.2);
-  transition: transform 180ms ease, color 180ms ease, background 180ms ease;
+/* Left alone, everything but the show steps out of the picture. */
+.karaoke-background-scrim,
+.karaoke-stage-header > *,
+.karaoke-controls,
+.karaoke-no-lyrics {
+  transition: opacity 260ms ease;
 }
-.karaoke-close:hover {
-  transform: scale(1.06);
-  color: #fff;
-  background: rgba(255,255,255,.13);
+.karaoke-experience.is-idle {
+  cursor: none;
 }
-
-.karaoke-setup-card,
-.karaoke-error-card {
-  align-self: center;
-  justify-self: center;
-  width: min(520px, calc(100vw - 48px));
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  padding: clamp(34px, 5vw, 54px);
-  border: 1px solid rgba(255,255,255,.1);
-  border-radius: 30px;
-  background:
-    linear-gradient(145deg, rgba(255,255,255,.085), rgba(255,255,255,.025)),
-    color-mix(in srgb, var(--fp-bg) 68%, rgba(0,0,0,.42));
-  box-shadow: 0 34px 110px rgba(0,0,0,.38);
-  backdrop-filter: blur(32px) saturate(1.18);
-  -webkit-backdrop-filter: blur(32px) saturate(1.18);
-  animation: karaokeCardReveal 580ms cubic-bezier(.16, 1, .3, 1) both;
+.karaoke-experience.is-idle .karaoke-background-scrim,
+.karaoke-experience.is-idle .karaoke-stage-header > :not(.is-announcing),
+.karaoke-experience.is-idle .karaoke-controls,
+.karaoke-experience.is-idle .karaoke-no-lyrics {
+  opacity: 0;
+  transition-duration: 700ms;
 }
-.karaoke-setup-mark {
-  width: 68px;
-  height: 68px;
-  display: grid;
-  place-items: center;
-  margin-bottom: 24px;
-  border-radius: 50%;
-  color: var(--fp-primary);
-  background: color-mix(in srgb, var(--fp-primary) 13%, rgba(255,255,255,.045));
-  border: 1px solid color-mix(in srgb, var(--fp-primary) 32%, rgba(255,255,255,.06));
-  box-shadow:
-    0 0 0 10px color-mix(in srgb, var(--fp-primary) 3%, transparent),
-    0 18px 48px color-mix(in srgb, var(--fp-primary) 16%, transparent);
+.karaoke-experience.is-idle .karaoke-stage-header,
+.karaoke-experience.is-idle .karaoke-controls {
+  pointer-events: none;
 }
-.karaoke-eyebrow {
-  font-size: 11px;
-  font-weight: 760;
-  letter-spacing: .17em;
-  text-transform: uppercase;
-  color: color-mix(in srgb, var(--fp-primary) 84%, #fff);
-}
-.karaoke-setup-card h2,
-.karaoke-error-card h2 {
-  margin: 11px 0 10px;
-  font-family: var(--font-display);
-  font-size: clamp(27px, 3vw, 42px);
-  line-height: 1.04;
-  letter-spacing: -.045em;
-}
-.karaoke-setup-card > p,
-.karaoke-error-card > p {
-  margin: 0;
-  max-width: 420px;
-  color: rgba(255,255,255,.62);
-  font-size: 14px;
-  line-height: 1.58;
-}
-.karaoke-setup-card label {
-  width: 100%;
-  display: grid;
-  gap: 8px;
-  margin: 28px 0 14px;
-  text-align: left;
-}
-.karaoke-setup-card label > span {
-  padding-left: 4px;
-  color: rgba(255,255,255,.52);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: .08em;
-  text-transform: uppercase;
-}
-.karaoke-setup-card input {
-  width: 100%;
-  height: 50px;
-  padding: 0 17px;
-  color: #fff;
-  border-radius: 15px;
-  border: 1px solid rgba(255,255,255,.12);
-  background: rgba(0,0,0,.22);
-  outline: none;
-  transition: border 180ms ease, box-shadow 180ms ease;
-}
-.karaoke-setup-card input:focus {
-  border-color: color-mix(in srgb, var(--fp-primary) 62%, transparent);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--fp-primary) 10%, transparent);
-}
-.karaoke-primary-action,
-.karaoke-secondary-action {
-  min-height: 48px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-  border-radius: 999px;
-  font-weight: 740;
-  transition: transform 180ms ease, opacity 180ms ease, background 180ms ease;
-}
-.karaoke-primary-action {
-  width: 100%;
-  margin-top: 6px;
-  color: #071018;
-  background: linear-gradient(135deg, var(--fp-primary), var(--fp-secondary));
-  box-shadow: 0 16px 42px color-mix(in srgb, var(--fp-primary) 18%, transparent);
-}
-.karaoke-secondary-action {
-  margin-top: 7px;
-  padding-inline: 22px;
-  color: rgba(255,255,255,.62);
-  background: transparent;
-}
-.karaoke-primary-action:hover:not(:disabled),
-.karaoke-secondary-action:hover {
-  transform: translateY(-1px);
-}
-.karaoke-primary-action:disabled {
-  opacity: .42;
-}
-.karaoke-inline-error {
-  margin: 0 0 9px !important;
-  color: #ffb4a8 !important;
-}
-
 
 .karaoke-stage-header {
   z-index: 3;
   min-height: 92px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 24px;
-  padding: max(26px, env(safe-area-inset-top)) 98px 16px 34px;
-  color: rgba(255,255,255,.52);
-  font-size: 11px;
-  font-weight: 680;
-  letter-spacing: .1em;
-  text-transform: uppercase;
+  gap: 12px;
+  padding: max(24px, env(safe-area-inset-top)) max(26px, env(safe-area-inset-right)) 16px 34px;
+  color: rgba(255,255,255,.72);
+  font-size: 13px;
+  font-weight: 600;
 }
-.karaoke-stage-header > div {
-  display: flex;
-  align-items: center;
-  gap: 9px;
+/* Clear of the window's own buttons and of the strip that drags it. */
+html.tauri-shell.platform-macos .karaoke-stage-header {
+  padding-top: 42px;
 }
 .karaoke-stage-header p {
-  margin: 0;
-  max-width: 50vw;
+  margin: 0 8px 0 auto;
+  max-width: 46vw;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-align: right;
 }
-.karaoke-live-dot {
-  width: 7px;
-  height: 7px;
+.karaoke-corner-button {
+  flex: none;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: var(--fp-primary);
-  box-shadow: 0 0 12px color-mix(in srgb, var(--fp-primary) 80%, transparent);
-  animation: karaokeLive 1.8s ease-in-out infinite;
+  display: grid;
+  place-items: center;
+  color: rgba(255,255,255,.8);
+  background: rgba(255,255,255,.08);
+  border: 1px solid rgba(255,255,255,.11);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+}
+.karaoke-corner-button:hover {
+  color: #fff;
+  background: rgba(255,255,255,.15);
 }
 
 .karaoke-scene-switch {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  margin-left: 10px;
-  padding: 3px;
+  padding: 4px;
   border-radius: 999px;
-  border: 1px solid rgba(255,255,255,.1);
-  background: rgba(255,255,255,.04);
-  color: rgba(255,255,255,.62);
-  letter-spacing: .08em;
-  transition: border-color 260ms ease, background 260ms ease, color 260ms ease;
+  border: 1px solid rgba(255,255,255,.11);
+  background: rgba(255,255,255,.08);
+  color: rgba(255,255,255,.8);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
 }
 .karaoke-scene-switch > span {
-  min-width: 5.5em;
+  min-width: 4.6em;
   text-align: center;
 }
 .karaoke-scene-switch button {
-  width: 24px;
-  height: 24px;
+  width: 30px;
+  height: 30px;
   display: grid;
   place-items: center;
   border-radius: 50%;
@@ -2805,101 +2656,72 @@ input[type="range"]::-moz-range-thumb {
 }
 .karaoke-scene-switch button:hover {
   color: #fff;
-  background: rgba(255,255,255,.1);
+  background: rgba(255,255,255,.12);
 }
 /* A swap is acknowledged in the pill itself, briefly, in the track's accent. */
 .karaoke-scene-switch.is-announcing {
   color: #fff;
   border-color: color-mix(in srgb, var(--fp-primary) 55%, transparent);
-  background: color-mix(in srgb, var(--fp-primary) 14%, transparent);
+  background: color-mix(in srgb, var(--fp-primary) 18%, transparent);
 }
 
+/* The lyric floats over the world and lets the pointer through to it. */
 .karaoke-lyrics-stage {
-  min-height: 0;
-  z-index: 2;
-  display: grid;
-  place-items: center;
-  padding: 16px clamp(42px, 9vw, 180px) 32px;
-  perspective: 1200px;
-}
-.karaoke-performance {
   position: relative;
-  width: min(1500px, 100%);
-  min-height: min(54vh, 540px);
-  display: grid;
-  place-items: center;
-  align-content: center;
-  gap: clamp(22px, 4vh, 48px);
+  z-index: 2;
+  min-height: 0;
+  pointer-events: none;
 }
-.karaoke-stanza {
+.karaoke-lyric-stage {
+  position: absolute;
+  inset: 0 clamp(36px, 6vw, 120px);
+}
+/* Every line is laid out once at its full size; KaraokeLyricStage only moves
+   and scales it, so the next one grows into the lead without wrapping again. */
+.karaoke-line-holder {
+  position: absolute;
+  top: 50%;
+  left: 50%;
   width: min(1460px, 100%);
-  display: grid;
-  gap: clamp(8px, 1.4vh, 18px);
+  font-size: clamp(46px, min(6.8vw, 9.8vh), 128px);
   text-align: center;
-  animation: karaokeStanzaEnter 620ms cubic-bezier(.16, 1, .3, 1) both;
+  will-change: transform, opacity;
+  transition:
+    transform 720ms cubic-bezier(.22, 1, .36, 1),
+    opacity 460ms ease,
+    filter 460ms ease;
 }
-.karaoke-line-stack {
-  min-height: clamp(190px, 34vh, 390px);
-  align-content: center;
-  gap: clamp(22px, 3.2vh, 38px);
-  animation: none;
+.karaoke-line-holder.is-next {
+  opacity: .92;
+}
+.karaoke-line-holder.is-echo {
+  opacity: .62;
+}
+.karaoke-line-holder.is-leaving {
+  opacity: 0;
+  filter: blur(9px);
+}
+.karaoke-line-holder.is-waiting,
+.karaoke-line-holder.is-unplaced {
+  opacity: 0;
+}
+.karaoke-line-holder.is-unplaced {
+  transition: none;
+}
+.karaoke-line-holder.is-fresh {
+  transition: opacity 460ms ease;
 }
 .karaoke-line {
   font-family: var(--font-display);
-  font-size: clamp(38px, min(5.3vw, 7.2vh), 92px);
   font-weight: 820;
   line-height: .98;
   letter-spacing: -.052em;
   text-wrap: balance;
-  color: rgba(255,255,255,.2);
-  transform-origin: center;
-  transition:
-    opacity 460ms cubic-bezier(.16, 1, .3, 1),
-    transform 620ms cubic-bezier(.16, 1, .3, 1),
-    filter 500ms ease;
 }
-.karaoke-line-stack .karaoke-line.active {
-  font-size: clamp(52px, min(7.2vw, 10vh), 132px);
-  animation: karaokeLineArrive 520ms cubic-bezier(.16, 1, .3, 1) both;
-}
-/* `--karaoke-entry` runs 0 → 1 over the last second before the line is due,
-   so the phrase itself lights up as your turn arrives — the count-in is in the
-   lyric now, not in a number beside it. */
-.karaoke-line.upcoming {
-  font-size: clamp(24px, min(3.2vw, 4.2vh), 50px);
-  opacity: calc(.62 + var(--karaoke-entry, 0) * .38);
-  color: rgba(255,255,255,.78);
-  transform:
-    translateY(calc(8px - var(--karaoke-entry, 0) * 8px))
-    scale(calc(.97 + var(--karaoke-entry, 0) * .03));
-  /* A glow, not a text-shadow: the words are painted through background-clip
-     and a text-shadow would land on top of them. */
-  filter: drop-shadow(0 0 calc(var(--karaoke-entry, 0) * 22px)
-    color-mix(in srgb, var(--fp-primary) calc(var(--karaoke-entry, 0) * 48%), transparent));
-  /* The ramp is already a per-frame value; leaving the inherited transition on
-     would make the line brighten half a second after the entry it announces. */
-  transition: none;
-}
-.karaoke-line.departing {
-  opacity: 0;
-  transform: translateY(-26px) scale(.92);
-  filter: blur(7px);
-}
-.karaoke-line.past {
-  opacity: .28;
-  transform: translateY(-5px) scale(.96);
-  filter: blur(.4px);
-}
-.karaoke-line.future {
-  opacity: .42;
-  transform: translateY(4px) scale(.97);
-}
-.karaoke-line.active {
-  opacity: 1;
-  color: rgba(255,255,255,.22);
-  /* The sentence holds still; reading a moving line while singing it is work. */
-  transform: none;
-  filter: none;
+.karaoke-line.is-lead {
+  /* --entry runs 0 to 1 over the last second before the voice: the phrase
+     itself lights up as the singer's turn arrives. */
+  opacity: calc(.62 + var(--entry, 1) * .38);
 }
 .karaoke-word {
   position: relative;
@@ -2912,64 +2734,30 @@ input[type="range"]::-moz-range-thumb {
   letter-spacing: -.025em;
   opacity: .78;
 }
-/* A break is a scene, not a wait: the OriginKit dot field takes the screen
-   while the singer has nothing to sing. It sits above the CanvasUI stage and
-   below the scrim, screened over the album gradient so it reads as light in
-   the room rather than a panel on top of it. */
-.karaoke-interlude-field {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  mix-blend-mode: screen;
-  filter: saturate(1.06) contrast(1.03);
-  pointer-events: none;
-  transform: translateZ(0);
-  transition: opacity 820ms cubic-bezier(.16, 1, .3, 1);
-}
-.karaoke-interlude-field.is-active {
-  opacity: .92;
-}
-.karaoke-interlude-field canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-/* The busy per-genre effect steps back so the field and the album gradient
-   own the break, then comes forward again for the next line. */
-.karaoke-canvasui-stage {
-  transition: opacity 820ms cubic-bezier(.16, 1, .3, 1);
-}
-.karaoke-background.is-interlude .karaoke-canvasui-stage {
-  opacity: .32;
-}
 
-/* The only entry cue left: a runway under the upcoming line that fills for
-   exactly as long as the break lasts and lands on the first syllable. No
-   digits, no card, nothing that reads as loading. */
+/* The only entry cue in a silence: a line that fills for exactly as long as the
+   break lasts and is complete when the lyric comes back. No digits, no card. */
 .karaoke-interlude-runway {
-  /* Out of flow on purpose: the lyric block must not jump when the break
-     starts, ends, or finishes fading. */
   position: absolute;
   left: 50%;
-  bottom: 2%;
-  translate: -50% 0;
-  width: min(430px, 62%);
+  bottom: 3%;
+  width: min(360px, 50%);
   height: 12px;
+  translate: -50% 0;
   display: grid;
   align-items: center;
-  animation: karaokeCueReveal 620ms cubic-bezier(.16, 1, .3, 1) both;
-}
-.karaoke-interlude-runway.is-leaving {
   opacity: 0;
-  animation: none;
   transition: opacity 520ms ease;
+}
+.karaoke-interlude-runway.is-running {
+  opacity: 1;
 }
 .karaoke-runway-track {
   display: block;
   height: 2px;
   border-radius: 999px;
   overflow: hidden;
-  background: rgba(255,255,255,.11);
+  background: rgba(255,255,255,.2);
 }
 .karaoke-runway-fill {
   display: block;
@@ -2977,9 +2765,7 @@ input[type="range"]::-moz-range-thumb {
   transform: scaleX(var(--interlude-progress, 0));
   transform-origin: left center;
   border-radius: 999px;
-  background: linear-gradient(90deg,
-    color-mix(in srgb, var(--fp-secondary) 70%, transparent),
-    var(--fp-primary));
+  background: color-mix(in srgb, var(--fp-primary) 60%, #fff);
 }
 .karaoke-runway-head {
   position: absolute;
@@ -2987,53 +2773,49 @@ input[type="range"]::-moz-range-thumb {
   left: calc(var(--interlude-progress, 0) * 100%);
   width: 7px;
   height: 7px;
-  margin-left: -3.5px;
+  margin: -3.5px 0 0 -3.5px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--fp-primary) 86%, #fff);
-  box-shadow: 0 0 calc(10px + var(--karaoke-beat) * 16px)
-    color-mix(in srgb, var(--fp-primary) 62%, transparent);
-  transform: translateY(-50%) scale(calc(1 + var(--karaoke-beat) * .5));
+  background: #fff;
 }
 
-.moment-intro .karaoke-line-stack,
-.moment-interlude .karaoke-line-stack {
-  min-height: clamp(110px, 21vh, 220px);
-}
-.moment-intro .karaoke-line.upcoming,
-.moment-interlude .karaoke-line.upcoming {
-  opacity: calc(.78 + var(--karaoke-entry, 0) * .22);
-  transform: scale(calc(1 + var(--karaoke-entry, 0) * .02));
-}
-.karaoke-finish-state {
+/* The song's name in the corner of its own video. */
+.karaoke-title-card {
+  position: absolute;
+  left: clamp(34px, 5vw, 96px);
+  right: clamp(34px, 5vw, 96px);
+  bottom: 8%;
   display: grid;
-  justify-items: center;
-  gap: 10px;
-  animation: karaokeCueReveal 700ms cubic-bezier(.16, 1, .3, 1) both;
+  gap: 6px;
+  justify-items: start;
+  color: #fff;
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity 620ms ease, transform 900ms cubic-bezier(.22, 1, .36, 1);
 }
-.karaoke-finish-state span {
-  color: color-mix(in srgb, var(--fp-primary) 84%, #fff);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: .18em;
-  text-transform: uppercase;
+.karaoke-title-card.is-shown {
+  opacity: 1;
+  transform: none;
 }
-.karaoke-finish-state strong {
+.karaoke-title-card strong {
+  max-width: 100%;
   font-family: var(--font-display);
-  font-size: clamp(40px, 6vw, 86px);
-  letter-spacing: -.05em;
+  font-size: clamp(34px, min(4.6vw, 7vh), 76px);
+  font-weight: 820;
+  line-height: 1;
+  letter-spacing: -.045em;
+  text-wrap: balance;
+}
+.karaoke-title-card span {
+  font-size: clamp(16px, 1.5vw, 24px);
+  font-weight: 600;
+  opacity: .82;
 }
 .karaoke-no-lyrics {
-  max-width: 440px;
-  display: grid;
-  justify-items: center;
-  gap: 16px;
-  color: var(--fp-primary);
-  text-align: center;
-}
-.karaoke-no-lyrics p {
+  position: absolute;
+  inset: auto 0 5%;
   margin: 0;
-  color: rgba(255,255,255,.56);
-  line-height: 1.5;
+  color: rgba(255,255,255,.72);
+  text-align: center;
 }
 
 .karaoke-controls {
@@ -3099,21 +2881,6 @@ input[type="range"]::-moz-range-thumb {
 .karaoke-play:hover {
   transform: scale(1.06);
 }
-.karaoke-timeline {
-  height: 3px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgba(255,255,255,.11);
-}
-.karaoke-timeline > span {
-  display: block;
-  width: 100%;
-  height: 100%;
-  transform-origin: left;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--fp-primary), var(--fp-secondary));
-  box-shadow: 0 0 16px color-mix(in srgb, var(--fp-primary) 34%, transparent);
-}
 .karaoke-track-toggle {
   height: 50px;
   display: flex;
@@ -3139,6 +2906,14 @@ input[type="range"]::-moz-range-thumb {
   cursor: pointer;
   transition: color .18s ease, background .18s ease, box-shadow .18s ease;
 }
+/* The separation runs behind the show, so its progress lives in the button. */
+.karaoke-track-toggle button.is-working {
+  color: rgba(255,255,255,.88);
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--fp-primary) 34%, transparent) calc(var(--removal, 0) * 100%),
+    rgba(255,255,255,.06) calc(var(--removal, 0) * 100%));
+}
 .karaoke-track-toggle button:hover {
   color: rgba(255,255,255,.88);
 }
@@ -3149,72 +2924,13 @@ input[type="range"]::-moz-range-thumb {
 }
 
 @keyframes karaokeStageEnter {
-  from { opacity: 0; transform: scale(1.025); filter: blur(10px); }
-  to { opacity: 1; transform: scale(1); filter: blur(0); }
-}
-@keyframes karaokeColorDrift {
-  from { transform: scale(1.06) translate3d(-1%, -.5%, 0); }
-  to { transform: scale(1.13) translate3d(1.4%, 1%, 0); }
-}
-@keyframes karaokeCardReveal {
-  from { opacity: 0; transform: translateY(22px) scale(.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
-@keyframes karaokeStanzaEnter {
-  from { opacity: 0; transform: translateY(14px); filter: blur(8px); }
-  to { opacity: 1; transform: translateY(0); filter: blur(0); }
-}
-@keyframes karaokeLineArrive {
-  /* It starts near where the entry ramp left the upcoming line, so promoting a
-     phrase to lead reads as a step forward, not as a re-fade. */
-  from { opacity: .78; transform: translateY(16px) scale(.96); filter: blur(2.5px); }
-}
-@keyframes karaokeCueReveal {
-  from { opacity: 0; transform: translateY(10px); filter: blur(5px); }
-}
-@keyframes karaokeLive {
-  0%, 100% { opacity: .55; transform: scale(.85); }
-  50% { opacity: 1; transform: scale(1.15); }
-}
-
-@media (max-width: 1050px) {
-  .karaoke-lyrics-stage {
-    padding-inline: 38px;
-  }
-  .karaoke-line {
-    font-size: clamp(34px, min(6vw, 7vh), 72px);
-  }
-  .karaoke-controls {
-    grid-template-columns: 54px 1fr;
-  }
-  .karaoke-timing-control {
-    justify-self: start;
-  }
-  .karaoke-track-toggle {
-    grid-column: 2;
-    justify-self: end;
-    width: min(390px, 100%);
-  }
+  from { opacity: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .karaoke-experience,
-  .karaoke-background-color,
-  .karaoke-stanza,
-  .karaoke-live-dot {
-    animation: none !important;
-  }
-  .karaoke-line {
-    transition-duration: 1ms !important;
-  }
-  .karaoke-line-stack .karaoke-line.active,
-  .karaoke-interlude-runway,
-  .karaoke-finish-state {
-    animation: none !important;
-  }
-  .karaoke-interlude-field,
-  .karaoke-canvasui-stage {
-    transition-duration: 220ms !important;
+  .karaoke-line-holder,
+  .karaoke-title-card {
+    transition: opacity 200ms ease;
   }
 }
 
@@ -3369,6 +3085,10 @@ input[type="range"]::-moz-range-thumb {
   -webkit-backdrop-filter: blur(12px);
   transition: all var(--dur-fast);
 }
+button[aria-expanded="true"] > .stay-icon {
+  color: var(--fp-primary, var(--accent));
+}
+
 .fp-chip-btn:hover {
   background: color-mix(in srgb, var(--fp-primary) 18%, rgba(255,255,255,0.12));
   transform: scale(1.06);
@@ -4583,7 +4303,7 @@ input[type="range"]::-moz-range-thumb {
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.05);
   animation: fadeSlideIn var(--dur-normal, 0.25s) var(--ease-out, ease);
 }
-.local-lyrics-modal.compact { width: min(470px, 100%); }
+.local-lyrics-modal.compact { width: min(470px, 100%); max-height: 100%; }
 .local-lyrics-modal.editor {
   width: min(780px, 100%);
   height: min(640px, calc(100% - 8px));
@@ -4627,8 +4347,9 @@ input[type="range"]::-moz-range-thumb {
 }
 .local-lyrics-close:hover:not(:disabled) { color: var(--fp-text, #fff); background: rgba(255, 255, 255, 0.13); }
 .local-lyrics-close:disabled { opacity: 0.35; cursor: default; }
-.local-lyrics-setup { padding: 19px 21px 20px; }
+.local-lyrics-setup { padding: 19px 21px 20px; overflow: auto; }
 .local-lyrics-field { display: grid; gap: 9px; }
+.local-lyrics-field + .local-lyrics-field { margin-top: 16px; }
 .local-lyrics-field-label {
   color: var(--fp-muted, rgba(255, 255, 255, 0.58));
   font-size: 0.69rem;
@@ -4654,6 +4375,7 @@ input[type="range"]::-moz-range-thumb {
   font-size: 0.75rem;
   font-weight: 700;
 }
+.local-engine-help { margin: 0; font-size: .76rem; line-height: 1.5; color: var(--fp-muted, #bdc1cb); }
 .local-lyrics-language button:hover { color: var(--fp-text, #fff); background: rgba(255, 255, 255, 0.05); }
 .local-lyrics-language button.active {
   color: var(--fp-text, #fff);
@@ -4696,32 +4418,9 @@ input[type="range"]::-moz-range-thumb {
   line-height: 1.35;
 }
 .local-lyrics-error { color: #ffc0b8; background: rgba(255, 105, 90, 0.1); border: 1px solid rgba(255, 126, 112, 0.18); }
+.local-lyrics-recovery { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.local-lyrics-recovery button { flex: none; }
 .local-lyrics-saved { color: var(--fp-primary); background: color-mix(in srgb, var(--fp-primary) 10%, transparent); border: 1px solid color-mix(in srgb, var(--fp-primary) 18%, transparent); }
-.local-lyrics-processing { padding: 20px 21px 22px; }
-.local-lyrics-status {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 9px;
-  color: var(--fp-muted, rgba(255, 255, 255, 0.58));
-  font-size: 0.77rem;
-}
-.local-lyrics-status svg { color: var(--fp-primary); animation: spin 1s linear infinite; }
-.local-lyrics-status output { color: var(--fp-text, #fff); font-variant-numeric: tabular-nums; }
-.local-lyrics-progress {
-  height: 3px;
-  margin-top: 14px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.09);
-}
-.local-lyrics-progress span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--fp-primary);
-  transition: width 300ms ease;
-}
 .local-lyrics-review {
   min-height: 0;
   flex: 1;
@@ -4811,7 +4510,7 @@ input[type="range"]::-moz-range-thumb {
   .local-lyrics-overlay { padding: 10px; }
   .local-lyrics-modal.editor { height: calc(100% - 4px); }
   .local-lyrics-titlebar { padding: 16px 16px 13px; }
-  .local-lyrics-setup, .local-lyrics-processing { padding-inline: 16px; }
+  .local-lyrics-setup { padding-inline: 16px; }
   .local-lyrics-review { padding: 10px 10px 12px; }
   .local-lyrics-toolbar { align-items: flex-start; }
   .local-lyrics-editor-meta { max-width: 55%; }
@@ -5408,60 +5107,62 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .karaoke-experience .karaoke-controls {
-  grid-template-columns: minmax(154px, auto) minmax(160px, 1fr) minmax(300px, 390px);
+  grid-template-columns: auto minmax(160px, 1fr) minmax(150px, auto) auto;
 }
 
-@media (max-width: 1050px) {
-  .karaoke-experience .karaoke-controls {
-    grid-template-columns: minmax(154px, auto) 1fr;
-  }
-
-  .karaoke-experience .karaoke-track-toggle {
-    grid-column: 1 / -1;
-  }
+@property --fill-unlit {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(255,255,255,.4);
 }
 
-/* Audio envelopes belong to the scene behind the lyric. Words do one thing:
-   they fill as they are sung. Only genuine sustained notes get more. */
-.karaoke-experience {
-  --karaoke-kick: 0;
-  --karaoke-mid-hit: 0;
-  --karaoke-spark: 0;
-  --karaoke-instrumental: 0;
-  --karaoke-lift: 0;
-}
-
-/* ================= The fill ==========================================
-   One wipe for every song, left to right through each word, driven by
-   --word-progress. The genre only changes its material: the colour it fills
-   with, how soft the leading edge is, and whether that edge runs white-hot.
-   The edge is mapped across [-edge, 100% + edge] so a word starts fully unlit
-   and ends fully lit, with no half-lit sliver at either end. */
+/* Audio envelopes belong to the world behind the lyric. Words do one thing:
+   they fill as they are sung. Only genuine sustained notes get more.
+   ================= The fill ==========================================
+   One light for the whole row, crossing words and spaces without stopping.
+   KaraokeLineView writes where its soft edge starts and ends inside each word
+   (--sweep-from / --sweep-to); the genre only changes the material: the colour
+   it fills with, how long the edge is, and whether it runs white-hot. */
 .karaoke-experience .karaoke-line {
   --fill-lit: #fff;
   --fill-head: var(--fill-lit);
-  --fill-unlit: rgba(255,255,255,.3);
-  --fill-edge: .12em;
+  --fill-unlit: rgba(255,255,255,.4);
+  /* Length of the soft edge, in em. Unitless: the view reads it. */
+  --fill-feather: .9;
+  transition: --fill-unlit 520ms ease, opacity 140ms linear;
 }
-.karaoke-experience .karaoke-line.upcoming {
-  --fill-unlit: rgba(255,255,255,.74);
+.karaoke-experience .karaoke-line.is-next,
+.karaoke-experience .karaoke-line.is-waiting {
+  --fill-unlit: rgba(255,255,255,.72);
 }
 .karaoke-experience .karaoke-word-face {
-  --fill-at: calc(var(--word-progress, 0) * (100% + 2 * var(--fill-edge)));
+  --sweep-from: -2px;
+  --sweep-to: -1px;
+  --sweep-span: calc(var(--sweep-to) - var(--sweep-from));
   position: relative;
   z-index: 2;
   display: inline-block;
+  /* The fill is a background, so it needs room for tails and overhangs. The
+     side bleed is FACE_BLEED_EM in KaraokeLineView. */
+  padding: .16em .08em;
+  margin: -.16em -.08em;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  background-image: linear-gradient(90deg,
-    var(--fill-lit) calc(var(--fill-at) - 2 * var(--fill-edge)),
-    var(--fill-head) calc(var(--fill-at) - var(--fill-edge)),
-    var(--fill-unlit) var(--fill-at));
+  /* An S-curve in five stops: a straight ramp reads as a visible band. */
+  background-image: linear-gradient(var(--fill-angle, 90deg),
+    var(--fill-lit) var(--sweep-from),
+    var(--fill-head) calc(var(--sweep-from) + var(--sweep-span) * .28),
+    color-mix(in srgb, var(--fill-head) 52%, var(--fill-unlit)) calc(var(--sweep-from) + var(--sweep-span) * .55),
+    color-mix(in srgb, var(--fill-head) 14%, var(--fill-unlit)) calc(var(--sweep-from) + var(--sweep-span) * .8),
+    var(--fill-unlit) var(--sweep-to));
   -webkit-background-clip: text;
   background-clip: text;
   /* Inherited shadows would paint over the clipped fill. */
   text-shadow: none;
   transform-origin: 50% 72%;
+}
+.karaoke-experience .karaoke-line.is-rtl {
+  --fill-angle: 270deg;
 }
 .karaoke-experience .karaoke-word.background-vocal {
   --fill-lit: rgba(255,255,255,.82);
@@ -5470,34 +5171,34 @@ input[type="range"]::-moz-range-thumb {
 /* Pop: a soft, warm edge tinted by the artwork. */
 .karaoke-experience.karaoke-genre-pop .karaoke-line {
   --fill-lit: color-mix(in srgb, #fff 80%, var(--fp-primary));
-  --fill-edge: .2em;
+  --fill-feather: .9;
 }
-/* Rock: a hard cut, pure white. */
+/* Rock: a short edge, pure white. */
 .karaoke-experience.karaoke-genre-rock .karaoke-line {
   --fill-lit: #fff;
-  --fill-edge: .025em;
+  --fill-feather: .5;
 }
-/* Reggaetón: the track's colour, a crisp edge that lands on the beat. */
+/* Reggaetón: the track's colour, a short edge that lands on the beat. */
 .karaoke-experience.karaoke-genre-reggaeton .karaoke-line {
   --fill-lit: color-mix(in srgb, var(--fp-primary) 72%, #fff);
-  --fill-edge: .05em;
+  --fill-feather: .6;
 }
 /* Folk: ink soaking into paper — a long, warm, blurry edge. */
 .karaoke-experience.karaoke-genre-folk .karaoke-line {
   --fill-lit: color-mix(in srgb, #fff 74%, var(--fp-accent));
-  --fill-edge: .45em;
+  --fill-feather: 1.35;
 }
 /* Disco: a mirrored fill with a white-hot leading edge. */
 .karaoke-experience.karaoke-genre-disco .karaoke-line {
   --fill-lit: color-mix(in srgb, #fff 66%, var(--fp-accent));
   --fill-head: #fff;
-  --fill-edge: .14em;
+  --fill-feather: .8;
 }
 /* Electronic: the track's colour behind a thin white scan line. */
 .karaoke-experience.karaoke-genre-electronic .karaoke-line {
   --fill-lit: var(--fp-primary);
   --fill-head: #fff;
-  --fill-edge: .04em;
+  --fill-feather: .5;
 }
 
 
@@ -5647,18 +5348,7 @@ input[type="range"]::-moz-range-thumb {
   opacity: calc(.22 + var(--note-hold) * .34 + var(--karaoke-glow) * .2);
 }
 .karaoke-experience.karaoke-genre-disco .long-note.is-active .karaoke-word-face {
-  background: linear-gradient(105deg,
-    color-mix(in srgb, #fff 64%, var(--fp-secondary)) 30%,
-    #fff 46%,
-    color-mix(in srgb, #fff 64%, var(--fp-accent)) 62%);
-  background-size: 240% 100%;
-  background-clip: text;
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  color: transparent;
-  animation:
-    karaokeDiscoSheen 1.1s linear infinite,
-    karaokeDiscoSustain 900ms ease-in-out infinite alternate;
+  animation: karaokeDiscoSustain 900ms ease-in-out infinite alternate;
 }
 .karaoke-experience.karaoke-genre-disco .karaoke-note-tail > i {
   width: .12em;
@@ -5766,10 +5456,6 @@ input[type="range"]::-moz-range-thumb {
   0% { opacity: 0; transform: translate(0, .12em) rotate(-32deg); }
   22% { opacity: .85; }
   100% { opacity: 0; transform: translate(.6em, -.8em) rotate(18deg); }
-}
-@keyframes karaokeDiscoSheen {
-  from { background-position: 120% 0; }
-  to { background-position: -120% 0; }
 }
 @keyframes karaokeDiscoGlint {
   from { opacity: .25; transform: scale(.55) rotate(0); }

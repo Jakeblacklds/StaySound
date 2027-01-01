@@ -6,6 +6,7 @@ Apple word ends are simply the next word's start.
 """
 import difflib
 import json
+import math
 import os
 import pathlib
 import re
@@ -21,7 +22,7 @@ SONGS = {song["id"]: song for song in json.loads((HERE / "songs.json").read_text
 APP_SUPPORT = pathlib.Path.home() / "Library/Application Support/com.staysound.desktop"
 APP_CACHE = pathlib.Path.home() / "Library/Caches/com.staysound.desktop"
 DEMUCS_PY = APP_SUPPORT / "demucs-runtime/bin/python3"
-MFA_PY = APP_CACHE / "mfa-runtime/bin/python"
+MFA_PY = pathlib.Path(os.environ.get("MFA_PY", APP_CACHE / "mfa-runtime/bin/python"))
 EXP_ROOT = APP_SUPPORT / "lyrics-experimental"
 EXP_PY = EXP_ROOT / "runtime/bin/python"
 
@@ -37,6 +38,8 @@ def norm(text):
 
 def reference_words(song_id):
     data = json.loads((DATA / "refs" / f"{song_id}.json").read_text())
+    if data.get("type") != "Word":
+        raise ValueError(f"{song_id}: expected a Word reference, got {data.get('type')!r}")
     words = []
     for line_index, line in enumerate(data["lyrics"]):
         current = None
@@ -73,7 +76,9 @@ def stats(errors):
     absolute = sorted(abs(e) for e in errors)
     share = lambda limit: round(100 * sum(e < limit for e in absolute) / len(absolute))
     return {"n": len(absolute), "median": round(statistics.median(absolute)),
-            "p90": round(absolute[int(0.9 * (len(absolute) - 1))]),
+            "p90": round(absolute[math.ceil(0.9 * len(absolute)) - 1]),
+            "p95": round(absolute[math.ceil(0.95 * len(absolute)) - 1]),
+            ">=500": sum(e >= 500 for e in absolute),
             "<50": share(50), "<100": share(100), "<200": share(200), "bias": round(statistics.median(errors))}
 
 

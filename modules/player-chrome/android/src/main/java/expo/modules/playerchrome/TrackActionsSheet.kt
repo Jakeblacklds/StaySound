@@ -33,6 +33,8 @@ class TrackActionsSheet(
     closeLabel: String,
     motionEnabled: Boolean,
     actions: List<Action>,
+    /** The cover a song without artwork already shows in its list. */
+    private val coverSeed: String = StayCover.seed(title, subtitle),
 ) : BottomSheetDialog(context) {
     data class Action(val label: String, val icon: String, val hint: String = "",
                       val destructive: Boolean = false, val onSelect: () -> Unit)
@@ -94,7 +96,6 @@ class TrackActionsSheet(
                 body.addView(View(context).apply { setBackgroundColor(ColorUtils.setAlphaComponent(ink, 24)) },
                     LinearLayout.LayoutParams(-1, dp(1)).apply { setMargins(dp(8), dp(12), dp(8), dp(12)) })
             }
-            val primary = index == 0
             val rowInk = if (action.destructive) destructiveInk else ink
             val row = object : LinearLayout(context) {
                 override fun setPressed(pressed: Boolean) {
@@ -108,16 +109,16 @@ class TrackActionsSheet(
                 gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(60)
                 setPadding(dp(16), dp(12), dp(16), dp(12)); isFocusable = true
                 background = RippleDrawable(ColorStateList.valueOf(ColorUtils.setAlphaComponent(safeAccent, 30)),
-                    shape(if (primary) ColorUtils.blendARGB(surface, safeAccent, if (isDarkSurface) .12f else .08f) else Color.TRANSPARENT, 16), null)
+                    null, shape(Color.WHITE, 16))
             }
             row.addView(StayIconView(context, action.icon).apply {
-                this.ink = if (primary) safeAccent else rowInk; motion.enabled = animateContent
+                this.ink = rowInk; motion.enabled = animateContent
             }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { rightMargin = dp(16) })
             val copy = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }
-            copy.addView(context.playerText(16f, if (primary) 600 else 500).apply {
+            copy.addView(context.playerText(16f, 500).apply {
                 setSingleLine(false); text = action.label; setTextColor(rowInk)
             })
             if (action.hint.isNotBlank()) copy.addView(context.playerText(13f, 400).apply {
@@ -153,7 +154,7 @@ class TrackActionsSheet(
                 body.animate().alpha(1f).translationY(0f).setDuration(260)
                     .setInterpolator(PathInterpolator(.16f, 1f, .3f, 1f)).start()
             }
-            val placeholder = context.stayIcon("music", interactive = false).apply { this.ink = secondary }
+            val placeholder = StayCoverDrawable(coverSeed)
             val request = Glide.with(context.applicationContext).load(artwork.ifEmpty { null })
                 .override(dp(128)).centerCrop().placeholder(placeholder).error(placeholder).dontAnimate()
             if (fallbackArtwork.isNotBlank() && fallbackArtwork != artwork) request.error(

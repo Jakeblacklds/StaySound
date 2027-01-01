@@ -136,7 +136,7 @@ export function loadVocalEnvelope(nativePath: string, track: Track): Promise<Voc
     cache.delete(key);
   }
   void request.then(result => {
-    if (!result && cache.get(nativePath) === request) cache.delete(nativePath);
+    if (result?.source !== 'vocals' && cache.get(nativePath) === request) cache.delete(nativePath);
   });
   return request;
 }

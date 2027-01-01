@@ -1,21 +1,20 @@
 package expo.modules.onboardingview
 
+import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
-import android.text.Editable
 import android.text.InputType
-import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -29,7 +28,14 @@ import com.facebook.react.common.assets.ReactFontManager
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
 import expo.modules.kotlin.views.ExpoView
+import expo.modules.playerchrome.DownloadStateButton
+import expo.modules.playerchrome.StayButton
+import expo.modules.playerchrome.StayCover
+import expo.modules.playerchrome.StayField
 import expo.modules.playerchrome.StayIconView
+import expo.modules.playerchrome.StayPalette
+import expo.modules.playerchrome.stayMotionEnabled
+import androidx.core.widget.doAfterTextChanged
 import org.json.JSONArray
 
 /**
@@ -53,12 +59,13 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
     private val repaint = Runnable { render(true) }
 
     // The parts of the current step that change without a rebuild.
-    private var primary: TextView? = null
-    private var secondary: TextView? = null
+    private var primary: StayButton? = null
+    private var secondary: StayButton? = null
     private var status: TextView? = null
-    private var action: TextView? = null
+    private var action: StayButton? = null
     private var rows: LinearLayout? = null
-    private var meter: Meter? = null
+    private var ring: DownloadStateButton? = null
+    private var record: expo.modules.playerchrome.StaySleeveView? = null
     private var shownResults: Any? = null
 
     init {
@@ -123,54 +130,23 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
     private val ink get() = color("onSurface", if (isDark) Color.WHITE else Color.rgb(11, 11, 12))
     private val muted get() = color("onSurfaceVariant", if (isDark) 0xFF9A9A9A.toInt() else Color.rgb(94, 94, 100))
     private val errorColor get() = color("error", if (isDark) 0xFFFF6B5E.toInt() else Color.rgb(198, 40, 40))
-    private val panel get() = color("surfaceVariant", ColorUtils.blendARGB(ground, ink, if (isDark) 0.08f else 0.06f))
-    private val hairline get() = color("outlineVariant", expo.modules.playerchrome.stayHairline(ink, isDark))
-    private val onAccent: Int get() = expo.modules.playerchrome.stayContrastInk(accent)
+    private val motion get() = colors["motion"] != "off"
+    private val palette get() = StayPalette(ground, ink, muted, accent, isDark, errorColor, motion)
     private fun face(weight: Int) = ReactFontManager.getInstance().getTypeface("StaySound", weight, false, context.assets)
     private fun text(value: String, size: Float, weight: Int = 500, tone: Int = ink) = TextView(context).apply {
         text = value; textSize = size; typeface = face(weight); setTextColor(tone); setLineSpacing(0f, 1.2f)
     }
-    private fun pill(value: String, onClick: () -> Unit) = text(value, 16f, 700).apply {
-        gravity = Gravity.CENTER; minHeight = dp(54); setPadding(dp(24), 0, dp(24), 0)
-        isClickable = true; isFocusable = true; setOnClickListener { onClick() }
-    }
-    private fun stylePill(view: TextView, enabled: Boolean = true) {
-        view.isEnabled = enabled; view.alpha = if (enabled) 1f else 0.4f
-        view.setTextColor(onAccent)
-        view.background = GradientDrawable().apply { cornerRadius = dp(27).toFloat(); setColor(accent) }
-        view.foreground = expo.modules.playerchrome.stayRipple(accent, dp(27).toFloat(), onDark = !isDark)
-    }
-    private fun link(value: String, onClick: () -> Unit) = text(value, 15f, 600, muted).apply {
-        gravity = Gravity.CENTER; minHeight = dp(48)
-        foreground = expo.modules.playerchrome.stayRipple(accent, dp(16).toFloat(), isDark)
-        isClickable = true; isFocusable = true; setOnClickListener { onClick() }
-    }
-    private fun field(hint: String, value: String, secret: Boolean = false, action: Int = EditorInfo.IME_ACTION_NEXT,
-                      onDone: (() -> Unit)? = null, changed: (String) -> Unit) = EditText(expo.modules.playerchrome.stayThemeContext(context, isDark)).apply {
-        setText(value); this.hint = hint; textSize = 17f; typeface = face(500)
-        setTextColor(ink); setHintTextColor(muted); setSingleLine(); minHeight = dp(56)
-        setPadding(dp(18), 0, dp(18), 0); imeOptions = action
-        inputType = InputType.TYPE_CLASS_TEXT or when {
-            secret -> InputType.TYPE_TEXT_VARIATION_PASSWORD
-            else -> InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+    private fun pill(value: String, onClick: () -> Unit) = StayButton(context, palette, value) { onClick() }
+    private fun link(value: String, onClick: () -> Unit) = StayButton(context, palette, value, StayButton.Kind.PLAIN) { onClick() }
+    private fun StayButton.state(enabled: Boolean = true, working: Boolean = false) { busy = working; if (!working) isEnabled = enabled }
+    private fun field(label: String, value: String, secret: Boolean = false, action: Int = EditorInfo.IME_ACTION_NEXT,
+                      type: Int = InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS, onDone: (() -> Unit)? = null, changed: (String) -> Unit) =
+        StayField(context, palette, label, value, secret).apply {
+            if (!secret) input.inputType = InputType.TYPE_CLASS_TEXT or type
+            input.imeOptions = action
+            input.doAfterTextChanged { changed(it.toString()); update() }
+            input.setOnEditorActionListener { _, id, _ -> if (id == action && onDone != null) { onDone(); true } else false }
         }
-        // The input type resets the face on password fields.
-        if (secret) typeface = face(500)
-        fun paintField(focused: Boolean) {
-            background = GradientDrawable().apply {
-                cornerRadius = dp(16).toFloat(); setColor(panel)
-                setStroke(dp(if (focused) 2 else 1).coerceAtLeast(1), if (focused) accent else if (isDark) ColorUtils.setAlphaComponent(ink, 40) else hairline)
-            }
-        }
-        paintField(false)
-        setOnFocusChangeListener { _, focused -> paintField(focused) }
-        addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { changed(s.toString()); update() }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-        setOnEditorActionListener { _, id, _ -> if (id == action && onDone != null) { onDone(); true } else false }
-    }
     private fun LinearLayout.add(view: View, top: Int = 0, height: Int = -2) =
         addView(view, LinearLayout.LayoutParams(-1, height).apply { topMargin = dp(top) })
 
@@ -178,8 +154,10 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
     private fun render(force: Boolean = false) {
         if (!initialized) return
         if (!force && painted == machine.step) { update(); return }
+        // A new step arrives from the side it lives on; a repaint stays put.
+        val side = painted?.let { machine.step.ordinal.compareTo(it.ordinal) } ?: 0
         painted = machine.step
-        primary = null; secondary = null; status = null; action = null; rows = null; meter = null; shownResults = null
+        primary = null; secondary = null; status = null; action = null; rows = null; ring = null; shownResults = null
         hideKeyboard()
         root.removeAllViews()
         setBackgroundColor(ground)
@@ -192,74 +170,72 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
                     FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
                 setOnClickListener { act { back() } }
             }
-            bar.addView(back, FrameLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = dp(-12) })
-            val position = machine.step.ordinal
-            bar.addView(text("$position de 4", 13f, 600, muted), FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END))
+            back.background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(palette.fill) }
+            back.foreground = expo.modules.playerchrome.stayRipple(accent, dp(24).toFloat(), isDark)
+            bar.addView(back, FrameLayout.LayoutParams(dp(48), dp(48)))
+            bar.addView(StepBar(context, machine.step.ordinal, if (side > 0) machine.step.ordinal - 1 else machine.step.ordinal, accent, palette.raised, motion).apply {
+                contentDescription = "Paso ${machine.step.ordinal} de 4"
+            }, FrameLayout.LayoutParams(dp(104), dp(6), Gravity.CENTER_VERTICAL or Gravity.END))
         }
         root.addView(bar, LinearLayout.LayoutParams(-1, dp(48)))
 
-        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(24)) }
+        val body = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(20), 0, dp(24)) }
         root.addView(ScrollView(context).apply { isFillViewport = true; addView(body) }, LinearLayout.LayoutParams(-1, 0, 1f))
         val footer = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         root.addView(footer, LinearLayout.LayoutParams(-1, -2))
 
-        fun heading(value: String) = body.add(text(value, 32f, 800).apply {
-            letterSpacing = -0.02f; setLineSpacing(0f, 1.05f); ViewCompat.setAccessibilityHeading(this, true)
+        fun heading(value: String) = body.add(text(value, 32f, 700).apply {
+            letterSpacing = -0.03f; setLineSpacing(0f, 1.05f); ViewCompat.setAccessibilityHeading(this, true)
         })
-        fun paragraph(value: String, top: Int = 12) = body.add(text(value, 16f, 500, muted), top)
+        fun paragraph(value: String, top: Int = 12) = body.add(text(value, 16f, 400, muted).apply { setLineSpacing(0f, 1.35f) }, top)
+
+        fun logo() {
+            val mark = ImageView(context).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
+            body.addView(mark, LinearLayout.LayoutParams(dp(84), dp(84)).apply { topMargin = dp(8); bottomMargin = dp(24) })
+            if (logoUri.isNotEmpty()) Glide.with(context.applicationContext).load(logoUri).into(mark)
+        }
 
         when (machine.step) {
             OnboardingMachine.Step.welcome -> {
-                val logo = ImageView(context).apply { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
-                body.addView(logo, LinearLayout.LayoutParams(dp(84), dp(84)).apply { topMargin = dp(8); bottomMargin = dp(20) })
-                if (logoUri.isNotEmpty()) Glide.with(context.applicationContext).load(logoUri).into(logo)
+                logo()
                 heading("Tu música, sin nube")
-                paragraph("StaySound guarda tu biblioteca en el teléfono y enciende la letra palabra por palabra.")
-                body.add(field("¿Cómo te llamas? (opcional)", machine.name, action = EditorInfo.IME_ACTION_DONE,
-                    onDone = { hideKeyboard() }) { machine.name = it }.apply {
-                    inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
-                }, 28, dp(56))
-                paragraph("Para conseguir música nueva, StaySound busca en Soulseek, una red donde las personas comparten " +
-                    "sus archivos. No es infalible: a veces una canción no aparece o una descarga falla.", 20)
+                body.add(field("Tu nombre (opcional)", machine.name, action = EditorInfo.IME_ACTION_DONE, type = InputType.TYPE_TEXT_FLAG_CAP_WORDS,
+                    onDone = { hideKeyboard() }) { machine.name = it }, 28)
+                paragraph("La música nueva llega de Soulseek, una red donde las personas comparten sus archivos. " +
+                    "A veces una canción no aparece o una descarga falla.", 24)
                 primary = pill("Empezar") { act { advance() } }
             }
             OnboardingMachine.Step.music -> {
                 heading("La música que ya tienes")
-                paragraph("Si guardas canciones en el teléfono, StaySound puede mostrarlas en tu biblioteca. Solo lee los archivos de audio.")
-                status = text("", 15f, 600).also { body.add(it, 24) }
-                action = pill("Permitir acceso a mi música") { act { requestPermission() } }.also { body.add(it, 12, dp(54)) }
-                paragraph("Lo que descargues desde StaySound se guarda dentro de la app y aparece en tu biblioteca. " +
-                    "Si desinstalas StaySound, esas descargas se borran con ella.", 24)
+                paragraph("StaySound solo lee los archivos de audio de tu teléfono.")
+                status = text("", 16f, 600).also { body.add(it, 24) }
+                action = pill("Permitir acceso a mi música") { act { requestPermission() } }.also { body.add(it, 24, dp(54)) }
+                paragraph("Lo que descargues se guarda dentro de la app: si desinstalas StaySound, se borra con ella.", 24)
                 primary = pill("Continuar") { act { advance() } }
             }
             OnboardingMachine.Step.account -> {
                 heading("Tu cuenta de Soulseek")
-                paragraph("Las descargas pasan por Soulseek. Entra con tu cuenta o escribe un usuario y una contraseña nuevos: " +
-                    "Soulseek la crea la primera vez que entras.")
-                body.add(field("Usuario", machine.username) { machine.username = it }, 24, dp(56))
+                paragraph("Entra con la tuya o escribe un usuario y una contraseña nuevos: Soulseek la crea la primera vez que entras.")
+                body.add(field("Usuario", machine.username) { machine.username = it }, 24)
                 body.add(field("Contraseña", "", secret = true, action = EditorInfo.IME_ACTION_DONE,
-                    onDone = { hideKeyboard(); act { if (canSave) saveAccount() } }) { machine.password = it }, 12, dp(56))
+                    onDone = { hideKeyboard(); act { if (canSave) saveAccount() } }) { machine.password = it }, 16)
                 status = text("", 14f, 600).also { body.add(it, 14) }
                 primary = pill("") { hideKeyboard(); act { if (connected && password.isEmpty()) advance() else saveAccount() } }
                 secondary = link("Ahora no") { act { skip() } }
             }
             OnboardingMachine.Step.tryIt -> {
                 heading("Prueba con una canción")
-                paragraph("Busca algo que te guste y descárgalo. Así ves cómo funciona antes de entrar.")
                 body.add(field("Canción o artista", machine.query, action = EditorInfo.IME_ACTION_SEARCH,
-                    onDone = { hideKeyboard(); act { search() } }) { machine.query = it }, 24, dp(56))
+                    onDone = { hideKeyboard(); act { search() } }) { machine.query = it }, 24)
                 action = pill("Buscar") { hideKeyboard(); act { search() } }.also { body.add(it, 12, dp(54)) }
                 status = text("", 14f, 600).also { body.add(it, 16) }
-                meter = Meter(context).also { body.add(it, 10, dp(4)) }
                 rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }.also { body.add(it, 8) }
                 primary = pill("Continuar") { act { advance() } }
-                secondary = link("Saltar por ahora") { act { skip() } }
+                secondary = link("Ahora no") { act { skip() } }
             }
             OnboardingMachine.Step.ready -> {
-                heading("Todo listo")
-                paragraph("En la pestaña Buscar encuentras canciones, álbumes y artistas. Toca el icono de descarga y la canción llega a tu biblioteca.")
-                paragraph("Si una descarga falla o tarda, prueba otra versión de la misma canción o inténtalo más tarde: depende de quién esté conectado.", 16)
-                paragraph("La cuenta, la calidad y lo demás se cambian en los ajustes de descarga, arriba a la derecha en Buscar.", 16)
+                logo()
+                heading(listOf("Todo listo", machine.name.trim()).filter { it.isNotEmpty() }.joinToString(", "))
                 primary = pill("Entrar a StaySound") { act { finish() } }
             }
         }
@@ -267,34 +243,37 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
         secondary?.let { footer.add(it, 4, dp(48)) }
         applyInsets()
         update()
+        if (side != 0 && motion && stayMotionEnabled() && isAttachedToWindow) {
+            body.alpha = 0f; body.translationX = side * dp(36).toFloat()
+            body.animate().alpha(1f).translationX(0f).setDuration(360L).setInterpolator(android.view.animation.PathInterpolator(.05f, .7f, .1f, 1f)).start()
+            footer.alpha = 0f; footer.animate().alpha(1f).setDuration(260L).start()
+        }
     }
 
     /** Everything that changes inside a step: labels, enabled states, results and progress. */
     private fun update() {
         val step = painted ?: return
-        primary?.let { stylePill(it, !machine.finishing) }
+        if (step == OnboardingMachine.Step.welcome || step == OnboardingMachine.Step.music) primary?.state()
         when (step) {
             OnboardingMachine.Step.music -> {
-                status?.text = if (machine.granted) "Listo. StaySound ya puede leer tu música." else "Todavía no tiene permiso."
-                status?.setTextColor(if (machine.granted) accent else muted)
+                status?.text = if (machine.granted) "Acceso permitido" else ""
+                status?.setTextColor(accent); status?.visibility = if (machine.granted) View.VISIBLE else View.GONE
                 action?.visibility = if (machine.granted) View.GONE else View.VISIBLE
-                action?.let { stylePill(it) }
             }
             OnboardingMachine.Step.account -> {
                 val stored = machine.connected && machine.password.isEmpty()
-                primary?.text = when { machine.saving -> "Comprobando la cuenta…"; stored -> "Continuar"; else -> "Guardar y continuar" }
-                primary?.let { stylePill(it, stored || machine.canSave) }
+                primary?.label = if (stored) "Continuar" else "Guardar y continuar"
+                primary?.state(stored || machine.canSave, machine.saving)
                 status?.text = when {
                     machine.accountError.isNotEmpty() -> machine.accountError
-                    stored -> "Ya hay una cuenta guardada. Puedes continuar o escribir otra."
-                    machine.saving -> "Entrando en Soulseek. Puede tardar unos segundos."
+                    stored -> "Ya hay una cuenta guardada"
                     else -> ""
                 }
                 status?.setTextColor(if (machine.accountError.isNotEmpty()) errorColor else muted)
                 secondary?.visibility = if (machine.connected) View.GONE else View.VISIBLE
             }
             OnboardingMachine.Step.tryIt -> updateTrial()
-            OnboardingMachine.Step.ready -> primary?.text = if (machine.finishing) "Entrando…" else "Entrar a StaySound"
+            OnboardingMachine.Step.ready -> primary?.state(working = machine.finishing)
             OnboardingMachine.Step.welcome -> {}
         }
     }
@@ -302,16 +281,13 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
     private fun updateTrial() {
         val running = machine.transfer == OnboardingMachine.Transfer.running
         val done = machine.transfer == OnboardingMachine.Transfer.done
-        action?.let { it.text = if (machine.searching) "Buscando…" else "Buscar"; stylePill(it, machine.canSearch) }
+        action?.state(machine.canSearch, machine.searching)
         status?.text = when {
-            done -> "Listo. La canción ya está en tu biblioteca."
-            running -> "Descargando… ${machine.progress}%"
+            done -> "Ya está en tu biblioteca"
             machine.transfer == OnboardingMachine.Transfer.failed ->
                 "No se pudo descargar: ${machine.transferError.ifEmpty { "la otra persona no respondió" }}. Prueba con otro resultado."
-            machine.searching -> "Buscando en Soulseek. Puede tardar unos segundos."
             machine.searchError.isNotEmpty() -> machine.searchError
-            machine.searched && machine.results.isEmpty() -> "No apareció nada. Prueba con otro título o añade el artista."
-            machine.results.isNotEmpty() -> "Toca una para descargarla."
+            machine.searched && machine.results.isEmpty() -> "Sin resultados"
             else -> ""
         }
         status?.setTextColor(when {
@@ -319,16 +295,17 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
             machine.transfer == OnboardingMachine.Transfer.failed || machine.searchError.isNotEmpty() -> errorColor
             else -> muted
         })
-        meter?.let { it.tint = accent; it.rest = if (isDark) panel else ColorUtils.blendARGB(ground, ink, 0.12f); it.fraction = if (running || done) machine.progress / 100f else 0f
-            it.visibility = if (running || done) View.VISIBLE else View.INVISIBLE }
-        primary?.let { stylePill(it, !running) }
+        status?.visibility = if (status?.text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        ring?.bind(machine.transferId, ringStatus(), machine.progress)
+        record?.download(machine.transferId, ringStatus(), machine.progress)
+        primary?.state(!running)
         secondary?.visibility = if (done || running) View.GONE else View.VISIBLE
 
         val container = rows ?: return
         val key = Triple(machine.results, machine.transferId, machine.transfer)
         if (shownResults == key) return
         shownResults = key
-        container.removeAllViews()
+        container.removeAllViews(); ring = null; record = null
         machine.results.take(6).forEach { found ->
             val chosen = found.id == machine.transferId && machine.transfer != OnboardingMachine.Transfer.idle
             val row = LinearLayout(context).apply {
@@ -338,32 +315,52 @@ class OnboardingView(context: Context, appContext: AppContext) : ExpoView(contex
                 contentDescription = "Descargar ${found.title}, ${found.artist}"
                 setOnClickListener { act { download(found) } }
             }
+            val cover = expo.modules.playerchrome.StaySleeveView(context).apply {
+                ink = this@OnboardingView.ink; accent = this@OnboardingView.accent
+                bind(found.id, "", "", StayCover.seed(found.title, found.artist))
+                download(found.id, if (chosen) ringStatus() else "idle", if (chosen) machine.progress else 0)
+            }
+            if (chosen) record = cover
+            row.addView(cover, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(14) })
             val copy = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-            copy.addView(text(found.title, 16f, 700, if (chosen) accent else ink).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
-            copy.addView(text(listOf(found.artist, found.detail).filter { it.isNotBlank() }.joinToString(" · "), 13f, 500, muted)
+            copy.addView(text(found.title, 16f, 600, if (chosen) accent else ink).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            copy.addView(text(listOf(found.artist, found.detail).filter { it.isNotBlank() }.joinToString(" · "), 13f, 400, muted)
                 .apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
             row.addView(copy, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(StayIconView(context, if (chosen && done) "check" else "download").apply { ink = if (chosen) accent else muted },
-                LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginStart = dp(12) })
+            row.addView(DownloadStateButton(context).apply {
+                isClickable = false; isFocusable = false; quiet = true; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                this.accent = if (chosen) this@OnboardingView.accent else muted; errorInk = errorColor
+                bind(found.id, if (chosen) ringStatus() else "idle", if (chosen) machine.progress else 0)
+                if (chosen) ring = this
+            }, LinearLayout.LayoutParams(dp(48), dp(48)))
             container.addView(row, LinearLayout.LayoutParams(-1, -2))
-            container.addView(View(context).apply { setBackgroundColor(hairline) },
-                LinearLayout.LayoutParams(-1, dp(1).coerceAtLeast(1)))
         }
     }
 
-    /** A hairline progress bar. */
-    private class Meter(context: Context) : View(context) {
-        var tint = Color.WHITE
-        var rest = Color.DKGRAY
-        var fraction = 0f
-            set(value) { field = value.coerceIn(0f, 1f); invalidate() }
+    private fun ringStatus() = when (machine.transfer) {
+        OnboardingMachine.Transfer.running -> "downloading"; OnboardingMachine.Transfer.done -> "done"
+        OnboardingMachine.Transfer.failed -> "error"; else -> "idle"
+    }
+
+    /** Four slanted cuts, the logo's own angle; the one just reached fills as the step arrives. */
+    private class StepBar(context: Context, private val step: Int, from: Int, private val tint: Int, private val rest: Int, motion: Boolean) : View(context) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = Path()
+        private var fill = if (motion && stayMotionEnabled()) from.toFloat() else step.toFloat()
+        override fun onAttachedToWindow() {
+            super.onAttachedToWindow()
+            if (fill != step.toFloat()) ValueAnimator.ofFloat(fill, step.toFloat()).apply {
+                duration = 420L; startDelay = 120L; addUpdateListener { fill = it.animatedValue as Float; invalidate() }
+            }.start()
+        }
         override fun onDraw(canvas: Canvas) {
-            val radius = height / 2f
-            paint.color = rest
-            canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), radius, radius, paint)
-            paint.color = tint
-            canvas.drawRoundRect(0f, 0f, width * fraction, height.toFloat(), radius, radius, paint)
+            val gap = 4f * resources.displayMetrics.density; val slant = height * .84f
+            val cell = (width - slant - gap * 3) / 4f
+            for (i in 0 until 4) {
+                val x = i * (cell + gap)
+                path.rewind(); path.moveTo(x + slant, 0f); path.lineTo(x + slant + cell, 0f); path.lineTo(x + cell, height.toFloat()); path.lineTo(x, height.toFloat()); path.close()
+                paint.color = ColorUtils.blendARGB(rest, tint, (fill - i).coerceIn(0f, 1f)); canvas.drawPath(path, paint)
+            }
         }
     }
 }

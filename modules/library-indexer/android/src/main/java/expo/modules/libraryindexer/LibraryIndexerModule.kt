@@ -135,7 +135,8 @@ class LibraryIndexerModule : Module() {
 
         val results = mutableListOf<Map<String, Any?>>()
         val folderHint = extractFolderHint(folderPattern)
-        val artworkEntriesByFolder = queryArtworkEntriesByFolder(folderHint)
+        val folderPrefix = extractFolderPrefix(folderPattern)
+        val artworkEntriesByFolder = queryArtworkEntriesByFolder(folderHint, folderPrefix)
         resolver.query(audioUri, projection, selection, null, sortOrder)?.use { cursor ->
             val idIx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val nameIx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
@@ -167,7 +168,7 @@ class LibraryIndexerModule : Module() {
                 )
                 val relativePath = if (relativePathIx >= 0) cursor.getString(relativePathIx) ?: "" else ""
 
-                if (!matchesFolder(relativePath, folderHint)) {
+                if (!matchesFolder(relativePath, folderHint, folderPrefix)) {
                     continue
                 }
 
@@ -352,7 +353,7 @@ class LibraryIndexerModule : Module() {
         )
     }
 
-    private fun queryArtworkEntriesByFolder(folderHint: String): Map<String, List<Map<String, String>>> {
+    private fun queryArtworkEntriesByFolder(folderHint: String, folderPrefix: String?): Map<String, List<Map<String, String>>> {
         val context = appContext.reactContext?.applicationContext ?: return emptyMap()
         val resolver = context.contentResolver
         val imageUri = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -378,7 +379,7 @@ class LibraryIndexerModule : Module() {
                     if (!isArtworkFilename(displayName)) continue
 
                     val relativePath = if (relativePathIx >= 0) cursor.getString(relativePathIx).orEmpty() else ""
-                    if (!matchesFolder(relativePath, folderHint)) continue
+                    if (!matchesFolder(relativePath, folderHint, folderPrefix)) continue
 
                     val mediaId = cursor.getLong(idIx)
                     val contentUri = ContentUris.withAppendedId(imageUri, mediaId).toString()
@@ -465,11 +466,24 @@ class LibraryIndexerModule : Module() {
         return segments.last()
     }
 
-    private fun matchesFolder(relativePath: String, folderHint: String): Boolean {
+    /**
+     * A folder the user picked ("/storage/emulated/0/Music/Mine/") is matched by its whole relative path, so only
+     * that folder and the ones inside it count. One-segment presets (Download, Music) keep matching by name.
+     */
+    private fun extractFolderPrefix(folderPattern: String?): String? {
+        if (folderPattern.isNullOrBlank()) return null
+        val relative = folderPattern.lowercase().replace('\\', '/').trim()
+            .replace(Regex("^/storage/(emulated/0|[^/]+)/?"), "")
+            .trim('/')
+        return if (relative.contains('/')) "$relative/" else null
+    }
+
+    private fun matchesFolder(relativePath: String, folderHint: String, folderPrefix: String?): Boolean {
         if (folderHint.isBlank()) return true
         if (relativePath.isBlank()) return false
 
         val normalized = relativePath.lowercase().replace('\\', '/')
+        if (folderPrefix != null) return normalized.startsWith(folderPrefix)
         return normalized.startsWith("$folderHint/") || normalized.contains("/$folderHint/")
     }
 

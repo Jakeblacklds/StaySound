@@ -21,7 +21,12 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
+import expo.modules.playerchrome.PlayDisc
+import expo.modules.playerchrome.StayCover
+import expo.modules.playerchrome.StayHero
 import expo.modules.playerchrome.StayIconView
+import expo.modules.playerchrome.StaySleeveView
+import expo.modules.playerchrome.StaySungText
 import java.util.Calendar
 import java.util.Locale
 import kotlin.math.abs
@@ -41,8 +46,9 @@ internal object HomeBrand {
 }
 
 /**
- * StaySound's signature Home top: calm brand row with Settings avatar, personal greeting,
- * and the open circular StaySound Picks carousel where the disc floats directly on the canvas.
+ * The top of Home: brand row with the Settings avatar, the greeting, and today's picks as records.
+ * Each pick stands in its sleeve with the disc out; turning the page slides the disc home and rolls
+ * the next one out.
  */
 internal class HomeHero(
     private val style: HomeStyle,
@@ -58,8 +64,8 @@ internal class HomeHero(
     private val avatarIcon = StayIconView(context, "settings").apply { interactive = false }
 
     private val greetingBlock = LinearLayout(context)
-    private val greeting = style.text(11.5f, 600)
-    private val name = style.text(28f, 700)
+    private val greeting = style.text(15f, 500)
+    private val name = StaySungText(context).apply { textSize = 34f; typeface = style.text(34f, 700).typeface; includeFontPadding = false; ellipsize = android.text.TextUtils.TruncateAt.END }
 
     private val pager = RecyclerView(context)
     private val manager = LinearLayoutManager(context, RecyclerView.HORIZONTAL, false)
@@ -70,11 +76,15 @@ internal class HomeHero(
     private var username = ""
     private var avatarUri = ""
     private var introduced = false
+    private var currentId = ""
+    private var playing = false
 
     private val fontScale get() = resources.configuration.fontScale
     private val roomy get() = pageWidth / resources.displayMetrics.density >= 600f
-    private val stageHeight get() = style.dp((if (roomy) 340 else 316) + ((fontScale - 1f).coerceAtLeast(0f) * 160).toInt())
-    private val cardWidth get() = if (roomy) (pageWidth * .72f).toInt() else pageWidth
+    private val cardWidth get() = if (roomy) (pageWidth * .6f).toInt() else pageWidth
+    /** The sleeve's side: as large as the page allows while two thirds of the disc still fit beside it. */
+    private val sleeve get() = ((cardWidth - style.dp(20)) * .62f).toInt().coerceIn(style.dp(180), style.dp(280))
+    private val stageHeight get() = sleeve + style.dp(106 + ((fontScale - 1f).coerceAtLeast(0f) * 90).toInt())
     private val peek get() = (pageWidth - cardWidth).coerceAtLeast(0)
 
     init {
@@ -102,9 +112,8 @@ internal class HomeHero(
 
         // Personal greeting
         greetingBlock.orientation = VERTICAL
-        greetingBlock.setPadding(style.dp(20), style.dp(14), style.dp(20), style.dp(4))
-        greeting.letterSpacing = 0.10f
-        name.letterSpacing = -0.75f / 28f
+        greetingBlock.setPadding(style.dp(20), style.dp(18), style.dp(20), style.dp(18))
+        name.letterSpacing = -.035f
         name.maxLines = 1
         ViewCompat.setAccessibilityHeading(name, true)
         greetingBlock.addView(greeting, LayoutParams(-1, -2))
@@ -131,7 +140,7 @@ internal class HomeHero(
         addView(pager, LayoutParams(-1, stageHeight))
 
         dots.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-        addView(dots, LayoutParams(-1, style.dp(18)).apply { topMargin = style.dp(4); bottomMargin = style.dp(6) })
+        addView(dots, LayoutParams(-1, style.dp(4)).apply { leftMargin = style.dp(20); topMargin = style.dp(14); bottomMargin = style.dp(10) })
     }
 
     fun bind(value: List<HomeItem>, user: String, avatarPath: String) {
@@ -151,9 +160,15 @@ internal class HomeHero(
                 manager.scrollToPositionWithOffset(value.indexOfFirst { it.id == selected }, 0)
             }
             dots.count = value.size
-            pager.post { if (isAttachedToWindow) { updateProgress(); introduce() } }
+            androidx.core.view.OneShotPreDrawListener.add(pager) { if (isAttachedToWindow) { updateProgress(); introduce() } }
+            pager.post { if (isAttachedToWindow) updateProgress() }
         }
         paint()
+    }
+
+    fun playing(id: String, on: Boolean) {
+        currentId = id; playing = on
+        for (i in 0 until pager.childCount) (pager.getChildViewHolder(pager.getChildAt(i)) as Page).follow()
     }
 
     fun paint() {
@@ -180,15 +195,15 @@ internal class HomeHero(
         val trimmedUser = username.trim()
         if (trimmedUser.isNotEmpty()) {
             greeting.visibility = VISIBLE
-            greeting.text = rawGreeting.uppercase(locale)
+            greeting.text = rawGreeting
             greeting.setTextColor(style.secondary)
             name.text = trimmedUser
-            name.textSize = 28f
+            name.textSize = 34f
         } else {
             // Avoid repeating "StaySound" right under the brand row.
             greeting.visibility = GONE
             name.text = rawGreeting
-            name.textSize = 25f
+            name.textSize = 34f
         }
         name.setTextColor(style.color("onBackground", style.ink))
 
@@ -227,49 +242,20 @@ internal class HomeHero(
             val rawLeft = child.left.toFloat()
             val offset = (rawLeft / width).coerceIn(-1f, 1f)
             val distance = abs(offset)
-            if (!motion) {
-                holder.art.translationX = 0f; holder.art.rotation = 0f
-                holder.art.scaleX = 1f; holder.art.scaleY = 1f; holder.art.alpha = 1f
-                holder.copy.translationX = 0f; holder.copy.alpha = 1f
-                continue
-            }
-            if (roomy) {
-                holder.art.translationX = -offset * style.dp(24)
-                holder.art.rotation = -offset * 14f
-                val scale = 1f - 0.08f * distance
-                holder.art.scaleX = scale; holder.art.scaleY = scale
-                holder.art.alpha = (1f - 0.45f * distance).coerceIn(0f, 1f)
-                holder.copy.translationX = -offset * style.dp(12)
-                holder.copy.alpha = (1f - 0.55f * distance).coerceIn(0f, 1f)
-            } else {
-                // Keep the disc anchored near the right vinyl stage as pages cross-glide,
-                // rotating gently and melting smoothly to 0 before the page leaves the viewport.
-                holder.art.translationX = -rawLeft * 0.82f
-                holder.art.rotation = -offset * 24f
-                val artFade = smoothstep(1f - distance / 0.78f)
-                val scale = 0.86f + 0.14f * artFade
-                holder.art.scaleX = scale; holder.art.scaleY = scale
-                holder.art.alpha = artFade
-                // Copy glides subtly and clears before the next song's title arrives.
-                holder.copy.translationX = -rawLeft * 0.25f
-                holder.copy.alpha = smoothstep(1f - distance / 0.58f)
-            }
+            holder.art.rest = if (motion) OUT * (1f - distance * 1.5f).coerceIn(0f, 1f) else OUT
+            holder.art.scrub = if (motion) -offset * 220f else 0f
+            // The words clear before the next song's arrive.
+            holder.copy.translationX = if (motion && !roomy) -rawLeft * .3f else 0f
+            holder.copy.alpha = if (motion) (1f - distance / if (roomy) 1.6f else .6f).coerceIn(0f, 1f) else 1f
         }
-    }
-
-    private fun smoothstep(t: Float): Float {
-        val x = t.coerceIn(0f, 1f)
-        return x * x * (3f - 2f * x)
     }
 
     private fun introduce() {
         if (introduced || pages.itemCount == 0 || !isAttachedToWindow) return
         introduced = true
         if (!style.motionEnabled) return
-        pager.alpha = 0f
-        pager.translationY = style.dp(12).toFloat()
-        pager.animate().alpha(1f).translationY(0f).setDuration(420L)
-            .setInterpolator(HomePressMotion.SETTLE).start()
+        name.sing()
+        (pager.findViewHolderForAdapterPosition(0) as? Page)?.art?.apply { shut(); postDelayed({ open() }, 220L) }
     }
 
     override fun onDetachedFromWindow() {
@@ -289,133 +275,81 @@ internal class HomeHero(
     }
 
     private inner class Page : RecyclerView.ViewHolder(HomePressFrame(style)) {
-        private val root = itemView as FrameLayout
-        val art = HomeArtwork(style, circle = true)
+        private val root = itemView as HomePressFrame
+        val art = StaySleeveView(context).apply { spinDegrees = 74f; rest = OUT }
         val copy = LinearLayout(context)
-        private val kicker = style.text(10.5f, 700)
-        private val title = style.text(25f, 700)
-        private val artist = style.text(15f, 600)
-        private val meta = style.text(12f, 500)
-        private val playRow = LinearLayout(context)
-        private val playCircle = FrameLayout(context)
-        private val playIcon = HomeGlyph(style, play = true)
-        private val playLabel = style.text(14f, 600)
+        private val words = LinearLayout(context).apply { orientation = VERTICAL }
+        private val title = style.text(26f, 700)
+        private val artist = style.text(15.5f, 500)
+        private val play = PlayDisc(context)
         private var bound: HomeItem? = null
 
         init {
-            root.clipChildren = false
-            root.clipToPadding = false
-            root.addView(art)
-
-            copy.orientation = VERTICAL
-            kicker.letterSpacing = 0.12f
-            kicker.text = "STAYSOUND PICKS"
-            title.maxLines = 3
-            title.letterSpacing = -0.65f / 25f
-            title.setLineSpacing(0f, 1.04f)
+            root.sleeve = art
+            root.clipChildren = false; root.clipToPadding = false
+            title.maxLines = 2; title.letterSpacing = -.03f; title.setLineSpacing(0f, 1.02f)
             artist.maxLines = 1
-            meta.maxLines = 1
-
-            copy.addView(kicker, LayoutParams(-1, -2))
-            copy.addView(title, LayoutParams(-1, -2).apply { topMargin = style.dp(6) })
-            copy.addView(artist, LayoutParams(-1, -2).apply { topMargin = style.dp(6) })
-            copy.addView(meta, LayoutParams(-1, -2).apply { topMargin = style.dp(6) })
-
-            playRow.gravity = Gravity.CENTER_VERTICAL
-            playRow.minimumHeight = style.dp(48)
-            playCircle.addView(playIcon, FrameLayout.LayoutParams(style.dp(17), style.dp(17), Gravity.CENTER))
-            playRow.addView(playCircle, LayoutParams(style.dp(42), style.dp(42)))
-            playRow.addView(playLabel, LayoutParams(-2, -2).apply { marginStart = style.dp(10) })
-            copy.addView(playRow, LayoutParams(-2, -2).apply { topMargin = style.dp(18) })
-
-            root.addView(copy)
-            root.isFocusable = true
-            root.isClickable = true
+            words.addView(title, LayoutParams(-1, -2)); words.addView(artist, LayoutParams(-1, -2).apply { topMargin = style.dp(6) })
+            words.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            copy.gravity = Gravity.CENTER_VERTICAL
+            copy.addView(words, LayoutParams(0, -2, 1f)); copy.addView(play, LayoutParams(style.dp(60), style.dp(60)).apply { marginStart = style.dp(14) })
+            root.addView(art); root.addView(copy)
+            root.isFocusable = true; root.isClickable = true
             root.setOnClickListener { bound?.let { action(it, false) } }
             root.setOnLongClickListener { bound?.let { action(it, true) }; true }
-            copy.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
 
         fun bind(item: HomeItem) {
             bound = item
             val width = cardWidth.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
-            val widthDp = width / resources.displayMetrics.density
             root.layoutParams = RecyclerView.LayoutParams(width, -1)
-
-            // Large circular disc bleeding cleanly off the right edge; left copy stays clear of it.
-            val artDp = if (roomy) (widthDp * 0.58f).coerceIn(250f, 320f) else (widthDp * 0.78f).coerceIn(256f, 324f)
-            val artPx = style.dp(artDp)
-            val bleedPx = (artPx * if (roomy) 0.24f else 0.37f).toInt()
-            art.layoutParams = FrameLayout.LayoutParams(artPx, artPx, Gravity.CENTER_VERTICAL or Gravity.END).apply {
-                marginEnd = -bleedPx
-            }
-
-            val visibleArtWidth = artPx - bleedPx
-            val copyMaxWidth = (width - visibleArtWidth - style.dp(34)).coerceAtLeast(style.dp(146))
-            copy.layoutParams = FrameLayout.LayoutParams(copyMaxWidth, -2, Gravity.CENTER_VERTICAL or Gravity.START).apply {
-                marginStart = style.dp(20)
-            }
-
-            art.bind(item, artPx, large = true)
-            title.text = item.title
-            artist.text = item.artist
-            val details = mutableListOf<String>()
-            if (item.codec.isNotBlank()) details.add(item.codec.uppercase(Locale.ROOT))
-            if (item.sampleRate > 0) {
-                val rate = item.sampleRate / 1000.0
-                val label = if (rate == rate.toInt().toDouble()) rate.toInt().toString() else String.format(Locale.ROOT, "%.1f", rate)
-                details.add("$label kHz")
-            }
-            if (item.bitDepth > 0) details.add("${item.bitDepth}-bit")
-            meta.text = details.joinToString(" · ")
-            meta.visibility = if (details.isEmpty()) GONE else VISIBLE
-
-            art.alpha = 1f; copy.alpha = 1f
-            art.translationX = 0f; art.rotation = 0f; art.scaleX = 1f; art.scaleY = 1f
-            copy.translationX = 0f
+            // The disc reaches the edge of the card, so what fits of it is always the same.
+            art.layoutParams = FrameLayout.LayoutParams(width - style.dp(20 + if (roomy) 24 else 0), sleeve).apply { marginStart = style.dp(20) }
+            copy.layoutParams = FrameLayout.LayoutParams(-1, stageHeight - sleeve).apply { topMargin = sleeve; marginStart = style.dp(20); marginEnd = style.dp(20) }
+            art.dress(style.palette())
+            art.bind(item.id, item.displayArtwork, item.fallbackThumbnail, StayCover.seed(item.title, item.artist))
+            title.text = item.title; artist.text = item.artist
+            copy.alpha = 1f; copy.translationX = 0f
             paint()
         }
-
+        fun follow() {
+            val item = bound ?: return
+            val on = item.id == currentId
+            art.play(on, on && playing)
+            play.bind(style.palette(), StayHero.Action(if (on && playing) "pause" else "play", "${style.label("play")}: ${item.title}") { action(item, false) })
+            title.setTextColor(if (on) style.primary else style.color("onBackground", style.ink))
+        }
         fun paint() {
-            kicker.setTextColor(ColorUtils.blendARGB(style.secondary, style.background, if (style.dark) 0.16f else 0.08f))
-            title.setTextColor(style.color("onBackground", style.ink))
-            artist.setTextColor(style.primary)
-            meta.setTextColor(style.secondary)
-            playCircle.background = style.circle(style.primary)
-            playCircle.elevation = style.dpF(3f)
-            playIcon.tint = style.onAccent
-            playLabel.text = style.label("play")
-            playLabel.setTextColor(style.ink)
-            art.paint()
-            root.foreground = style.ripple(0)
-            bound?.let { item -> root.contentDescription = "${style.label("play")}: ${item.title}, ${item.artist}" }
+            art.dress(style.palette())
+            artist.setTextColor(style.secondary)
+            bound?.let { item -> root.contentDescription = "${item.title}, ${item.artist}" }
+            follow()
         }
     }
 
+    /** Where you are among the picks: slim marks cut at the logo's 40 degrees. */
     private inner class Dots : View(context) {
         var count = 0
             set(value) { field = value; invalidate() }
         var position = 0f
             set(value) { field = value; invalidate() }
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = Path()
         override fun onDraw(canvas: Canvas) {
             if (count <= 1) return
-            val gap = style.dpF(7f)
-            val h = style.dpF(4.5f)
-            var totalWidth = 0f
-            for (index in 0 until count) totalWidth += dotWidth(index)
-            var x = (width - totalWidth - gap * (count - 1)) / 2f
-            val y = (height - h) / 2f
+            val gap = style.dpF(4f); val lean = height * .84f
+            var x = 0f
             for (index in 0 until count) {
                 val amount = (1f - abs(position - index)).coerceIn(0f, 1f)
-                paint.color = ColorUtils.setAlphaComponent(style.primary, ((0.24f + 0.76f * amount) * 255).roundToInt())
-                val w = dotWidth(index)
-                canvas.drawRoundRect(x, y, x + w, y + h, h / 2f, h / 2f, paint)
+                val w = style.dpF(14f + 16f * amount)
+                paint.color = ColorUtils.setAlphaComponent(style.ink, ((.2f + .8f * amount) * 255).roundToInt())
+                path.rewind(); path.moveTo(x + lean, 0f); path.lineTo(x + w, 0f); path.lineTo(x + w - lean, height.toFloat()); path.lineTo(x, height.toFloat()); path.close()
+                canvas.drawPath(path, paint)
                 x += w + gap
             }
         }
-        private fun dotWidth(index: Int) = style.dpF(5.5f + 14.5f * (1f - abs(position - index)).coerceIn(0f, 1f))
     }
+    private companion object { const val OUT = .9f }
 }
 
 /** One pick per fling like PagerSnapHelper, aligned to the start edge. */

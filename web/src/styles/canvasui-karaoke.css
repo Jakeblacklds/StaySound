@@ -63,6 +63,8 @@
    of the scene; it lives at full strength above, below and at the sides. */
 .karaoke-canvasui-stage {
   background: #000;
+  /* The lyric opens first; the room lights up behind it. */
+  animation: karaokeSceneArrive 1.4s ease-out both;
   -webkit-mask-image: linear-gradient(180deg,
     #000 0%, #000 18%,
     rgba(0, 0, 0, .3) 36%, rgba(0, 0, 0, .3) 64%,
@@ -75,4 +77,8 @@
 
 .karaoke-canvasui-stage .canvasui-effect-slot [data-canvasui-output] {
   mix-blend-mode: normal;
+}
+
+@keyframes karaokeSceneArrive {
+  from { opacity: 0; }
 }

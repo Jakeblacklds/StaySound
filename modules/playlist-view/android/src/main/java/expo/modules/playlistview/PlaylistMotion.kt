@@ -366,36 +366,6 @@ internal class Segmented(private val style: PlaylistStyle, private val options: 
     override fun onDetachedFromWindow() { animator?.cancel(); super.onDetachedFromWindow() }
 }
 
-/** Now-playing mark for a row: three bars that move while the song does and rest when it pauses. */
-internal class PlayingBars(private val style: PlaylistStyle) : View(style.context) {
-    private val density = resources.displayMetrics.density
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val rect = RectF()
-    var playing = false
-        set(value) { field = value; invalidate() }
-    /** Fixed clock for preview frames; negative follows real time. */
-    var frozenAt = -1L
-    override fun onDraw(canvas: Canvas) {
-        paint.color = style.primary
-        val bar = 3f * density; val gap = 2.5f * density
-        val total = bar * 3 + gap * 2
-        val base = height / 2f + 7f * density
-        val now = if (frozenAt >= 0) frozenAt else SystemClock.uptimeMillis()
-        val moving = playing && Motion.enabled() && !style.lightweight
-        for (i in 0 until 3) {
-            val level = if (moving || frozenAt >= 0) .35f + .65f * (.5f + .5f * sin(now / PERIODS[i] + i * 1.7).toFloat()) else RESTING[i]
-            val x = (width - total) / 2f + i * (bar + gap)
-            rect.set(x, base - 14f * density * level, x + bar, base)
-            canvas.drawRoundRect(rect, bar / 2, bar / 2, paint)
-        }
-        if (moving && frozenAt < 0 && isShown) postInvalidateOnAnimation()
-    }
-    private companion object {
-        val PERIODS = doubleArrayOf(170.0, 130.0, 210.0)
-        val RESTING = floatArrayOf(.45f, .8f, .6f)
-    }
-}
-
 /** A number that rolls: the old figure leaves upward (or downward) as the new one arrives behind it. */
 internal class RollingCount(private val style: PlaylistStyle, size: Float, weight: Int) : FrameLayout(style.context) {
     private val current = style.text("", size, weight)

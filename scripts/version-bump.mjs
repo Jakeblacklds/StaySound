@@ -118,6 +118,6 @@ git("tag", "-a", tag, "-m", `StaySound Android ${nextName} (${nextCode})`);
 console.log(`Committed and tagged ${tag}. Nothing was pushed; to push: git push --follow-tags`);
 
 if (args.includes("--build")) {
-  const build = spawnSync("npm", ["run", "android:build:release"], { cwd: ROOT, stdio: "inherit" });
+  const build = spawnSync("bun", ["run", "android:build:release"], { cwd: ROOT, stdio: "inherit" });
   process.exit(build.status ?? 1);
 }

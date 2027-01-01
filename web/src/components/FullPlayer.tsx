@@ -26,27 +26,25 @@ import {
 } from '../library/lyricsThemes';
 import { AtmosphereCanvas } from './AtmosphereCanvas';
 import { OriginKitDotMatrixBackground } from './OriginKitDotMatrixBackground';
-import { BeatVars, DiscFx, StageLights } from '../effects/PlayerEffectLayers';
+import { GlassLight } from '../effects/effectModels';
+import { DiscFx, StageLights } from '../effects/PlayerEffectLayers';
 import { PLAYER_EFFECTS, setPlayerEffect, usePlayerEffect } from '../effects/playerEffects';
 import {
   ChevronDownIcon,
   CloseIcon,
+  GearIcon,
   MicrophoneIcon,
-  MusicNoteIcon,
   NextIcon,
   PlayPauseIcon,
   PlaylistIcon,
   PreviousIcon,
   QueueIcon,
   RepeatIcon,
-  RepeatOneIcon,
   SearchIcon,
   ShuffleIcon,
   SlidersIcon,
   SpinnerIcon,
-  VolumeHighIcon,
-  VolumeLowIcon,
-  VolumeMuteIcon,
+  VolumeIcon,
 } from './icons';
 import { SyncedLyricsView } from './SyncedLyricsView';
 import { LocalLyricsGenerator } from './LocalLyricsGenerator';
@@ -102,6 +100,8 @@ interface FullPlayerProps {
   onRepeat: () => void;
   onShuffle: () => void;
   onClose: () => void;
+  queueOpen: boolean;
+  karaokeOpen: boolean;
   onOpenQueue: () => void;
   onOpenKaraoke?: () => void;
   playlists?: Playlist[];
@@ -125,6 +125,8 @@ export function FullPlayer({
   onRepeat,
   onShuffle,
   onClose,
+  queueOpen,
+  karaokeOpen,
   onOpenQueue,
   onOpenKaraoke,
   playlists = [],
@@ -143,6 +145,17 @@ export function FullPlayer({
   const paletteRef = useRef<WebDynamicPalette | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const [closing, setClosing] = useState(false);
+  // Under the karaoke nobody sees this screen: once covered, its moving
+  // background rests so the show has the graphics to itself.
+  const [covered, setCovered] = useState(false);
+  useEffect(() => {
+    if (!karaokeOpen) {
+      setCovered(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setCovered(true), 400);
+    return () => window.clearTimeout(timer);
+  }, [karaokeOpen]);
   const [lyricsOpen, setLyricsOpen] = useState(false);
   const [lyricsClosing, setLyricsClosing] = useState(false);
   const [lyricsSettingsClosing, setLyricsSettingsClosing] = useState(false);
@@ -184,6 +197,8 @@ export function FullPlayer({
   // player keeps the background it always had.
   const effectsAvailable = isDesktopApp && isDesktopViewport;
   const playerEffect = effectsAvailable ? storedPlayerEffect : 'psicodelia';
+  const glassLight = useMemo(() => playerEffect === 'refraccion'
+    ? new GlassLight(Math.random() * 12) : undefined, [playerEffect]);
   const paletteStyle = useMemo<CSSProperties>(
     () => palette ? (paletteToCssVars(palette) as CSSProperties) : {},
     [palette],
@@ -393,7 +408,6 @@ export function FullPlayer({
     };
   }, [handleClose]);
 
-  const VolumeIcon = volume === 0 ? VolumeMuteIcon : volume < 0.5 ? VolumeLowIcon : VolumeHighIcon;
   const currentTrackAvailablePlaylists = currentTrack
     ? playlists.filter(playlist => !playlist.readonly && !playlist.trackIds.includes(currentTrack.id))
     : [];
@@ -404,7 +418,7 @@ export function FullPlayer({
       role="dialog"
       aria-modal="true"
       aria-label={currentTrack ? `Reproductor: ${currentTrack.title}` : 'Reproductor'}
-      className={`full-player-overlay immersive track-swap-${trackSwapDirection > 0 ? 'forward' : 'backward'} ${closing ? 'closing' : ''} ${isDesktopViewport ? 'circ' : ''} fx-${playerEffect}`}
+      className={`full-player-overlay immersive track-swap-${trackSwapDirection > 0 ? 'forward' : 'backward'} ${closing ? 'closing' : ''} ${isDesktopViewport ? 'circ' : ''} ${covered ? 'is-covered' : ''} fx-${playerEffect}`}
       style={paletteStyle}
     >
       <div ref={backgroundRef} className="fp-bg" aria-hidden="true">
@@ -416,7 +430,7 @@ export function FullPlayer({
           />
         ) : null}
         <div key={`current-${paletteTransitionKey}`} className="fp-bg-base current" />
-        {isDesktopApp && palette ? (
+        {covered ? null : isDesktopApp && palette ? (
           playerEffect === 'psicodelia' ? (
             <OriginKitDotMatrixBackground
               palette={palette}
@@ -425,19 +439,17 @@ export function FullPlayer({
               reactiveTarget={backgroundRef}
             />
           ) : (
-            <>
-              {/* Waveform and Refracción live on the disc; only Escenario fills the room. */}
-              {playerEffect === 'escenario' ? (
-                <StageLights
-                  anchorRef={artworkStageRef}
-                  isPlaying={isPlaying}
-                  motionKey={trackKey}
-                  tint={palette.accent}
-                  tint2={palette.secondary}
-                />
-              ) : null}
-              <BeatVars target={backgroundRef} isPlaying={isPlaying} motionKey={trackKey} />
-            </>
+            <StageLights
+              key={playerEffect}
+              effect={playerEffect}
+              glassLight={glassLight}
+              anchorRef={artworkStageRef}
+              reactiveTarget={backgroundRef}
+              isPlaying={isPlaying}
+              motionKey={trackKey}
+              tint={palette.accent}
+              tint2={palette.secondary}
+            />
           )
         ) : (
           <AtmosphereCanvas
@@ -455,6 +467,9 @@ export function FullPlayer({
           />
         ) : null}
         <div key={`edge-current-${paletteTransitionKey}`} className="fp-bg-edge-glow current" />
+        {isDesktopApp && palette ? (
+          <div className="fp-bg-halo" data-playing={isPlaying} />
+        ) : null}
         <div className="fp-bg-scrim" />
       </div>
 
@@ -482,26 +497,28 @@ export function FullPlayer({
             <button
               className="fp-chip-btn fp-karaoke-launch"
               onClick={onOpenKaraoke}
+              aria-expanded={karaokeOpen}
               aria-label="Abrir Karaoke"
               title="Karaoke"
             >
-              <MicrophoneIcon size={20} />
+              <MicrophoneIcon size={24} state={karaokeOpen ? 1 : 0} animateOnHover />
               <span>Karaoke</span>
             </button>
           ) : null}
           {currentTrack ? (
             <button
               className="fp-chip-btn"
+              aria-expanded={lyricsSettingsOpen}
               onClick={() => setLyricsSettingsOpen(true)}
               aria-label="Ajustes del reproductor"
               title="Ajustes del reproductor"
             >
-              <SlidersIcon size={20} />
+              <GearIcon state={lyricsSettingsOpen ? 1 : 0} size={22} animateOnHover />
               <span>Ajustes</span>
             </button>
           ) : null}
-          <button className="fp-chip-btn" onClick={onOpenQueue} aria-label="Cola" title="Cola (Q)">
-            <QueueIcon size={20} />
+          <button className="fp-chip-btn" onClick={onOpenQueue} aria-expanded={queueOpen} aria-label="Cola" title="Cola (Q)">
+            <QueueIcon state={queueOpen ? 1 : 0} size={22} animateOnHover />
             <span>Cola</span>
           </button>
         </div>
@@ -560,19 +577,21 @@ export function FullPlayer({
                 </div>
               ) : null}
             </div>
-            {playerEffect === 'waveform' && palette ? (
+            {playerEffect === 'escenario' && palette ? (
+              <span className="stage-sheen" aria-hidden="true" />
+            ) : null}
+            {playerEffect === 'waveform' && palette && !covered ? (
               <DiscFx mode="ring" isPlaying={isPlaying} motionKey={trackKey} tint={palette.accent}
                   tint2={palette.secondary} />
             ) : null}
-            {playerEffect === 'refraccion' && palette ? (
+            {playerEffect === 'refraccion' && palette && !covered ? (
               <DiscFx
                 mode="glass"
+                glassLight={glassLight}
                 isPlaying={isPlaying}
                 motionKey={trackKey}
                 tint={palette.accent}
                   tint2={palette.secondary}
-                // A live cover keeps moving under the glass, so it is not redrawn.
-                artworkSrc={animatedArtworkReady || staticArtworkFailed ? null : currentTrack?.artwork}
               />
             ) : null}
           </div>
@@ -638,9 +657,10 @@ export function FullPlayer({
               <button
                 className="fp-lyrics-toggle"
                 onClick={handleLyricsOpen}
+                aria-expanded={lyricsOpen}
                 aria-label="Ver letras"
               >
-                <MusicNoteIcon size={18} />
+                <MicrophoneIcon size={18} state={lyricsOpen ? 1 : 0} />
                 <span>Letras</span>
               </button>
             ) : null}
@@ -658,10 +678,11 @@ export function FullPlayer({
             {currentTrack ? (
               <button
                 className="fp-lyrics-panel-settings"
+                aria-expanded={lyricsSettingsOpen}
                 onClick={() => setLyricsSettingsOpen(true)}
                 aria-label="Ajustes de letras"
               >
-                <SlidersIcon size={18} />
+                <GearIcon state={lyricsSettingsOpen ? 1 : 0} size={18} />
               </button>
             ) : null}
             <div className="fp-lyrics-handle" aria-hidden="true" />
@@ -731,6 +752,7 @@ export function FullPlayer({
             <button
               onClick={onShuffle}
               className={`fp-side-btn ${shuffleEnabled ? 'active' : ''}`}
+              aria-pressed={shuffleEnabled}
               aria-label="Shuffle"
               title="Shuffle (S)"
             >
@@ -754,10 +776,11 @@ export function FullPlayer({
             <button
               onClick={onRepeat}
               className={`fp-side-btn ${repeatMode !== 'off' ? 'active' : ''}`}
+              aria-pressed={repeatMode !== 'off'}
               aria-label="Repeat"
               title="Repeat"
             >
-              {repeatMode === 'one' ? <RepeatOneIcon size={18} /> : <RepeatIcon size={18} state={repeatMode === 'off' ? 0 : 1} />}
+              <RepeatIcon size={18} mode={repeatMode} />
             </button>
           </div>
           <div className="fp-timeline">
@@ -777,8 +800,8 @@ export function FullPlayer({
         </div>
 
         <div className="fp-deck-utilities">
-          <button className="fp-utility-btn" onClick={onOpenQueue} aria-label="Cola">
-            <QueueIcon size={18} /><span>Cola</span>
+          <button className="fp-utility-btn" onClick={onOpenQueue} aria-expanded={queueOpen} aria-label="Cola">
+            <QueueIcon state={queueOpen ? 1 : 0} size={18} /><span>Cola</span>
           </button>
           <div className="fp-volume-row">
             <button
@@ -787,7 +810,7 @@ export function FullPlayer({
               aria-label="Mute"
               title="Mute (M)"
             >
-              <VolumeIcon size={18} />
+              <VolumeIcon volume={volume} size={18} />
             </button>
             <input
               type="range"

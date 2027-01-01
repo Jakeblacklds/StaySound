@@ -38,31 +38,22 @@ APK generado en:
 - Minify (R8) habilitado: `android.enableMinifyInReleaseBuilds=true`.
 - Shrink resources habilitado: `android.enableShrinkResourcesInReleaseBuilds=true`.
 - Arquitecturas de release: `armeabi-v7a,arm64-v8a`.
-- `versionCode` definido en `app.json`.
+- `versionCode` definido en `app.config.js`.
 
-## 4) Publicar una actualizacion (auto-update desde la app + web)
+## 4) Publicar una actualización en GitHub
 
-Cada release se publica con un solo comando:
+Sube `APP_VERSION` y `ANDROID_VERSION_CODE` en `app.config.js`. Genera el APK ARM64 y el manifiesto para el tag de la release.
 
 ```bash
-npm run android:publish:release
+bun run android:publish:release -- --github-tag v1.1.4 --notes "Novedades visibles en el aviso de actualización."
 ```
 
-Que hace:
+El comando deja el APK versionado y `android-latest.json` en `out/android/`. Usa `--skip-build` si ya compilaste el APK de esa versión. Adjunta ambos archivos a la release de `Jakeblacklds/StaySound` antes de marcarla como la más reciente.
 
-1. Compila el APK de produccion (`npm run android:build:release`). Usa `-- --skip-build` para reutilizar el APK ya compilado.
-2. Crea/asegura el bucket publico `staysound-releases` en Supabase Storage.
-3. Sube el APK versionado y un `android/prod/manifest.json` con version, URL publica del APK y SHA-256.
-4. La app instalada revisa ese manifest al arrancar (y desde Ajustes) y ofrece descargar e instalar la nueva version.
-5. El boton "Descargar app" de la web lee el mismo manifest y siempre apunta al ultimo APK.
+StaySound consulta `android-latest.json` al iniciar y desde Ajustes. El aviso muestra la versión y las notas. Cuando tocas **Actualizar**, la app verifica el nombre del paquete, el `versionCode`, el SHA-256 y la firma antes de abrir el instalador de Android. Android puede pedir permiso para instalar APK desde StaySound.
 
-Requisitos:
+En una release solo de escritorio, conserva el APK estable y adjunta una copia del manifiesto de Android vigente. Su URL sigue apuntando al APK de la release donde se publicó. Conserva también el manifiesto de escritorio y su paquete de actualización cuando publiques solo Android.
 
-- `SUPABASE_SERVICE_ROLE_KEY` en `.env` (Dashboard > Settings > API Keys > service_role).
-- Subir `ANDROID_VERSION_CODE` (y `APP_VERSION` si aplica) en `app.config.js` en cada release; si no, las apps instaladas no detectan la actualizacion. El script avisa si repites el versionCode.
-- Opcional: ejecutar `supabase/migrations/20260422_app_binary_releases.sql` en el SQL editor para guardar historial de releases en la tabla `app_binary_releases` (si falta, el script solo muestra un warning).
+## 5) Actualizar instalaciones anteriores
 
-Notas:
-
-- La primera instalacion del APK debe hacerse manualmente (la actualizacion in-app requiere que la firma coincida).
-- En el primer update Android pedira el permiso "instalar apps desconocidas" para StaySound.
+Las versiones anteriores a Android 1.1.4 pueden consultar el manifiesto de Supabase Storage que traían configurado. Publica la release en GitHub y después ejecuta `bun run android:publish:release -- --skip-build --apk-url <URL del APK en GitHub> --notes "…"`. Requiere `SUPABASE_SERVICE_ROLE_KEY` y la URL del proyecto en `.env`. El manifiesto apunta al APK de GitHub porque Supabase rechaza archivos de ese tamaño. También se puede instalar el APK de GitHub una vez sobre la versión anterior.

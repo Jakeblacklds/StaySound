@@ -47,7 +47,6 @@ function run(name, W, H, unit, disc, makeModel, frameOf, captures, playing = tru
       if (value instanceof Float32Array) text += `${key} a ${value.length} ${Array.from(value).join(' ')}\n`;
       else { const v = typeof value === 'number' ? [value] : Array.from(value); text += `${key} f ${v.length} ${v.join(' ')}\n`; }
     }
-    if (name.includes('glass')) text += `uCover t ${S}cover.raw 512 512\n`;
     writeFileSync(`${S}u.txt`, text);
     const shader = name.startsWith('stage') ? 'stage.glsl' : 'disc.glsl';
     try { execFileSync(`${S}glrender`, [S + shader, `${S}u.txt`, String(W), String(H), `${S}out/${name}-${label}.raw`], { stdio: ['ignore', 'inherit', 'pipe'] }); }
@@ -65,16 +64,16 @@ run('stage-full', 1440 * dpr, 900 * dpr, dpr, discFull, () => new StageLightsMod
 for (const mode of ['ring', 'glass']) {
   const margin = discFxMargin(mode, false);
   const size = Math.round((D + 2 * (margin.px + margin.ratio * D)) * dpr);
-  run(`${mode}-full`, size, size, dpr, { x: size / 2, y: size / 2, r: (D / 2) * dpr }, () => new DiscFxModel(mode, false), (m, f) => m.frame(f, mode === 'glass', [1, 1]), mode === 'glass' ? { 6400: 'pre', 6483: 'hit', 6700: 'rest', 7150: 'wake' } : shots, true, mode === 'glass' ? 800 : 500);
+  run(`${mode}-full`, size, size, dpr, { x: size / 2, y: size / 2, r: (D / 2) * dpr }, () => new DiscFxModel(mode, false), (m, f) => m.frame(f), mode === 'glass' ? { 6400: 'pre', 6483: 'hit', 6700: 'rest', 7150: 'wake' } : shots, true, mode === 'glass' ? 800 : 500);
 }
 const glassSize = Math.round(D * (1 + 2 * discFxMargin('glass', false).ratio) * dpr);
-run('glass-nocover-full', glassSize, glassSize, dpr, { x: glassSize / 2, y: glassSize / 2, r: (D / 2) * dpr }, () => new DiscFxModel('glass', false), (m, f) => m.frame(f, false, [1, 1]), { 6083: 'hit' });
-run('ring-paused-full', 878, 878, dpr, { x: 439, y: 439, r: (D / 2) * dpr }, () => new DiscFxModel('ring', false), (m, f) => m.frame(f, false, [1, 1]), { 2000: 'hit' }, false);
+run('glass-nocover-full', glassSize, glassSize, dpr, { x: glassSize / 2, y: glassSize / 2, r: (D / 2) * dpr }, () => new DiscFxModel('glass', false), (m, f) => m.frame(f), { 6083: 'hit' });
+run('ring-paused-full', 878, 878, dpr, { x: 439, y: 439, r: (D / 2) * dpr }, () => new DiscFxModel('ring', false), (m, f) => m.frame(f), { 2000: 'hit' }, false);
 // The bar: 150px tall, a 64px disc 37px in from the left.
 const d = 64;
 run('stage-bar', 560 * dpr, 150 * dpr, dpr, { x: 69 * dpr, y: 75 * dpr, r: 32 * dpr }, () => new StageLightsModel(true), (m, f) => m.frame(f), shots);
 for (const mode of ['ring', 'glass', 'matrix']) {
   const margin = discFxMargin(mode, true);
   const size = Math.round((d + 2 * (margin.px + margin.ratio * d)) * dpr);
-  run(`${mode}-bar`, size, size, dpr, { x: size / 2, y: size / 2, r: 32 * dpr }, () => new DiscFxModel(mode, true), (m, f) => m.frame(f, mode === 'glass', [1, 1]), mode === 'glass' ? { 6400: 'pre', 6483: 'hit', 6700: 'rest', 7150: 'wake' } : shots, true, mode === 'glass' ? 800 : 500);
+  run(`${mode}-bar`, size, size, dpr, { x: size / 2, y: size / 2, r: 32 * dpr }, () => new DiscFxModel(mode, true), (m, f) => m.frame(f), mode === 'glass' ? { 6400: 'pre', 6483: 'hit', 6700: 'rest', 7150: 'wake' } : shots, true, mode === 'glass' ? 800 : 500);
 }

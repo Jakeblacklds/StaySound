@@ -7,12 +7,9 @@ import {
   PreviousIcon,
   QueueIcon,
   RepeatIcon,
-  RepeatOneIcon,
   ShuffleIcon,
   SyncIcon,
-  VolumeHighIcon,
-  VolumeLowIcon,
-  VolumeMuteIcon,
+  VolumeIcon,
 } from '../icons';
 import { CircleArt, hueFromId } from './CircleArt';
 import { Waveform } from './Waveform';
@@ -98,7 +95,6 @@ export function PlayerBarCirculo({
   const positionSeconds = position / 1000;
   const durationSeconds = duration / 1000;
   const volumePercent = Math.round(Math.max(0, Math.min(1, volume)) * 100);
-  const VolumeIcon = volume === 0 ? VolumeMuteIcon : volume < 0.5 ? VolumeLowIcon : VolumeHighIcon;
 
   const volumeControl = (
     <div className="circ-pb-volume">
@@ -107,7 +103,7 @@ export function PlayerBarCirculo({
         aria-label={volume > 0 ? 'Silenciar' : 'Activar sonido'}
         onClick={() => onVolume(volume > 0 ? 0 : 0.9)}
       >
-        <VolumeIcon size={20} />
+        <VolumeIcon volume={volume} size={20} />
       </button>
       <input
         type="range"
@@ -138,7 +134,7 @@ export function PlayerBarCirculo({
             {effect === 'psicodelia' ? <DiscFx mode="matrix" isPlaying={isPlaying} motionKey={currentTrack.id} compact /> : null}
             {effect === 'waveform' ? <DiscFx mode="ring" isPlaying={isPlaying} motionKey={currentTrack.id} compact /> : null}
             {effect === 'refraccion' ? (
-              <DiscFx mode="glass" isPlaying={isPlaying} motionKey={currentTrack.id} artworkSrc={currentTrack.artwork} compact />
+              <DiscFx mode="glass" isPlaying={isPlaying} motionKey={currentTrack.id} compact />
             ) : null}
           </span>
           <span className="circ-pb-copy" key={`copy-${currentTrack.id}`}>
@@ -154,20 +150,20 @@ export function PlayerBarCirculo({
 
       <div className="circ-pb-transporte">
         <div className="circ-pb-controls">
-          <button type="button" aria-label="Aleatorio" className={shuffleEnabled ? 'active' : ''} onClick={onShuffle}>
-            <ShuffleIcon size={20} />
+          <button type="button" aria-label="Aleatorio" aria-pressed={shuffleEnabled} className={shuffleEnabled ? 'active' : ''} onClick={onShuffle}>
+            <ShuffleIcon transport size={24} state={shuffleEnabled ? 1 : 0} />
           </button>
-          <button type="button" aria-label="Anterior" onClick={onPrevious}>
-            <PreviousIcon size={22} />
+          <button type="button" className="circ-pb-skip" aria-label="Anterior" onClick={onPrevious}>
+            <PreviousIcon transport size={30} />
           </button>
           <button type="button" aria-label={isPlaying ? 'Pausar' : 'Reproducir'} className="circ-pb-play" onClick={onToggle}>
-            <PlayPauseIcon playing={isPlaying} size={24} />
+            <PlayPauseIcon transport playing={isPlaying} size={30} />
           </button>
-          <button type="button" aria-label="Siguiente" onClick={onNext}>
-            <NextIcon size={22} />
+          <button type="button" className="circ-pb-skip" aria-label="Siguiente" onClick={onNext}>
+            <NextIcon transport size={30} />
           </button>
-          <button type="button" aria-label="Repetir" className={repeatMode !== 'off' ? 'active' : ''} onClick={onRepeat}>
-            {repeatMode === 'one' ? <RepeatOneIcon size={20} /> : <RepeatIcon size={20} />}
+          <button type="button" aria-label="Repetir" aria-pressed={repeatMode !== 'off'} className={repeatMode !== 'off' ? 'active' : ''} onClick={onRepeat}>
+            <RepeatIcon transport size={24} mode={repeatMode} />
           </button>
         </div>
         <div className="circ-pb-scrub">
@@ -224,8 +220,8 @@ export function PlayerBarCirculo({
         {fullPlayerOpen ? null : <span className="circ-pb-divider" />}
         {fullPlayerOpen ? null : (
           <>
-            <button type="button" className={`circ-pb-utility ${queueOpen ? 'active' : ''}`} onClick={onOpenQueue} aria-label="Cola">
-              <QueueIcon size={22} />
+            <button type="button" className={`circ-pb-utility ${queueOpen ? 'active' : ''}`} onClick={onOpenQueue} aria-expanded={queueOpen} aria-label="Cola">
+              <QueueIcon state={queueOpen ? 1 : 0} size={24} animateOnHover />
               <span className="circ-pb-utility-label">Cola</span>
             </button>
             <span className="circ-pb-divider" />

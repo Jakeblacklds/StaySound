@@ -140,9 +140,18 @@ class NavigationBarView(context: Context, appContext: AppContext) : ExpoView(con
         super.onLayout(changed, left, top, right, bottom)
         if (changed) moveIndicator(false)
     }
-    override fun onDetachedFromWindow() { surface.stop(); tabs.values.forEach { it.dispose() }; super.onDetachedFromWindow() }
+    /** Where something dropped into [key]'s tab should land, in window pixels. */
+    internal fun landing(key: String): android.graphics.PointF? {
+        val tab = tabs[key]?.takeIf { it.button.width > 0 } ?: return null
+        val at = IntArray(2); tab.button.getLocationInWindow(at)
+        return android.graphics.PointF(at[0] + tab.button.width / 2f, at[1] + tab.indicatorCenterY())
+    }
+    /** The tab takes what fell into it: it dips, springs back and the dock blooms under it. */
+    internal fun receive(key: String) { if (motionEnabled) tabs[key]?.receive() }
+    override fun onDetachedFromWindow() { StayFlight.dock(null); surface.stop(); tabs.values.forEach { it.dispose() }; super.onDetachedFromWindow() }
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        StayFlight.dock(this)
         tabs.forEach { (key, tab) -> tab.select(key == activeKey, false) }
     }
 }
@@ -306,7 +315,7 @@ private class NativeTab(context: Context, name: String, label: String) {
     private val selected = ChromeMotion(0f) { update() }
     // The arrival: StayIcons beats layered on the held pose while the screen opens (0 → 1, linear).
     private val arrival = ChromeMotion(1f) { glyph.flourish = it }
-    private val startPose = Runnable { selected.spring(1f, 19f, 300f, 1f) }
+    private val startPose = Runnable { selected.spring(1f, 19f, 300f, 1f, retune = true) }
     var motionEnabled = true
     /** Tells the bar how far the finger is in, so the dock can preview the pill and bloom under it. */
     var onPress: ((Float) -> Unit)? = null
@@ -355,7 +364,15 @@ private class NativeTab(context: Context, name: String, label: String) {
                 arrival.snap(0f); arrival.curve(1f, StayIcons.ARRIVAL_MS, LinearInterpolator())
                 button.postDelayed(startPose, StayIcons.ARRIVAL_DELAY_MS)
             } else startPose.run()
-        } else selected.spring(0f, 31f, 300f, 1f)
+        } else {
+            arrival.snap(1f)
+            selected.spring(0f, 27f, 300f, 1f, retune = true)
+        }
+    }
+    fun receive() {
+        button.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        if (kind in StayIcons.ARRIVES) { arrival.snap(0f); arrival.curve(1f, StayIcons.ARRIVAL_MS, LinearInterpolator()) }
+        press.curve(1f, 90L, PathInterpolator(.33f, 1f, .68f, 1f)) { press.spring(0f, 13f, 420f, 1f) }
     }
     private fun update() {
         val s = selected.value

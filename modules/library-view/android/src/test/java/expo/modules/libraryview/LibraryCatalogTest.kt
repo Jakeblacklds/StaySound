@@ -64,4 +64,29 @@ class LibraryCatalogTest {
         assertEquals("https://portrait", originalOnly.displayArtwork)
         assertEquals("", originalOnly.fallbackThumbnail)
     }
+
+    private fun entry(id: Int, title: String, count: Int = 0) = LibraryEntry("$id", "songs", title, "", "", "", 0, false, count, title)
+
+    @Test fun lettersAppearOnceAndOnlyInLongLists() {
+        val few = (1..39).map { entry(it, "A$it") }
+        assertTrue(LibraryCatalog.rows("songs", few, true).none { it.type == LibraryRow.LETTER })
+        val many = (1..20).map { entry(it, "Árbol $it") } + (21..30).map { entry(it, "99 $it") } + (31..50).map { entry(it, "abeja $it") }
+        val rows = LibraryCatalog.rows("songs", many, true)
+        assertEquals(listOf("A", "#"), rows.filter { it.type == LibraryRow.LETTER }.map { it.letter })
+        assertEquals(50, rows.count { it.type == LibraryRow.SONG })
+        // A search shows its matches and nothing else.
+        assertTrue(LibraryCatalog.rows("songs", many, false).all { it.type == LibraryRow.SONG })
+    }
+
+    @Test fun theCrateNeedsEnoughAlbumsAndNoSearch() {
+        val albums = (1..4).map { entry(it, "B$it") }
+        assertEquals(LibraryRow.CRATE, LibraryCatalog.rows("albums", albums, true).first().type)
+        assertTrue(LibraryCatalog.rows("albums", albums.take(3), true).none { it.type == LibraryRow.CRATE })
+        assertTrue(LibraryCatalog.rows("albums", albums, false).none { it.type == LibraryRow.CRATE })
+    }
+
+    @Test fun artistPairsAlwaysFillTheRowAndFavorWhoHasMoreAlbums() {
+        val artists = listOf(1, 9, 3, 3, 3, 5, 2).mapIndexed { i, count -> entry(i, "C$i", count) }
+        assertEquals(listOf(2, 4, 2, 2, 2, 4, 2), artists.indices.map { LibraryCatalog.artistSpan(artists, it) })
+    }
 }

@@ -93,6 +93,7 @@ function restartWipeAnimations(
   const cleared: HTMLElement[] = [];
 
   for (const line of root.querySelectorAll<HTMLElement>('.lyrics-line')) {
+    if (line.classList.contains('ss-tail-finishing')) line.classList.remove('ss-tail-finishing');
     const start = Number.parseFloat(line.dataset.startTime ?? '');
     const end = Number.parseFloat(line.dataset.endTime ?? '');
     const spansSeek =
@@ -319,10 +320,8 @@ function installLyricsPolish(element: AmLyricsElement, themeCss: string): void {
       will-change: auto;
     }
 
-    /* When the next line begins a few milliseconds before the outgoing
-       line's final syllable ends, preserve the active paint just long enough
-       for that wipe to finish. The observer below removes this class at the
-       source line's real end time; only then does the normal soft release run. */
+    /* Keep the outgoing paint briefly while the next line takes focus.
+       The audio clock and the scroll target never wait for the release. */
     .lyrics-line.ss-tail-finishing {
       opacity: 1 !important;
       filter: none !important;
@@ -399,17 +398,8 @@ function installLyricsPolish(element: AmLyricsElement, themeCss: string): void {
       );
     }
 
-    .lyrics-line.ss-tail-finishing .lyrics-syllable.finished,
+    .lyrics-line.ss-tail-finishing .lyrics-syllable.finished.no-chars:not(.line-synced),
     .lyrics-line.ss-tail-finishing .lyrics-syllable.finished span.char {
-      background-color: var(--lyplus-text-primary) !important;
-    }
-
-    /* Once the wipe has reached the source line end, collapse any remaining
-       per-character gradient into one solid highlight. This prevents the last
-       word from dimming during the tiny gap before the line scrolls upward. */
-    .lyrics-line.ss-tail-complete .lyrics-syllable,
-    .lyrics-line.ss-tail-complete .lyrics-syllable span.char {
-      background-image: none !important;
       background-color: var(--lyplus-text-primary) !important;
     }
 
@@ -421,8 +411,7 @@ function installLyricsPolish(element: AmLyricsElement, themeCss: string): void {
        Phrase lyrics transition through text color only. */
     .lyrics-syllable.line-synced,
     .lyrics-syllable.line-synced.finished,
-    .lyrics-line.ss-tail-finishing .lyrics-syllable.line-synced,
-    .lyrics-line.ss-tail-complete .lyrics-syllable.line-synced {
+    .lyrics-line.ss-tail-finishing .lyrics-syllable.line-synced {
       background: transparent !important;
       background-image: none !important;
       background-color: transparent !important;
@@ -431,8 +420,7 @@ function installLyricsPolish(element: AmLyricsElement, themeCss: string): void {
 
     .lyrics-line.active .lyrics-syllable.line-synced,
     .lyrics-line.pre-active .lyrics-syllable.line-synced,
-    .lyrics-line.ss-tail-finishing .lyrics-syllable.line-synced,
-    .lyrics-line.ss-tail-complete .lyrics-syllable.line-synced {
+    .lyrics-line.ss-tail-finishing .lyrics-syllable.line-synced {
       color: var(--lyplus-text-primary) !important;
     }
 
@@ -462,42 +450,23 @@ function installLyricsPolish(element: AmLyricsElement, themeCss: string): void {
       }
     }
 
-    /* am-lyrics intentionally keeps the finished markers around until an
-       outgoing line has crossed the reading anchor. With large StaySound
-       type that can leave the previous stanza fully lit beside the new one.
-       Preserve the markers (and therefore the motion state), but let their
-       color settle softly as soon as the line itself stops being active.
-
-       line-synced syllables are excluded for the reason spelled out above:
-       they paint through the color property with background-clip reset to the
-       element box, so any background-color here renders as a solid rectangle
-       behind the phrase. This selector outranks the .lyrics-syllable
-       .line-synced guard, so the exclusion has to live here rather than
-       relying on that guard to win the cascade. */
+    /* The engine may remove .finished during the fade. Keep the transition
+       on both states, overriding persist-highlight's transition: none. */
     .lyrics-container:not(.is-unsynced)
-      .lyrics-line:not(.active):not(.pre-active):not(.ss-tail-finishing):not(.lyrics-gap)
-      .lyrics-syllable.finished:not(.line-synced),
-    .lyrics-container:not(.is-unsynced)
-      .lyrics-line:not(.active):not(.pre-active):not(.ss-tail-finishing):not(.lyrics-gap)
-      .lyrics-syllable.finished:not(.line-synced) span.char {
-      background-color: var(--lyplus-text-secondary) !important;
+      .lyrics-line:not(.active, .pre-active, .ss-tail-finishing, .lyrics-gap)
+      :is(.lyrics-syllable, .lyrics-syllable span.char) {
       transition:
-        background-color 900ms cubic-bezier(0.22, 1, 0.36, 1),
-        color 900ms cubic-bezier(0.22, 1, 0.36, 1),
-        transform 960ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+        background-color 660ms cubic-bezier(.35, 0, .24, 1),
+        color 660ms cubic-bezier(.35, 0, .24, 1),
+        transform 820ms cubic-bezier(.22, 1, .36, 1) !important;
     }
 
-    /* persist-highlight normally exempts the outgoing stanza from blur.
-       Override only the nearest previous line, and only after it is no
-       longer active, so blur and color release feel like one long breath. */
-    .lyrics-container.blur-inactive-enabled:not(.not-focused)
-      .lyrics-line.post-active-line:not(.active):not(.pre-active):not(.ss-tail-finishing):not(.lyrics-gap) {
-      filter: blur(var(--lyplus-blur-amount-near)) !important;
-      transition:
-        opacity 900ms cubic-bezier(0.22, 1, 0.36, 1),
-        filter 900ms cubic-bezier(0.22, 1, 0.36, 1),
-        transform var(--scroll-duration, 400ms) cubic-bezier(0.41, 0, 0.12, 0.99)
-          var(--lyrics-line-delay, 0ms) !important;
+    /* Paint each glyph once. The wrapper of a char-timed syllable stays
+       transparent, and line-synced lyrics use text color exclusively. */
+    .lyrics-container:not(.is-unsynced)
+      .lyrics-line:not(.active, .pre-active, .ss-tail-finishing, .lyrics-gap)
+      :is(.lyrics-syllable.finished.no-chars:not(.line-synced), .lyrics-syllable.finished span.char) {
+      background-color: var(--lyplus-text-secondary) !important;
     }
 
     .lyrics-line-container {
@@ -552,19 +521,78 @@ function installLyricsPolish(element: AmLyricsElement, themeCss: string): void {
 
     ${TRANSLATION_SWEEP_CSS}
 
-    /* “Sala de escucha”: readable editorial lyrics. Inactive verses recede
-       through tone, never through the heavy blur used by the old scene. */
-    .lyrics-container .lyrics-line,
-    .lyrics-container.blur-inactive-enabled .lyrics-line,
-    .lyrics-container.blur-inactive-enabled:not(.not-focused) .lyrics-line.post-active-line {
+    /* Keep the measured scroll distance and stagger. Earlier lines settle
+       first, within the engine's existing cleanup deadline. */
+    @media (prefers-reduced-motion: no-preference) {
+      .lyrics-container .lyrics-line.scroll-animate:not(.far-line) {
+        animation-name: ss-cascade;
+        animation-duration: min(var(--scroll-duration, 400ms),
+          calc(var(--scroll-duration, 400ms) * .76 + var(--lyrics-line-delay, 0ms) * .6));
+        animation-timing-function: cubic-bezier(.25, .08, .18, 1);
+      }
+
+      @keyframes ss-cascade {
+        from { transform: translate3d(0, var(--scroll-delta), 0); }
+        82% {
+          transform: translate3d(0, clamp(-2px, calc(var(--scroll-delta) * -.012), 2px), 0);
+          animation-timing-function: ease-out;
+        }
+        to { transform: translate3d(0, 0, 0); }
+      }
+
+      /* Let the harmony fade before its space closes. Leave the lead vocal
+         in place and keep both voices on their original timing. */
+      .lyrics-line .background-vocal-container {
+        transform: translateY(.16em);
+        transition:
+          max-height var(--scroll-duration, 400ms) cubic-bezier(.4, 0, .2, 1),
+          opacity 180ms ease-out,
+          transform 260ms ease-out;
+      }
+
+      .lyrics-line.bg-expanded .background-vocal-container {
+        transform: translateY(0);
+        transition-duration: var(--scroll-duration, 400ms), 340ms, 420ms;
+        transition-timing-function: cubic-bezier(.22, .7, .22, 1);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .lyrics-container .lyrics-line.scroll-animate {
+        animation: none !important;
+      }
+    }
+
+    /* am-lyrics marks four neighbors on either side of the scroll target.
+       Use the lyric size so the depth stays consistent across window sizes. */
+    .lyrics-line:is(.post-active-line, .next-active-line) {
+      --ss-depth: .024;
+      --ss-opacity: .62;
+    }
+
+    .lyrics-line:is(.prev-2, .next-2) {
+      --ss-depth: .052;
+      --ss-opacity: .48;
+    }
+
+    .lyrics-line:is(.prev-3, .next-3) {
+      --ss-depth: .082;
+      --ss-opacity: .36;
+    }
+
+    .lyrics-container .lyrics-line {
       filter: none !important;
     }
 
-    /* These are the verses you read ahead. At .34 they fell to ~2.5:1 against
-       the field; .46 clears 3.5:1 and still leaves the active line alone at
-       full strength. */
-    .lyrics-line:not(.active):not(.pre-active) {
-      opacity: .46 !important;
+    /* Keep the engine's filter transition and skip offscreen lines. */
+    .lyrics-container.blur-inactive-enabled:has(.lyrics-activest):not(.not-focused, .user-scrolling, .wheel-scrolling, .touch-scrolling)
+      .lyrics-line:not(.lyrics-activest, .active, .pre-active, .ss-tail-finishing, .lyrics-gap, .far-line) {
+      filter: blur(min(5px, calc(var(--ss-depth, .11) * var(--lyplus-font-size-base)))) !important;
+      opacity: var(--ss-opacity, .27) !important;
+    }
+
+    .lyrics-container:not(.is-unsynced) .lyrics-line.lyrics-activest:not(.active, .pre-active, .ss-tail-finishing) {
+      opacity: .72 !important;
     }
 
     .lyrics-line.active,
@@ -608,6 +636,51 @@ function installLyricsPolish(element: AmLyricsElement, themeCss: string): void {
   `;
 }
 
+// Follow the actual fill animation (including theme overrides and seeks).
+// A separate text shadow leaves the engine's transform and gradient intact.
+function installVowelGlow(element: AmLyricsElement): () => void {
+  const root = element.shadowRoot;
+  if (!root) return () => undefined;
+
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const fills = new Set(['char-start-wipe', 'char-wipe', 'ss-tide', 'ss-flare']);
+  const glowing = new Map<HTMLElement, Animation>();
+  const onStart = (event: Event) => {
+    if (!(event instanceof AnimationEvent) || !fills.has(event.animationName) || reducedMotion.matches) return;
+    const char = event.target;
+    if (!(char instanceof HTMLElement) || !char.matches('span.char') ||
+        !/^[aeiou]$/i.test((char.textContent ?? '').normalize('NFD').replace(/\p{M}/gu, ''))) return;
+
+    const syllable = char.closest<HTMLElement>('.lyrics-syllable');
+    const duration = Number(syllable?.dataset.wordDuration) * Number(char.dataset.wipeDuration);
+    if (!(duration >= 210) || event.elapsedTime * 1000 >= duration) return;
+
+    glowing.get(char)?.cancel();
+    const glow = char.animate([
+      { textShadow: '0 0 0 transparent' },
+      { textShadow: '0 0 .23em rgba(255, 244, 222, .48)', offset: .52 },
+      { textShadow: '0 0 .34em transparent' },
+    ], { duration: duration + 160, delay: -event.elapsedTime * 1000, easing: 'ease-in-out' });
+    glowing.set(char, glow);
+    glow.onfinish = glow.oncancel = () => {
+      if (glowing.get(char) === glow) glowing.delete(char);
+    };
+  };
+  const onCancel = (event: Event) => {
+    if (event instanceof AnimationEvent && fills.has(event.animationName) && event.target instanceof HTMLElement) {
+      glowing.get(event.target)?.cancel();
+    }
+  };
+  root.addEventListener('animationstart', onStart);
+  root.addEventListener('animationcancel', onCancel);
+  return () => {
+    root.removeEventListener('animationstart', onStart);
+    root.removeEventListener('animationcancel', onCancel);
+    for (const glow of glowing.values()) glow.cancel();
+    glowing.clear();
+  };
+}
+
 function installTailCompletionGuard(element: AmLyricsElement): () => void {
   const root = element.shadowRoot;
   if (!root) return () => undefined;
@@ -617,7 +690,7 @@ function installTailCompletionGuard(element: AmLyricsElement): () => void {
     const timer = releaseTimers.get(line);
     if (timer) window.clearTimeout(timer);
     releaseTimers.delete(line);
-    line.classList.remove('ss-tail-finishing', 'ss-tail-complete');
+    line.classList.remove('ss-tail-finishing');
   };
 
   const observer = new MutationObserver(records => {
@@ -628,49 +701,21 @@ function installTailCompletionGuard(element: AmLyricsElement): () => void {
       // A line becoming active is when the engine scrolls the verse window —
       // restyling the neighbouring lines and forcing a synchronous reflow. The
       // probe blames a stall on it only if the two actually coincide.
-      if (!wasActive && line.classList.contains('active')) perfProbe.mark('cambio de línea');
-      if (!wasActive || line.classList.contains('active') || line.classList.contains('lyrics-gap')) {
+      if (line.classList.contains('active') || line.classList.contains('pre-active')) {
+        if (releaseTimers.has(line)) release(line);
+        if (!wasActive && line.classList.contains('active')) perfProbe.mark('cambio de línea');
         continue;
       }
+      if (!wasActive || releaseTimers.has(line) || line.classList.contains('lyrics-gap')) continue;
 
-      // Phrase-level (line-synced) lyrics have no per-word wipe to protect,
-      // and holding them at full opacity past their end time just leaves the
-      // outgoing phrase lit next to the new one.
-      if (line.querySelector('.lyrics-syllable.line-synced')) continue;
-
-      const lineEnd = Number.parseFloat(line.getAttribute('data-end-time') || '');
-      const currentTime = Number(element.currentTime ?? 0);
-      if (!Number.isFinite(lineEnd) || !Number.isFinite(currentTime)) continue;
-
-      // A newly active line always owns the reading anchor. The outgoing
-      // line may finish only a very short visual tail; it must never remain
-      // fully lit while the next lyric has already begun.
-      const replacementIsActive = Array.from(
-        root.querySelectorAll<HTMLElement>('.lyrics-line.active'),
-      ).some(activeLine => activeLine !== line);
-      if (replacementIsActive) {
-        release(line);
-        continue;
-      }
-      const remaining = Math.min(180, Math.max(0, lineEnd - currentTime));
-
-      release(line);
+      const end = Number.parseFloat(line.dataset.endTime ?? '');
+      const remaining = end - Number(element.currentTime);
+      // Skip seeks and stale lines. A rapid handoff still needs a painted
+      // final frame, even when the replacement is already active.
+      if (!Number.isFinite(remaining) || remaining < -250 || remaining > 250) continue;
+      const hold = 65 + Math.max(0, Math.min(120, remaining));
       line.classList.add('ss-tail-finishing');
-      releaseTimers.set(line, window.setTimeout(() => {
-        releaseTimers.delete(line);
-
-        // The engine no longer updates this outgoing line, so its last
-        // syllable may finish the CSS wipe without receiving `.finished`.
-        // Normalize the whole line first, hold the completed highlight for a
-        // brief perceptual beat, then hand it to the existing 900ms fade.
-        line.querySelectorAll<HTMLElement>('.lyrics-syllable').forEach(syllable => {
-          syllable.classList.remove('highlight', 'pre-highlight');
-          syllable.classList.add('finished');
-        });
-        line.classList.add('ss-tail-complete');
-
-        releaseTimers.set(line, window.setTimeout(() => release(line), 100));
-      }, remaining));
+      releaseTimers.set(line, window.setTimeout(() => release(line), hold));
     }
   });
 
@@ -717,7 +762,7 @@ function installTailCompletionGuard(element: AmLyricsElement): () => void {
     observer.disconnect();
     for (const [line, timer] of releaseTimers) {
       window.clearTimeout(timer);
-      line.classList.remove('ss-tail-finishing', 'ss-tail-complete');
+      line.classList.remove('ss-tail-finishing');
     }
     releaseTimers.clear();
   };
@@ -860,6 +905,10 @@ export function SyncedLyricsView({
   }, [currentTrack, localTrackPath]);
 
   useEffect(() => {
+    if (lyricsElement) return installVowelGlow(lyricsElement);
+  }, [lyricsElement, currentTrack.id]);
+
+  useEffect(() => {
     if (!lyricsElement) return;
     return installTailCompletionGuard(lyricsElement);
   }, [lyricsElement, currentTrack.id]);
@@ -878,9 +927,13 @@ export function SyncedLyricsView({
       const hasLyrics = Array.isArray(internal.lyrics) && internal.lyrics.length > 0;
       const showsEmptyState = Boolean(element.shadowRoot?.querySelector('.no-lyrics'));
       if (!hasLyrics && !showsEmptyState) return;
-      settled = true;
-      observer?.disconnect();
-      window.clearInterval(timer);
+      // "No lyrics" is provisional: offline, the engine gives up before the
+      // saved letter has been read from disk.
+      if (hasLyrics) {
+        settled = true;
+        observer?.disconnect();
+        window.clearInterval(timer);
+      }
       if (lastValue === hasLyrics) return;
       lastValue = hasLyrics;
       onAvailabilityChange(hasLyrics);

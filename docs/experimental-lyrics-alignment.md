@@ -1,5 +1,7 @@
 # Alineación experimental de letras — Tauri macOS
 
+Para el motor actual Music-CTC + Sylla, consulta la [guía de uso y evaluación](lyrics-alignment-pilot.md). Este documento describe el motor histórico Qwen + SOFA, retirado del DMG 1.1.4.
+
 ## Ajuste v2
 
 Qwen ahora conserva las palabras válidas de una frase aunque otra tenga duración cero. Las palabras rechazadas se reintentan con hasta una frase vecina a cada lado, incluyendo tanto el audio como su texto y manteniendo el límite de 28 segundos. No se cruzan idiomas ni se reutiliza un resultado si la cobertura textual no coincide exactamente.

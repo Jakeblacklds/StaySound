@@ -10,6 +10,7 @@ const APK_MIME_TYPE = "application/vnd.android.package-archive";
 const PROD_APK_PATH = path.resolve(ROOT, "android/app/build/outputs/apk/prod/release/app-prod-release.apk");
 const DIST_APK_PATH = path.resolve(ROOT, "out/android/app-prod-release.apk");
 const GRADLE_APK_PATH = path.resolve(ROOT, "android/app/build/outputs/apk/release/app-release.apk");
+const GITHUB_RELEASES_URL = "https://github.com/Jakeblacklds/StaySound/releases";
 
 function loadDotEnv() {
   const envPath = path.resolve(ROOT, ".env");
@@ -34,6 +35,8 @@ function parseArgs(argv) {
     mandatory: false,
     notes: "",
     channel: "prod",
+    githubTag: null,
+    apkUrl: null,
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -48,6 +51,24 @@ function parseArgs(argv) {
     }
     if (current === "--notes") {
       result.notes = argv[index + 1] ?? "";
+      index += 1;
+      continue;
+    }
+    if (current === "--github-tag") {
+      const tag = argv[index + 1] ?? "";
+      if (!/^v\d+\.\d+\.\d+$/.test(tag)) {
+        throw new Error("--github-tag requires a stable release tag such as v1.1.4.");
+      }
+      result.githubTag = tag;
+      index += 1;
+      continue;
+    }
+    if (current === "--apk-url") {
+      const url = argv[index + 1] ?? "";
+      if (!url.startsWith(`${GITHUB_RELEASES_URL}/download/v`) || !url.endsWith(".apk")) {
+        throw new Error("--apk-url requires an APK from this repository's GitHub releases.");
+      }
+      result.apkUrl = url;
       index += 1;
       continue;
     }
@@ -227,15 +248,17 @@ function findAapt2() {
   return null;
 }
 
-function verifyApkMatchesRelease(apkPath, releaseConfig) {
+function verifyApkMatchesRelease(apkPath, releaseConfig, requireInspection) {
   const aapt2 = findAapt2();
   if (!aapt2) {
+    if (requireInspection) throw new Error("Android SDK Build Tools (aapt2) are required for the GitHub manifest.");
     console.warn("Warning: aapt2 not found; skipping APK version verification.");
     return;
   }
 
   const result = spawnSync(aapt2, ["dump", "badging", apkPath], { encoding: "utf8" });
   if (result.status !== 0) {
+    if (requireInspection) throw new Error("aapt2 could not inspect the release APK.");
     console.warn("Warning: aapt2 failed; skipping APK version verification.");
     return;
   }
@@ -254,6 +277,9 @@ function verifyApkMatchesRelease(apkPath, releaseConfig) {
   }
   if (versionName !== releaseConfig.versionName) {
     problems.push(`versionName ${versionName} != ${releaseConfig.versionName}`);
+  }
+  if (requireInspection && !/^native-code:\s*'arm64-v8a'\s*$/m.test(result.stdout)) {
+    problems.push("the GitHub APK must contain only arm64-v8a native libraries");
   }
 
   if (problems.length > 0) {
@@ -299,16 +325,47 @@ async function main() {
   loadDotEnv();
   const args = parseArgs(process.argv.slice(2));
 
+  if (args.githubTag && args.channel !== "prod") {
+    throw new Error("The public GitHub manifest supports only the production channel.");
+  }
+
   if (!args.skipBuild) {
-    runCommand("npm", ["run", "android:build:release"]);
+    runCommand("bun", ["run", "android:build:release"]);
+  }
+
+  const releaseConfig = getReleaseConfig();
+  const apkPath = getReleaseApkPath();
+  verifyApkMatchesRelease(apkPath, releaseConfig, Boolean(args.githubTag));
+  const sha256 = await computeFileSha256(apkPath);
+  const channel = args.channel || releaseConfig.binaryChannel;
+  const manifest = {
+    platform: "android",
+    channel,
+    versionCode: releaseConfig.versionCode,
+    versionName: releaseConfig.versionName,
+    runtimeVersion: releaseConfig.runtimeVersion,
+    packageName: releaseConfig.packageName,
+    apkUrl: "",
+    sha256,
+    mandatory: args.mandatory,
+    notes: args.notes,
+    publishedAt: new Date().toISOString(),
+  };
+
+  if (args.githubTag) {
+    const outputDir = path.dirname(DIST_APK_PATH);
+    const apkName = `StaySound-${releaseConfig.versionName}-android-arm64-v8a.apk`;
+    manifest.apkUrl = `${GITHUB_RELEASES_URL}/download/${args.githubTag}/${apkName}`;
+    fs.mkdirSync(outputDir, { recursive: true });
+    fs.copyFileSync(apkPath, path.join(outputDir, apkName));
+    const outputManifest = path.join(outputDir, "android-latest.json");
+    fs.writeFileSync(outputManifest, `${JSON.stringify(manifest, null, 2)}\n`);
+    console.log(`APK: ${path.join(outputDir, apkName)}`);
+    console.log(`Manifest: ${outputManifest}`);
+    return;
   }
 
   const { url, serviceRoleKey, bucket } = getSupabaseConfig();
-  const releaseConfig = getReleaseConfig();
-  const apkPath = getReleaseApkPath();
-  verifyApkMatchesRelease(apkPath, releaseConfig);
-  const sha256 = await computeFileSha256(apkPath);
-  const channel = args.channel || releaseConfig.binaryChannel;
   const objectPath = `android/${channel}/staysound-${releaseConfig.versionName}-${releaseConfig.versionCode}.apk`;
   const manifestPath = `android/${channel}/manifest.json`;
 
@@ -328,28 +385,20 @@ async function main() {
     );
   }
 
-  await uploadObject({
-    url,
-    serviceRoleKey,
-    bucket,
-    body: fs.readFileSync(apkPath),
-    objectPath,
-    contentType: APK_MIME_TYPE,
-  });
-
-  const manifest = {
-    platform: "android",
-    channel,
-    versionCode: releaseConfig.versionCode,
-    versionName: releaseConfig.versionName,
-    runtimeVersion: releaseConfig.runtimeVersion,
-    packageName: releaseConfig.packageName,
-    apkUrl: getPublicObjectUrl({ url, bucket, objectPath }),
-    sha256,
-    mandatory: args.mandatory,
-    notes: args.notes,
-    publishedAt: new Date().toISOString(),
-  };
+  // Storage rejects APKs over its size limit, so the manifest can point at the GitHub copy instead.
+  if (args.apkUrl) {
+    manifest.apkUrl = args.apkUrl;
+  } else {
+    await uploadObject({
+      url,
+      serviceRoleKey,
+      bucket,
+      body: fs.readFileSync(apkPath),
+      objectPath,
+      contentType: APK_MIME_TYPE,
+    });
+    manifest.apkUrl = getPublicObjectUrl({ url, bucket, objectPath });
+  }
 
   await uploadObject({
     url,
@@ -359,6 +408,12 @@ async function main() {
     objectPath: manifestPath,
     contentType: "application/json",
   });
+
+  if (args.apkUrl) {
+    console.log(`Manifest: ${getPublicObjectUrl({ url, bucket, objectPath: manifestPath })}`);
+    console.log(`Download: ${manifest.apkUrl}`);
+    return;
+  }
 
   try {
     await upsertReleaseRow({

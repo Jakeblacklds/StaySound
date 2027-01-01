@@ -66,6 +66,25 @@ class StayIconsTest {
         listOf("next", "previous", "queue", "download", "share", "more").forEach { assertTrue("$it should finish a beat per tap", it in StayIcons.ANIMATED) }
     }
 
+    @Test fun selectableActionsHoldTheirPoseAfterTheTap() {
+        assertTrue(StayIcons.SELECTABLE_ACTIONS.containsAll(listOf("lyrics", "queue")))
+        StayIcons.SELECTABLE_ACTIONS.forEach { kind ->
+            val off = SvgPen().also { StayIcons.draw(it, kind, state = 0f) }
+            val on = SvgPen().also { StayIcons.draw(it, kind, state = 1f) }
+            val start = SvgPen().also { StayIcons.draw(it, kind, flourish = 0f, state = 1f) }
+            assertTrue("$kind needs a distinct active pose", off.body() != on.body())
+            assertTrue("$kind jumps on a second tap", start.signature() == on.signature())
+        }
+    }
+
+    @Test fun transportMorphMatchesStandaloneGlyphs() {
+        for ((kind, state) in listOf("play" to 0f, "pause" to 1f)) {
+            val standalone = SvgPen().also { StayIcons.draw(it, kind) }.body()
+            val morph = SvgPen().also { StayIcons.draw(it, "play-pause", state = state) }.body()
+            assertTrue("Switching to the transport changes the $kind silhouette", standalone == morph)
+        }
+    }
+
     @Test fun writesPreviewSheet() {
         val frames = listOf(-1f to 1f, 1f to 1f, 0f to .12f, 0f to .25f, 0f to .4f, 0f to .6f, 0f to 1f)
         val cell = 96; val pad = 8; val kinds = StayIcons.KINDS.toList()

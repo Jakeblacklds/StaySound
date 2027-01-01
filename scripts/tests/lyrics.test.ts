@@ -5,6 +5,34 @@ import { lrclibLinesToKaraoke } from '../../src/services/lrcLibService';
 import { LyricsRepository } from '../../src/services/lyricsRepository';
 import { records } from './helpers/lyrics-storage';
 
+import { musicDraft, confirmTiming, reviewReason } from '../../web/src/karaoke/musicAlignment';
+import { finalizeTimedLyrics, retimeWord } from '../../web/src/karaoke/lyricsTimingEdit';
+
+test('Music draft separates echoes and keeps accented lyrics, phrases and punctuation', () => {
+    const song = musicDraft('¡Sí! ( oh oh ) — hoy\n(Una voz)\n...', 'es');
+    assert.equal(song.lines.length, 2);
+    assert.deepEqual(song.lines[0].words.map(w => w.text), ['¡Sí!', '(oh', 'oh)—', 'hoy']);
+    assert.deepEqual(song.lines[0].words.map(w => !!w.background), [false, true, true, false]);
+    assert.ok(song.lines[1].words.every(w => !w.background && w.startMs === 0 && w.endMs === 0));
+});
+
+test('Timing review is undoable and saving a correction preserves the exact time', () => {
+    const song = musicDraft('Hola', 'es');
+    song.alignment = 'music-ctc-sylla-v1';
+    const word = song.lines[0].words[0];
+    Object.assign(word, { startMs: 150, endMs: 420, timingReview: 'repeat', timingDeltaMs: 220, timingSource: 'music-sylla' });
+    assert.match(reviewReason(word), /220 ms/);
+    const approved = confirmTiming(song.lines, { line: 0, word: 0 });
+    assert.equal(approved[0].words[0].timingReview, undefined);
+    assert.equal(word.timingReview, 'repeat');
+    const edited = retimeWord(word, 188, 441);
+    assert.equal(edited.timingSource, 'manual');
+    assert.equal(edited.timingReview, undefined);
+    const saved = finalizeTimedLyrics(song, [{...song.lines[0], startMs: 188, endMs: 441, words: [edited]}]);
+    assert.equal(saved.lines[0].words[0].startMs, 188);
+    assert.match(saved.alignmentNotes![0], /0 por revisar/);
+});
+
 const yaml = `version: "1.0"
 lines:
   - text: "Hola mundo"
@@ -217,4 +245,33 @@ test('Android upgrade ignores old cached her line lyrics and promotes the upload
     assert.ok(options[0]?.wordLevel);
     assert.ok(options[0]?.payload.lyrics.some(word => !word.n));
     assert.equal(urls.length, 3);
+});
+
+test('Spanish draft passes exact spelling proposals, without inventing timings', () => {
+    const song = musicDraft('En mi casa hay música', 'auto');
+    const words = song.lines[0].words;
+    assert.deepEqual(words[2].syllables?.map(s => s.text), ['ca', 'sa']);
+    assert.deepEqual(words[4].syllables?.map(s => s.text), ['mú', 'si', 'ca']);
+    assert.ok(words.every(w => !w.syllabic && w.syllables?.every(s => !s.startMs && !s.endMs)));
+});
+
+import { canonicalPhrases, missingLeadLines } from '../../web/src/karaoke/candidateLyrics';
+
+test('mixed TTML lines keep the lead and old incomplete drafts can be recovered safely', () => {
+    const source = {
+        id: 'fixture', source: 'Fixture', syncKind: 'word' as const, preview: '', lineCount: 4,
+        lines: [
+            { text: [{ text: 'Llega la noche' }], background: true, backgroundText: [{ text: '(sí)' }] },
+            { text: [{ text: 'La luz se va' }] },
+            { text: [{ text: 'Eco' }], background: true },
+            { text: [{ text: 'Otra voz' }], background: true, backgroundText: [{ text: '(ya)' }] },
+        ],
+    };
+    const text = 'Llega la noche\nLa luz se va\nOtra voz';
+    assert.equal(canonicalPhrases(source).map(line => line.text).join('\n'), text);
+    const saved = { ...musicDraft('La luz se va', 'es', source.source), alignment: 'music-ctc-sylla-v1' };
+    assert.deepEqual(missingLeadLines(saved, [source]), { count: 2, text });
+    assert.equal(missingLeadLines({ ...saved, textSource: 'Other' }, [source]), null);
+    assert.equal(missingLeadLines({ ...saved, lines: musicDraft('Mi propia letra', 'es').lines }, [source]), null);
+    assert.equal(missingLeadLines({ ...saved, lines: musicDraft(text, 'es').lines }, [source]), null);
 });

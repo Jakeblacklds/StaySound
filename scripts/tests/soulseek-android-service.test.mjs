@@ -12,6 +12,7 @@ test('Android sends identity to native search and a fast wrong file cannot win',
     'soulseek-native': `
       export const isSoulseekNativeAvailable = () => true;
       export const cancelSoulseekNativeOperations = async () => {};
+      export const loginSoulseekNative = async () => { throw new Error('Unexpected login'); };
       export const downloadSoulseekNativeFile = async () => { throw new Error('Unexpected download'); };
       export const searchSoulseekNative = async (config, query) => {
         globalThis.__soulseekTestCalls.push({ config, query });
@@ -54,6 +55,7 @@ async function loadServiceWith(searchResults) {
     'soulseek-native': `
       export const isSoulseekNativeAvailable = () => true;
       export const cancelSoulseekNativeOperations = async () => {};
+      export const loginSoulseekNative = async () => { throw new Error('Unexpected login'); };
       export const downloadSoulseekNativeFile = async () => { throw new Error('Unexpected download'); };
       export const searchSoulseekNative = async (config, query) => {
         globalThis.__soulseekTestCalls.push({ config, query });

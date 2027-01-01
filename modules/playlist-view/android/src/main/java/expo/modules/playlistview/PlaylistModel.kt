@@ -26,7 +26,9 @@ internal data class Song(val id: String, val title: String, val artist: String, 
 // memberId is the persisted relationship ID, song.id can be a downloaded local replacement.
 internal data class Entry(val memberId: String, val song: Song)
 internal data class LocalPlaylist(val id: String, val name: String, val description: String,
-    val artwork: String, val updatedAt: Long, val readonly: Boolean, val entries: List<Entry>) {
+    val artwork: String, val updatedAt: Long, val readonly: Boolean, val entries: List<Entry>,
+    /** Songs in it. The list of playlists carries only this, not the songs. */
+    val count: Int = entries.size) {
     val playable get() = entries.filter { it.song.playable }
     val duration get() = entries.sumOf { it.song.duration }
 }
@@ -47,7 +49,7 @@ internal class PlaylistCatalog(raw: String) {
         LocalPlaylist(j.getString("id"), j.optString("name"), j.optString("description"), j.optString("artwork"),
             j.optLong("updatedAt"), j.optBoolean("readonly"), j.optJSONArray("entries").objects().map {
                 Entry(it.getString("memberId"), Song.parse(it.getJSONObject("song")))
-            }.distinctBy { it.memberId })
+            }.distinctBy { it.memberId }, j.optInt("count", j.optJSONArray("entries")?.length() ?: 0))
     }.distinctBy { it.id }.sortedByDescending { it.updatedAt }
     val library = root.optJSONArray("library").objects().map(Song::parse).filter { !it.remote }
         .distinctBy { it.id }.sortedByDescending { it.dateAdded }

@@ -29,6 +29,8 @@ interface NativeProps extends ViewProps {
     labels: Record<string, string>;
     userName: string;
     avatar: string;
+    currentTrackId: string;
+    playing: boolean;
     scanning: boolean;
     lightweight: boolean;
     topInset: number;
@@ -57,22 +59,22 @@ function displayTrack(track: Track) {
 
 const actionLabels = {
     es: {
-        queue: 'Agregar a cola', queueHint: 'Se reproducirá al final de la cola', queued: 'Agregada a la cola',
+        queue: 'Agregar a cola', queued: 'Agregada a la cola',
         playlist: 'Agregar a playlist', newPlaylist: 'Nueva playlist', playlistName: 'Nombre de la playlist',
-        remove: 'Quitar de la biblioteca', deleteFile: 'Borrar del dispositivo',
-        removeMessage: 'Se quitará “{title}” de tu biblioteca. El archivo permanecerá en tu dispositivo.',
-        deleteFileMessage: 'Se borrará “{title}” permanentemente del dispositivo. Esta acción no se puede deshacer.',
-        loadError: 'No se pudo cargar Inicio', loadErrorDescription: 'Intenta cargarlo de nuevo.', retry: 'Reintentar',
+        remove: 'Quitar de la biblioteca', deleteFile: 'Borrar del dispositivo', take: 'Quitar', delete: 'Borrar',
+        removeMessage: '“{title}” sale de tu biblioteca. El archivo se queda en tu teléfono.',
+        deleteFileMessage: '“{title}” se borra de tu teléfono y no se puede recuperar.',
+        loadError: 'No se pudo cargar Inicio', retry: 'Reintentar',
         actionError: 'No se pudo completar la acción. Inténtalo de nuevo.',
         settings: 'Ajustes',
     },
     en: {
-        queue: 'Add to queue', queueHint: 'Plays at the end of the queue', queued: 'Added to queue',
+        queue: 'Add to queue', queued: 'Added to queue',
         playlist: 'Add to playlist', newPlaylist: 'New playlist', playlistName: 'Playlist name',
-        remove: 'Remove from library', deleteFile: 'Delete from device',
-        removeMessage: '“{title}” will be removed from your library. The file will remain on your device.',
-        deleteFileMessage: '“{title}” will be permanently deleted from this device. This cannot be undone.',
-        loadError: 'Could not load Home', loadErrorDescription: 'Try loading it again.', retry: 'Retry',
+        remove: 'Remove from library', deleteFile: 'Delete from device', take: 'Remove', delete: 'Delete',
+        removeMessage: '“{title}” leaves your library. The file stays on your phone.',
+        deleteFileMessage: '“{title}” is deleted from your phone and cannot be recovered.',
+        loadError: 'Could not load Home', retry: 'Retry',
         actionError: 'Could not complete this action. Please try again.',
         settings: 'Settings',
     },
@@ -90,6 +92,7 @@ export default function NativeHomeScreen() {
     const scanning = useLibraryStore(s => s.isScanning);
     const recent = usePlayerStore(s => s.recentlyPlayed);
     const currentTrack = usePlayerStore(s => s.currentTrack);
+    const playing = usePlayerStore(s => s.isPlaying);
     const artwork = currentTrack?.artwork || currentTrack?.artworkThumb;
     const userName = useOnboardingStore(s => s.userName);
     const avatar = useOnboardingStore(s => s.userAvatarUri);
@@ -135,7 +138,7 @@ export default function NativeHomeScreen() {
         recentlyAdded: t('home.recentlyAdded'),
         albumsSection: t('home.albumsSection'),
         seeAll: t('home.seeAll'),
-        emptyTitle: t('home.empty.title'), emptyDescription: t('home.empty.description'),
+        emptyTitle: t('home.empty.title'),
         scan: t('home.empty.action'), scanning: t('settings.library.scanning'),
         cancel: t('common.cancel'), create: t('common.create'),
     }), [language, locale, t]);
@@ -162,6 +165,8 @@ export default function NativeHomeScreen() {
             if (!track) return;
             switch (event.action) {
                 case 'play': {
+                    // The record already on the player stops and starts under the finger.
+                    if (player.currentTrack?.id === track.id) { await player.togglePlayPause(); return; }
                     if (local) { await player.play(local, values<Track>(library.tracks)); return; }
                     const tidalId = track.tidalId ?? Number(track.id.match(/^tidal(?:_stream)?_(\d+)$/)?.[1]);
                     const downloaded = tidalId ? library.tracks.get(`tidal_${tidalId}`) : undefined;
@@ -218,7 +223,7 @@ export default function NativeHomeScreen() {
     if (!NativeView) return null;
     return <NativeView style={styles.screen} catalog={catalog} recentlyPlayed={recentlyPlayed}
         appearance={appearance} labels={labels} userName={userName || ''} avatar={avatar || ''}
-        scanning={scanning}
+        currentTrackId={currentTrack?.id ?? ''} playing={playing} scanning={scanning}
         lightweight={config.lightweightMode} topInset={insets.top} bottomInset={androidTabPageBottom(width, 180, insets.bottom)}
         onAction={onAction} />;
 }

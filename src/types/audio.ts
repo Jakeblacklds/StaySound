@@ -205,6 +205,8 @@ export interface LibraryState {
     isScanning: boolean;
     scanProgress: ScanProgress | null;
     lastScanDate: number | null;
+    /** Folder the library scan reads: '' for every folder, else a /storage/... path. */
+    scanFolder: string;
     _hasHydrated: boolean;
 }
 

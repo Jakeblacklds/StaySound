@@ -24,7 +24,7 @@ Native changes live in the `react-native-track-player` patch. The Expo plugin ge
 
 ```sh
 node scripts/test-android-auto.mjs
-npx tsc --noEmit -p tsconfig.android.json
+bunx tsc --noEmit -p tsconfig.android.json
 # With JAVA_HOME and ANDROID_HOME configured:
 ./android/gradlew -p android :library-view:testDebugUnitTest :app:compileProdDebugKotlin
 ```

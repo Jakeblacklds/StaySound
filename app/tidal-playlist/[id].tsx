@@ -17,7 +17,7 @@ import { TidalPlaylistDetail, TidalTrack, Track } from '@/src/types/audio';
 import { Image } from 'expo-image';
 import { router, Stack, useLocalSearchParams } from '@/src/navigation/navigation';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, ScrollView, StatusBar, StyleSheet, View } from 'react-native';
+import { ScrollView, StatusBar, StyleSheet, View } from 'react-native';
 import { Button, Text } from 'react-native-paper';
 import Animated, { FadeIn, FadeInDown, FadeInRight, useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -152,7 +152,7 @@ function TidalPlaylistController() {
                     throw streamError;
                 }
 
-                Alert.alert('Preparando reproduccion', 'Este track requiere descarga local para reproducirse.');
+                showNotification('Hay que descargarla antes de reproducirla', 'info');
                 await download(track);
 
                 const localTrack = useLibraryStore.getState().tracks.get(`tidal_${track.id}`);
@@ -165,7 +165,7 @@ function TidalPlaylistController() {
         } catch (playError) {
             setPendingTrackPreview(null);
             const message = playError instanceof Error ? playError.message : 'No se pudo reproducir esta pista';
-            Alert.alert('Error de reproduccion', message);
+            showNotification(message, 'error');
         }
     }, [download, forgetDownloadedTrack, getDownloadedTrack, play, setPendingTrackPreview]);
 
@@ -180,7 +180,7 @@ function TidalPlaylistController() {
             await download(track);
         } catch (downloadError) {
             const message = downloadError instanceof Error ? downloadError.message : 'Error en descarga';
-            Alert.alert('Descarga fallida', message);
+            showNotification(message, 'error');
         }
     }, [cancelDownload, download, downloads]);
 

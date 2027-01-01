@@ -85,6 +85,32 @@ class WebAudioEngine {
     this.preparePreciseSource(replacement);
   }
 
+  removeTracks(ids: ReadonlySet<string>): void {
+    const { currentTrack, queueIndex, isPlaying } = this.state;
+    const queue = this.state.queue.filter(track => !ids.has(track.id));
+    this.lastLinearQueue = this.lastLinearQueue.filter(track => !ids.has(track.id));
+    const nextIndex = this.state.queue.slice(0, queueIndex).filter(track => !ids.has(track.id)).length;
+    if (!currentTrack || !ids.has(currentTrack.id)) {
+      this.patch({ queue, queueIndex: queueIndex < 0 ? -1 : nextIndex });
+      return;
+    }
+
+    this.audio.pause();
+    this.audio.removeAttribute('src');
+    this.audio.load();
+    this.precise = null;
+    this.preciseActiveFor = null;
+    this.pendingPreciseSeek = null;
+    const index = Math.min(nextIndex, queue.length - 1);
+    const next = queue[index] ?? null;
+    this.patch({
+      queue, queueIndex: index, currentTrack: next, position: 0,
+      duration: next?.duration ?? 0, isPlaying: false, isLoading: false, error: null,
+    });
+    if (next) void this.loadCurrentTrack(isPlaying);
+    else if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+  }
+
   setPreciseSourceResolver(resolver: (track: Track) => Promise<string | null>): void {
     this.resolvePreciseUri = resolver;
   }
@@ -123,12 +149,14 @@ class WebAudioEngine {
     };
     const handleReady = () => {
       cleanup();
+      if (this.state.currentTrack !== track || this.audio.src !== uri) return;
       this.audio.currentTime = positionMs / 1000;
       if (resume) void this.audio.play().catch(() => undefined);
     };
     // A copy that will not load must not cost the listener the song.
     const handleError = () => {
       cleanup();
+      if (this.state.currentTrack !== track || this.audio.src !== uri) return;
       this.preciseActiveFor = null;
       if (this.precise?.trackId === track.id) this.precise = null;
       this.audio.src = fallback;
@@ -442,8 +470,9 @@ class WebAudioEngine {
     if (autoPlay) {
       try {
         await this.audio.play();
-        this.patch({ isPlaying: true, error: null });
+        if (this.state.currentTrack === track) this.patch({ isPlaying: true, error: null });
       } catch (error) {
+        if (this.state.currentTrack !== track) return;
         const message = error instanceof Error && error.name === 'NotAllowedError'
           ? 'Toca play otra vez para iniciar audio en este navegador.'
           : 'No se pudo iniciar la reproducción.';

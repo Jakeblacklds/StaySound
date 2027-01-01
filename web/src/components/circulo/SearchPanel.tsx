@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Album, Artist, Track } from '@staysound/types/audio';
 import { formatDuration } from '@staysound/services/metadataService';
 import { normalize } from '../../App';
-import { SearchIcon } from '../icons';
+import { SearchTabIcon } from '../icons';
 import { CircleTile } from './CircleTile';
 import { hueFromId } from './CircleArt';
 
@@ -20,6 +20,7 @@ interface SearchPanelProps {
     current tab's list, unlike the legacy header search) using the same normalize()
     matcher App.tsx already uses for its per-tab filtered lists. */
 export function SearchPanel({ albums, artists, tracks, activeTrackId, onPlayTrack, onSelectAlbum, onSelectArtist }: SearchPanelProps) {
+  const [searchFocused, setSearchFocused] = useState(false);
   const [query, setQuery] = useState('');
   const normalizedQuery = normalize(query);
 
@@ -41,9 +42,11 @@ export function SearchPanel({ albums, artists, tracks, activeTrackId, onPlayTrac
     <div className="circ-search">
       <h1>Buscar</h1>
       <div className="circ-search-field">
-        <SearchIcon size={18} />
+        <SearchTabIcon size={18} state={searchFocused ? 1 : 0} />
         <input
           autoFocus
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
           value={query}
           onChange={event => setQuery(event.target.value)}
           placeholder="Canción, artista o álbum"

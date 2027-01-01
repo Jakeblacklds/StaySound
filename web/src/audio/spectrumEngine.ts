@@ -137,6 +137,16 @@ class SpectrumEngine {
   }
 
   /**
+   * The raw spectrum of this instant, for visuals with their own envelopes. The
+   * array is reused on every call.
+   */
+  readSpectrum(): { data: Uint8Array; sampleRate: number } | null {
+    if (!this.start() || !this.analyser || !this.frequencyData || !this.context) return null;
+    this.analyser.getByteFrequencyData(this.frequencyData);
+    return { data: this.frequencyData, sampleRate: this.context.sampleRate };
+  }
+
+  /**
    * Fills `out` with log-spaced band levels (0..1) between 45 Hz and 16 kHz, taken
    * from the spectrum the last sample() read. All zero while nothing is analysed.
    */

@@ -1,80 +1,58 @@
 import type { Track } from '@staysound/types/audio';
 import { CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { webAudioEngine } from '../audio/webAudioEngine';
 import { getDynamicPalette, paletteToCssVars, type WebDynamicPalette } from '../library/dynamicColors';
 import {
   classifyKaraokeGenre,
-  getKaraokeCapabilities,
   getKaraokeTrackPath,
-  installDemucsRuntime,
-  karaokeStemUrl,
-  listenToKaraokeProgress,
-  prepareKaraokeStems,
-  saveGeminiApiKey,
   type KaraokeGenre,
-  type KaraokeGenreResult,
+  type KaraokeStems,
 } from '../karaoke/karaokeDesktop';
 import {
   fetchKaraokeLyrics,
   getStoredLyricsTimingOffset,
   setStoredLyricsTimingOffset,
-  type KaraokeLine,
   type KaraokeStanza,
 } from '../karaoke/karaokeLyrics';
 import { KaraokeMixer, type KaraokePlaybackMode } from '../karaoke/KaraokeMixer';
-import { webAudioEngine } from '../audio/webAudioEngine';
+import { OriginalSpectrum, type KaraokeSpectrumSource } from '../karaoke/karaokeSpectrum';
 import {
   KARAOKE_SCENE_LABELS,
+  getAutoKaraokeScene,
   getStoredKaraokeScene,
   nextKaraokeScene,
   pickKaraokeScene,
+  setAutoKaraokeScene,
   setStoredKaraokeScene,
   type KaraokeScene,
-  type KaraokeStageMoment,
 } from '../karaoke/karaokeScenes';
-import { liftAt, loadSongShape, type SongShape } from '../karaoke/songShape';
-import {
-  annotateStep,
-  applyStageProgress,
-  completeStep,
-  createPreparationState,
-  skipStep,
-  startStep,
-  type PreparationState,
-} from '../karaoke/karaokePreparation';
-import { KaraokeCanvasUiStage } from './KaraokeCanvasUiStage';
-import { KaraokeInterludeField } from './KaraokeInterludeField';
-import { KaraokePreparingStage } from './KaraokePreparingStage';
+import { leadTimes, lyricFlowAt, lyricRoles, type LyricFlow, type LyricRole } from '../karaoke/lyricFlow';
+import { SmoothClock } from '../karaoke/smoothClock';
+import { loadSongShape, type SongShape } from '../karaoke/songShape';
+import { isStageFullscreen, releaseStageFullscreen, setStageFullscreen } from '../karaoke/stageFullscreen';
+import { useVocalRemoval, vocalRemoval } from '../karaoke/vocalRemoval';
+import type { LyricBox } from '../karaoke/world/worldRenderer';
+import type { VoiceSpot } from './KaraokeLineView';
+import { KaraokeLyricStage } from './KaraokeLyricStage';
+import { KaraokeWorldStage } from './KaraokeWorldStage';
 import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CloseIcon,
-  MicrophoneIcon,
+  FullscreenIcon,
   PlayPauseIcon,
   SeekBackIcon,
   SeekForwardIcon,
-  SpinnerIcon,
 } from './icons';
 
-type KaraokePhase = 'checking' | 'gemini-setup' | 'preparing' | 'ready' | 'error';
-
 interface KaraokeExperienceProps {
+  /** The song the app is playing. Mount one instance per song. */
   track: Track;
-  initialPosition: number;
   duration: number;
   volume: number;
-  wasPlaying: boolean;
-  onPauseMain: () => void;
-  onExit: (position: number, resumePlayback: boolean) => void;
+  /** `handoff` is null when the song never left the app's own player. */
+  onExit: (handoff: { position: number; resume: boolean } | null) => void;
 }
-
-const GENRE_LABELS: Record<KaraokeGenre, string> = {
-  pop: 'Pop',
-  rock: 'Rock',
-  reggaeton: 'Reggaetón',
-  folk: 'Folk',
-  disco: 'Disco',
-  electronic: 'Electrónica',
-};
 
 const EMPTY_PALETTE: WebDynamicPalette = {
   background: '#080b12',
@@ -87,524 +65,368 @@ const EMPTY_PALETTE: WebDynamicPalette = {
   gradient: 'linear-gradient(145deg, #080b12, #111827)',
 };
 
-const TRUE_INTERLUDE_MIN_MS = 6_000;
-const INTERLUDE_HANDOFF_MS = 2_000;
-/** How early the next line starts warming up before it is due. */
-const ENTRY_APPROACH_MS = 1_100;
-/** Fade the OriginKit field out before unmounting its WebGL context. */
-const INTERLUDE_FIELD_FADE_MS = 900;
-/** Longest the stage waits for the song analysis before picking by genre. */
-const SONG_SHAPE_WAIT_MS = 4_000;
+/** Longest the scenery waits for the analysis before it picks with what it has. */
+const SCENE_WAIT_MS = 3_000;
+/** The slider moves in steps too small to see at its size. */
+const SLIDER_STEP_MS = 120;
+/** Both versions overlap this long, so the switch has no hole in it. */
+const VERSION_OVERLAP_MS = 90;
 /** How long the scene name stays readable after a swap. */
 const SCENE_NAME_HOLD_MS = 1_800;
+/** With nobody touching it, everything but the show steps out of the picture. */
+const IDLE_MS = 2_600;
+/** The song's name stays this long over the intro, like a video's credits. */
+const TITLE_MS = 9_000;
+/** Keep in step with `.karaoke-experience.is-leaving`. */
+const LEAVE_MS = 240;
 
 function clamp(value: number, min = 0, max = 1): number {
   return Math.max(min, Math.min(max, value));
 }
 
-type KaraokeLineVariant = 'active' | 'departing' | 'upcoming';
-
-interface KaraokeDisplayState {
-  moment: KaraokeStageMoment;
-  visibleLines: Array<{ line: KaraokeLine; variant: KaraokeLineVariant }>;
-  nextLine: KaraokeLine | null;
-  /** Milliseconds until the next line is due. */
-  waitMs: number;
-  /** Length of the whole silence the singer is sitting inside. */
-  gapMs: number;
+/** What the lyric is doing. Replaced only when something on stage changes. */
+interface Show {
+  solo: LyricFlow['solo'];
+  roles: Array<{ index: number; role: LyricRole }>;
+  title: boolean;
 }
 
-function findDisplayState(
-  lines: KaraokeLine[],
-  position: number,
-): KaraokeDisplayState {
-  if (lines.length === 0) {
-    return {
-      moment: 'outro',
-      visibleLines: [],
-      nextLine: null,
-      waitMs: 0,
-      gapMs: 0,
-    };
-  }
+const EMPTY_SHOW: Show = { solo: null, roles: [], title: false };
 
-  const activeIndex = lines.findIndex(line => position >= line.begin && position < line.end);
-  if (activeIndex >= 0) {
-    const activeLine = lines[activeIndex];
-    const nextLine = lines[activeIndex + 1] ?? null;
-    const waitMs = nextLine ? Math.max(0, nextLine.begin - position) : 0;
-    return {
-      moment: 'singing',
-      visibleLines: [
-        { line: activeLine, variant: 'active' },
-        ...(nextLine ? [{ line: nextLine, variant: 'upcoming' as const }] : []),
-      ],
-      nextLine,
-      waitMs,
-      gapMs: nextLine ? Math.max(0, nextLine.begin - activeLine.end) : 0,
-    };
-  }
-
-  const nextIndex = lines.findIndex(line => line.begin > position);
-  if (nextIndex < 0) {
-    const finalLine = lines.at(-1) ?? null;
-    const keepFinalLine = finalLine && position - finalLine.end < 1_200;
-    return {
-      moment: 'outro',
-      visibleLines: keepFinalLine ? [{ line: finalLine, variant: 'departing' }] : [],
-      nextLine: null,
-      waitMs: 0,
-      gapMs: 0,
-    };
-  }
-
-  const nextLine = lines[nextIndex];
-  const previousLine = nextIndex > 0 ? lines[nextIndex - 1] : null;
-  const waitMs = Math.max(0, nextLine.begin - position);
-  const isIntro = nextIndex === 0;
-  const keepPreviousLine = Boolean(previousLine && position - previousLine.end < 900);
-  // An intro is a gap too: it runs from the top of the song to the first line.
-  const totalGapMs = previousLine ? nextLine.begin - previousLine.end : nextLine.begin;
-  const isTrueInterlude = totalGapMs >= TRUE_INTERLUDE_MIN_MS;
-  const moment: KaraokeStageMoment = isIntro
-    ? 'intro'
-    : isTrueInterlude && waitMs > INTERLUDE_HANDOFF_MS
-      ? 'interlude'
-      : 'handoff';
-
-  return {
-    moment,
-    visibleLines: [
-      ...(keepPreviousLine && previousLine
-        ? [{ line: previousLine, variant: 'departing' as const }]
-        : []),
-      { line: nextLine, variant: 'upcoming' },
-    ],
-    nextLine,
-    waitMs,
-    gapMs: totalGapMs,
-  };
+function wait(ms: number): Promise<null> {
+  return new Promise(resolve => { window.setTimeout(() => resolve(null), ms); });
 }
 
-function splitCharacters(value: string): string[] {
-  if (typeof Intl.Segmenter === 'function') {
-    const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-    return Array.from(segmenter.segment(value), part => part.segment);
-  }
-  return Array.from(value);
+function originalIsRunning(): boolean {
+  const audio = webAudioEngine.getAudioElement();
+  return !audio.paused && audio.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA;
 }
 
-function isSustainedWord(text: string, begin: number, end: number): boolean {
-  const combined = text.replace(/\s+/g, '').trim();
-  if (!combined || /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/u.test(combined)) return false;
-  if (/[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\u0590-\u05ff]/u.test(combined)) return false;
-  if (combined.includes('-')) return false;
-  const duration = Math.max(0, end - begin);
-  const length = splitCharacters(combined).length;
-  return duration >= 850
-    && duration >= length * 200
-    && (length >= 4 || duration / Math.max(1, length) >= 550);
-}
-
-function KaraokeLineView({
-  line,
-  position,
-  variant,
-}: {
-  line: KaraokeLine;
-  position: number;
-  variant: KaraokeLineVariant;
-}) {
-  return (
-    <div className={`karaoke-line ${variant}`} data-line-id={line.id}>
-      {line.words.map((word, wordIndex) => {
-        const duration = Math.max(100, word.end - word.begin);
-        const sustained = isSustainedWord(word.text, word.begin, word.end);
-        const noteHold = sustained
-          ? clamp((position - word.begin) / duration)
-          : 0;
-        const wordActive = position >= word.begin && position < word.end;
-        const wordComplete = position >= word.end;
-        const wordLit = position >= word.begin;
-        return (
-          <span key={word.id}>
-            <span
-              className={[
-                'karaoke-word',
-                word.background ? 'background-vocal' : '',
-                sustained ? 'long-note' : '',
-                wordLit ? 'is-lit' : '',
-                wordActive ? 'is-active' : '',
-                wordComplete ? 'is-complete' : '',
-              ].filter(Boolean).join(' ')}
-              style={{
-                '--note-hold': noteHold,
-                '--word-progress': clamp((position - word.begin) / duration),
-              } as CSSProperties}
-            >
-              <span className="karaoke-word-face">{word.text.trim()}</span>
-              {sustained ? (
-                <span className="karaoke-note-tail" aria-hidden="true">
-                  <i />
-                  <i />
-                  <i />
-                  <i />
-                  <i />
-                </span>
-              ) : null}
-            </span>
-            {wordIndex < line.words.length - 1 && !word.part ? ' ' : null}
-          </span>
-        );
-      })}
-    </div>
-  );
-}
-
-export function KaraokeExperience({
-  track,
-  initialPosition,
-  duration,
-  volume,
-  wasPlaying,
-  onPauseMain,
-  onExit,
-}: KaraokeExperienceProps) {
+export function KaraokeExperience({ track, duration, volume, onExit }: KaraokeExperienceProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const mixerRef = useRef<KaraokeMixer | null>(null);
-  const playbackModeRef = useRef<KaraokePlaybackMode>('instrumental');
-  const preparationTokenRef = useRef(0);
-  const exitRef = useRef(onExit);
-  exitRef.current = onExit;
-  const [phase, setPhase] = useState<KaraokePhase>('checking');
-  const [error, setError] = useState('');
-  const [preparation, setPreparation] = useState<PreparationState>(() => createPreparationState());
-  const [apiKey, setApiKey] = useState('');
-  const [savingKey, setSavingKey] = useState(false);
-  const [genreResult, setGenreResult] = useState<KaraokeGenreResult>({
-    genre: 'pop',
-    confidence: 0,
-    reason: '',
-    source: 'local',
-    visualPlan: {
-      intro: 'clouds',
-      verse: 'liquid',
-      chorus: 'blaze',
-      bridge: 'grid',
-      outro: 'laser',
-    },
-  });
+  const modeRef = useRef<KaraokePlaybackMode>('original');
+  const aliveRef = useRef(true);
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
+  const nativePath = useMemo(() => getKaraokeTrackPath(track), [track]);
+  const removal = useVocalRemoval(nativePath);
+  /** The singer asked for the version without voice and has not changed their mind. */
+  const [wantsInstrumental, setWantsInstrumental] = useState(false);
+  const [switchError, setSwitchError] = useState('');
+  const [genre, setGenre] = useState<KaraokeGenre>('pop');
   const [palette, setPalette] = useState<WebDynamicPalette>(EMPTY_PALETTE);
-  const [stanzas, setStanzas] = useState<KaraokeStanza[]>([]);
-  const [position, setPosition] = useState(initialPosition);
+  /** Null while the lyric is still being looked up. */
+  const [stanzas, setStanzas] = useState<KaraokeStanza[] | null>(null);
   const [karaokeDuration, setKaraokeDuration] = useState(duration);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [playbackMode, setPlaybackMode] = useState<KaraokePlaybackMode>('instrumental');
+  const durationRef = useRef(karaokeDuration);
+  durationRef.current = karaokeDuration;
+  const [isPlaying, setIsPlaying] = useState(() => webAudioEngine.getState().isPlaying);
+  const [playbackMode, setPlaybackMode] = useState<KaraokePlaybackMode>('original');
   const [lyricsTimingOffsetMs, setLyricsTimingOffsetMs] = useState(
     () => getStoredLyricsTimingOffset(track),
   );
-  const [interludeFieldMounted, setInterludeFieldMounted] = useState(false);
+  const [show, setShow] = useState(EMPTY_SHOW);
+  const [idle, setIdle] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const timelineRef = useRef<HTMLInputElement | null>(null);
+  const runwayRef = useRef<HTMLDivElement | null>(null);
+  const voiceRef = useRef<VoiceSpot>({ x: 0, y: 0, level: 0, held: null });
+  const lyricBoxRef = useRef<LyricBox>({ x: 0.5, y: 0.5, halfWidth: 0.3, halfHeight: 0.15, presence: 0 });
   const songShapeRef = useRef<SongShape | null>(null);
-  const [autoScene, setAutoScene] = useState<KaraokeScene>('liquid');
+  /** Null until something chose it; the lyric does not wait for the scenery. */
+  const [autoScene, setAutoScene] = useState<KaraokeScene | null>(() => getAutoKaraokeScene(track));
   const [sceneOverride, setSceneOverride] = useState<KaraokeScene | null>(
     () => getStoredKaraokeScene(track),
   );
   const [sceneNameVisible, setSceneNameVisible] = useState(false);
+  const originalSpectrum = useMemo(() => new OriginalSpectrum(), []);
+  const spectrum: KaraokeSpectrumSource = playbackMode === 'instrumental' && mixerRef.current
+    ? mixerRef.current
+    : originalSpectrum;
 
-  const prepare = useCallback(async () => {
-    const preparationToken = ++preparationTokenRef.current;
-    const isCancelled = () => preparationToken !== preparationTokenRef.current;
-    const nativePath = getKaraokeTrackPath(track);
-    if (!nativePath) {
-      setError('Necesito el archivo local de esta canción. Sincroniza la carpeta o vuelve a descargarla.');
-      setPhase('error');
-      return;
-    }
-    setPhase('preparing');
-    setError('');
-    setPreparation(createPreparationState());
-    const controller = new AbortController();
-    let unlisten: (() => void) | null = null;
-    const updatePreparation = (updater: (state: PreparationState) => PreparationState) => {
-      if (isCancelled()) return;
-      setPreparation(updater);
-    };
-    try {
-      unlisten = await listenToKaraokeProgress(event => {
-        updatePreparation(state => applyStageProgress(state, event));
-      });
-      updatePreparation(state => applyStageProgress(state, {
-        stage: 'analysis',
-        progress: 0.15,
-        detail: 'Eligiendo el escenario y buscando la letra…',
-      }));
-      const capabilities = await getKaraokeCapabilities();
-      if (isCancelled()) return;
-      updatePreparation(state => (
-        capabilities.demucsReady
-          ? skipStep(state, 'runtime', 'El motor vocal ya está instalado')
-          : state
-      ));
-
-      // Both land while Demucs runs, so each one reports itself the moment it
-      // resolves instead of waiting for the whole batch.
-      const facts = { direction: '', lyrics: '' };
-      const reportAnalysis = () => {
-        const summary = [facts.direction, facts.lyrics].filter(Boolean).join(' · ');
-        if (!summary) return;
-        const settled = [facts.direction, facts.lyrics].filter(Boolean).length;
-        updatePreparation(state => annotateStep(state, 'analysis', summary, settled / 2));
-      };
-
-      const genrePromise = classifyKaraokeGenre(track);
-      void genrePromise
-        .then(result => {
-          const label = GENRE_LABELS[result.genre] ?? result.genre;
-          facts.direction = `${label} · ${result.source === 'gemini' ? 'Gemini' : 'análisis local'}`;
-          reportAnalysis();
-        })
-        .catch(() => undefined);
-      const lyricsPromise = fetchKaraokeLyrics(track, duration, controller.signal);
-      void lyricsPromise
-        .then(nextStanzas => {
-          const lines = nextStanzas.reduce((total, stanza) => total + stanza.lines.length, 0);
-          facts.lyrics = lines > 0 ? `letra de ${lines} líneas` : 'sin letra sincronizada';
-          reportAnalysis();
-        })
-        .catch(() => undefined);
-
-      if (!capabilities.demucsReady) {
-        updatePreparation(state => applyStageProgress(state, {
-          stage: 'runtime',
-          progress: 0.02,
-          detail: 'Instalando el motor vocal local por única vez…',
-        }));
-        await installDemucsRuntime();
-        if (isCancelled()) return;
-        updatePreparation(state => completeStep(state, 'runtime', 'Motor vocal instalado'));
-      }
-
-      updatePreparation(state => applyStageProgress(state, {
-        stage: 'separation',
-        progress: 0.01,
-        detail: 'Preparando el separador de pistas…',
-      }));
-      const [stems, nextGenre, nextStanzas, nextPalette] = await Promise.all([
-        prepareKaraokeStems(nativePath),
-        genrePromise,
-        lyricsPromise,
-        getDynamicPalette(track),
-      ]);
-      if (isCancelled()) return;
-      updatePreparation(state => completeStep(state, 'analysis'));
-      updatePreparation(state => completeStep(
-        startStep(state, 'mix'),
-        'separation',
-        stems.cached ? `Pistas ya separadas · ${stems.model}` : `Voz e instrumental listos · ${stems.model}`,
-      ));
-      updatePreparation(state => applyStageProgress(state, {
-        stage: 'mix',
-        progress: 0.4,
-        detail: 'Cargando las dos pistas…',
-        note: 'Sincronizando audio, letra y color',
-      }));
-      // The song is read from the instrumental while the mixer buffers. A
-      // slow read never holds the stage: past the wait it picks by genre and
-      // the analysis still drives the room's intensity once it lands.
-      const shapePromise = loadSongShape(karaokeStemUrl(stems.instrumentalPath));
-      void shapePromise.then(shape => {
-        if (!isCancelled() && shape) songShapeRef.current = shape;
-      });
-      const mixer = new KaraokeMixer();
-      const [, shape] = await Promise.all([
-        mixer.load(stems, initialPosition),
-        Promise.race([
-          shapePromise,
-          new Promise<null>(resolve => window.setTimeout(() => resolve(null), SONG_SHAPE_WAIT_MS)),
-        ]),
-      ]);
-      if (isCancelled()) {
-        mixer.destroy();
-        return;
-      }
-      setAutoScene(pickKaraokeScene({
-        profile: shape?.profile ?? null,
-        genre: nextGenre.genre,
-        visualPlan: nextGenre.visualPlan,
-      }));
-      mixer.setMasterVolume(volume);
-      mixer.onPosition((nextPosition, nextDuration) => {
-        if (playbackModeRef.current !== 'instrumental') return;
-        setPosition(nextPosition);
-        if (nextDuration > 0) setKaraokeDuration(nextDuration);
-      });
-      mixerRef.current = mixer;
-      setGenreResult(nextGenre);
-      setStanzas(nextStanzas);
-      setPalette(nextPalette);
-      updatePreparation(state => completeStep(state, 'mix', 'Escenario listo'));
-      setPhase('ready');
-      await mixer.play();
-      setIsPlaying(true);
-    } catch (reason) {
-      if (isCancelled()) return;
-      const message = reason instanceof Error ? reason.message : String(reason);
-      setError(message || 'No pude preparar esta versión karaoke.');
-      setPhase('error');
-    } finally {
-      controller.abort();
-      unlisten?.();
-    }
-  }, [duration, initialPosition, track, volume]);
-
-  useEffect(() => {
-    onPauseMain();
-    let active = true;
-    void getDynamicPalette(track).then(nextPalette => {
-      if (active) setPalette(nextPalette);
-    });
-    void getKaraokeCapabilities()
-      .then(capabilities => {
-        if (!active) return;
-        if (!capabilities.geminiConfigured) {
-          setPhase('gemini-setup');
-          return;
-        }
-        void prepare();
-      })
-      .catch(() => {
-        if (active) void prepare();
-      });
-    return () => {
-      active = false;
-      preparationTokenRef.current += 1;
-      webAudioEngine.pause();
-      mixerRef.current?.destroy();
-      mixerRef.current = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (phase !== 'ready' || playbackMode !== 'original') return;
-    let animationFrame = 0;
-    const updateOriginalPosition = () => {
-      const state = webAudioEngine.getState();
-      setPosition(Math.round(webAudioEngine.getCurrentTime() * 1_000));
-      if (state.duration > 0) setKaraokeDuration(state.duration);
-      animationFrame = window.requestAnimationFrame(updateOriginalPosition);
-    };
-    animationFrame = window.requestAnimationFrame(updateOriginalPosition);
-    return () => window.cancelAnimationFrame(animationFrame);
-  }, [phase, playbackMode]);
-
-  const handlePlaybackModeChange = async (mode: KaraokePlaybackMode) => {
+  const clockRef = useRef(new SmoothClock());
+  const offsetRef = useRef(lyricsTimingOffsetMs);
+  offsetRef.current = lyricsTimingOffsetMs;
+  const readSongTime = useRef(() => {
     const mixer = mixerRef.current;
-    if (!mixer || mode === playbackMode) return;
-    try {
-      const shouldKeepPlaying = isPlaying;
-      if (mode === 'original') {
-        const handoffPosition = mixer.getPosition();
-        mixer.pause();
-        webAudioEngine.seek(handoffPosition);
-        playbackModeRef.current = mode;
-        setPosition(handoffPosition);
-        setPlaybackMode(mode);
-        if (shouldKeepPlaying) await webAudioEngine.play();
-      } else {
-        const handoffPosition = Math.round(webAudioEngine.getCurrentTime() * 1_000);
-        webAudioEngine.pause();
-        mixer.seek(handoffPosition);
-        playbackModeRef.current = mode;
-        setPosition(handoffPosition);
-        setPlaybackMode(mode);
-        if (shouldKeepPlaying) await mixer.play();
-      }
-      setIsPlaying(shouldKeepPlaying);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'No pude cambiar a la canción original.');
-    }
-  };
-
-  const handleSaveKey = async () => {
-    if (!apiKey.trim()) return;
-    setSavingKey(true);
-    try {
-      await saveGeminiApiKey(apiKey);
-      setApiKey('');
-      await prepare();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setSavingKey(false);
-    }
-  };
-
-  const handleToggle = async () => {
-    const mixer = mixerRef.current;
-    if (!mixer) return;
-    if (playbackMode === 'original') {
-      if (isPlaying) {
-        webAudioEngine.pause();
-        setIsPlaying(false);
-      } else {
-        await webAudioEngine.play();
-        setIsPlaying(webAudioEngine.getState().isPlaying);
-      }
-      return;
-    }
-    await mixer.toggle();
-    setIsPlaying(mixer.isPlaying);
-  };
-
-  const handleSeek = (nextPosition: number) => {
-    const clampedPosition = Math.max(0, Math.min(karaokeDuration, nextPosition));
-    mixerRef.current?.seek(clampedPosition);
-    webAudioEngine.seek(clampedPosition);
-    setPosition(clampedPosition);
-  };
-
-  const handleExit = () => {
-    preparationTokenRef.current += 1;
-    const mixer = mixerRef.current;
-    const finalPosition = playbackModeRef.current === 'original'
-      ? Math.round(webAudioEngine.getCurrentTime() * 1_000)
-      : mixer?.getPosition() ?? position;
-    webAudioEngine.pause();
-    mixer?.destroy();
-    mixerRef.current = null;
-    onExit(finalPosition, wasPlaying);
-  };
-
-  const lyricsPosition = Math.max(
-    0,
-    Math.min(karaokeDuration, position + lyricsTimingOffsetMs),
-  );
+    return modeRef.current === 'instrumental' && mixer
+      ? clockRef.current.read(mixer.getPosition(), mixer.isPlaying, performance.now())
+      : clockRef.current.read(webAudioEngine.getCurrentTime() * 1_000, originalIsRunning(), performance.now());
+  });
+  const readLyricTime = useRef(() => readSongTime.current() + offsetRef.current);
   const lyricLines = useMemo(
-    () => stanzas
+    () => (stanzas ?? [])
       .flatMap(stanza => stanza.lines)
       .sort((left, right) => left.begin - right.begin),
     [stanzas],
   );
-  const displayState = useMemo(
-    () => findDisplayState(lyricLines, lyricsPosition),
-    [lyricLines, lyricsPosition],
-  );
-  // One world per song. It never changes on its own mid-song; only the
-  // singer swaps it, and that pick is remembered for this song.
-  const stageEffect: KaraokeScene = sceneOverride ?? autoScene;
-  const positionRef = useRef(position);
-  positionRef.current = position;
-  const readLift = useCallback(() => {
-    const shape = songShapeRef.current;
-    if (!shape) return null;
-    const mixer = mixerRef.current;
-    const now = playbackModeRef.current === 'instrumental' && mixer
-      ? mixer.getPosition()
-      : positionRef.current;
-    return liftAt(shape, now);
+  const leads = useMemo(() => leadTimes(lyricLines), [lyricLines]);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    const controller = new AbortController();
+    let alive = true;
+    void getDynamicPalette(track).then(next => { if (alive) setPalette(next); });
+    void fetchKaraokeLyrics(track, duration, controller.signal)
+      .catch(() => [])
+      .then(next => { if (alive) setStanzas(next); });
+
+    // The room lights up when it knows the song; a scene chosen before opens
+    // at once and is never swapped halfway through.
+    const shape = loadSongShape(track);
+    void shape.then(next => { if (alive) songShapeRef.current = next; });
+    const direction = classifyKaraokeGenre(track).catch(() => null);
+    void Promise.all([
+      Promise.race([shape, wait(SCENE_WAIT_MS)]),
+      Promise.race([direction, wait(SCENE_WAIT_MS)]),
+    ]).then(([song, plan]) => {
+      if (!alive) return;
+      if (plan) setGenre(plan.genre);
+      const scene = pickKaraokeScene({
+        profile: song?.profile ?? null,
+        genre: plan?.genre ?? 'pop',
+        visualPlan: plan?.visualPlan,
+      });
+      setAutoScene(current => current ?? scene);
+      if (song && plan) setAutoKaraokeScene(track, scene);
+    });
+    return () => {
+      alive = false;
+      aliveRef.current = false;
+      controller.abort();
+      mixerRef.current?.destroy();
+      mixerRef.current = null;
+    };
+    // One instance per song: the parent remounts it when the track changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => { mixerRef.current?.setMasterVolume(volume); }, [volume]);
+
+  useEffect(() => {
+    let frame = 0;
+    let slider = -Infinity;
+    let staged = '';
+    const follow = () => {
+      frame = requestAnimationFrame(follow);
+      const time = readSongTime.current();
+      const total = durationRef.current;
+      const timeline = timelineRef.current;
+      if (timeline && Math.abs(time - slider) >= SLIDER_STEP_MS) {
+        slider = time;
+        timeline.value = String(Math.min(time, total));
+        timeline.style.setProperty('--val', `${(total > 0 ? clamp(time / total) : 0) * 100}%`);
+      }
+
+      // Only a change of line, or the start or end of a silence, reaches React.
+      const lyricTime = readLyricTime.current();
+      const flow = lyricFlowAt(lyricLines, leads, lyricTime, total);
+      const roles = lyricRoles(lyricLines, flow, lyricTime);
+      const title = flow.solo === 'outro' || (flow.solo === 'intro' && lyricTime < TITLE_MS);
+      const next = `${flow.solo}|${title}|${roles.map(({ index, role }) => `${index}${role}`).join()}`;
+      if (next !== staged) {
+        staged = next;
+        setShow({ solo: flow.solo, roles, title });
+      }
+      runwayRef.current?.style.setProperty('--interlude-progress', flow.soloProgress.toFixed(4));
+
+      const mixer = mixerRef.current;
+      const instrumental = modeRef.current === 'instrumental' && mixer;
+      // Media keys drive the app's player; without the voice they mean this one.
+      if (instrumental && !webAudioEngine.getAudioElement().paused
+        && webAudioEngine.getState().currentTrack?.id === track.id) {
+        webAudioEngine.pause();
+        clockRef.current.reset();
+        void Promise.resolve(mixer.toggle()).catch(() => undefined);
+      }
+      setIsPlaying(instrumental ? mixer.isPlaying : !webAudioEngine.getAudioElement().paused);
+      const length = instrumental ? mixer.getDuration() : webAudioEngine.getState().duration;
+      if (length > 0) setKaraokeDuration(length);
+    };
+    frame = requestAnimationFrame(follow);
+    return () => cancelAnimationFrame(frame);
+  }, [leads, lyricLines, track.id]);
+
+  const changeVersion = useCallback((mode: KaraokePlaybackMode) => {
+    modeRef.current = mode;
+    clockRef.current.reset();
+    setPlaybackMode(mode);
+  }, []);
+
+  /** Brings the separated tracks in under the song, then lets go of the song. */
+  const enterInstrumental = useCallback(async (stems: KaraokeStems) => {
+    const mixer = mixerRef.current ?? new KaraokeMixer();
+    try {
+      if (!mixerRef.current) {
+        mixer.setMasterVolume(0);
+        await mixer.load(stems, webAudioEngine.getCurrentTime() * 1_000);
+        if (!aliveRef.current) {
+          mixer.destroy();
+          return;
+        }
+        mixerRef.current = mixer;
+        mixer.onEnded(() => {
+          const { queueIndex, queue } = webAudioEngine.getState();
+          if (queue[queueIndex + 1]) webAudioEngine.playAtIndex(queueIndex + 1);
+        });
+      }
+      mixer.setMasterVolume(0);
+      mixer.seek(webAudioEngine.getCurrentTime() * 1_000);
+      const audio = webAudioEngine.getAudioElement();
+      if (!audio.paused) {
+        await mixer.play();
+        // Starting takes a moment; line up again while it is still silent.
+        mixer.seek(webAudioEngine.getCurrentTime() * 1_000);
+        await wait(VERSION_OVERLAP_MS);
+      }
+      if (!aliveRef.current) return;
+      if (audio.paused) mixer.pause();
+      webAudioEngine.pause();
+      mixer.setMasterVolume(volumeRef.current);
+      changeVersion('instrumental');
+    } catch (reason) {
+      if (mixerRef.current !== mixer) mixer.destroy();
+      else mixer.pause();
+      if (!aliveRef.current) return;
+      setWantsInstrumental(false);
+      setSwitchError(reason instanceof Error ? reason.message : String(reason));
+    }
+  }, [changeVersion]);
+
+  // The switch happens by itself when the background work is done.
+  const switchingRef = useRef(false);
+  useEffect(() => {
+    if (!wantsInstrumental || playbackMode === 'instrumental' || switchingRef.current) return;
+    if (removal.status === 'failed') {
+      setWantsInstrumental(false);
+      setSwitchError(removal.reason);
+    } else if (removal.status === 'ready') {
+      switchingRef.current = true;
+      void enterInstrumental(removal.stems).finally(() => { switchingRef.current = false; });
+    }
+  }, [enterInstrumental, playbackMode, removal, wantsInstrumental]);
+
+  const chooseInstrumental = () => {
+    if (!nativePath || playbackMode === 'instrumental') return;
+    // After a failure the tracks may be missing on disk, so ask for them again.
+    if (removal.status !== 'ready' || switchError) vocalRemoval.start(nativePath);
+    setSwitchError('');
+    setWantsInstrumental(true);
+  };
+
+  const chooseOriginal = () => {
+    setWantsInstrumental(false);
+    const mixer = mixerRef.current;
+    if (playbackMode === 'original' || !mixer) return;
+    const resume = mixer.isPlaying;
+    webAudioEngine.seek(mixer.getPosition());
+    mixer.pause();
+    changeVersion('original');
+    if (resume) void webAudioEngine.play();
+  };
+
+  const handleToggle = useCallback(() => {
+    const mixer = mixerRef.current;
+    if (modeRef.current === 'instrumental' && mixer) {
+      clockRef.current.reset();
+      void Promise.resolve(mixer.toggle()).catch(() => undefined);
+    } else {
+      webAudioEngine.toggle();
+    }
+  }, []);
+
+  const handleSeek = (nextPosition: number) => {
+    const target = Math.max(0, Math.min(karaokeDuration, nextPosition));
+    if (playbackMode === 'instrumental') mixerRef.current?.seek(target);
+    else webAudioEngine.seek(target);
+    clockRef.current.reset();
+  };
+
+  // The show fades before the app comes back. If the song changes meanwhile,
+  // this screen is gone and the exit goes through right away.
+  const leaveTimer = useRef(0);
+  const exitRef = useRef(onExit);
+  exitRef.current = onExit;
+  const handleExit = useCallback(() => {
+    if (leaveTimer.current) return;
+    setLeaving(true);
+    releaseStageFullscreen();
+    leaveTimer.current = window.setTimeout(() => {
+      leaveTimer.current = 0;
+      const mixer = mixerRef.current;
+      exitRef.current(modeRef.current === 'instrumental' && mixer
+        ? { position: mixer.getPosition(), resume: mixer.isPlaying }
+        : null);
+    }, LEAVE_MS);
+  }, []);
+  useEffect(() => () => {
+    if (!leaveTimer.current) return;
+    window.clearTimeout(leaveTimer.current);
+    exitRef.current(null);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    const check = () => { void isStageFullscreen().then(on => { if (alive) setFullscreen(on); }); };
+    check();
+    window.addEventListener('resize', check);
+    return () => {
+      alive = false;
+      window.removeEventListener('resize', check);
+    };
+  }, []);
+  const toggleFullscreen = useCallback(() => {
+    void isStageFullscreen().then(on => {
+      setFullscreen(!on);
+      return setStageFullscreen(!on);
+    });
+  }, []);
+
+  useEffect(() => {
+    let timer = 0;
+    let lastSpot = '';
+    let waits = 0;
+    const rest = () => {
+      window.clearTimeout(timer);
+      if (!isPlaying) return;
+      timer = window.setTimeout(() => {
+        // Someone about to press a button keeps it a little longer.
+        waits += 1;
+        if (waits < 3 && rootRef.current?.querySelector('button:hover, input:hover')) rest();
+        else setIdle(true);
+      }, IDLE_MS);
+    };
+    const wake = () => {
+      setIdle(false);
+      waits = 0;
+      rest();
+    };
+    const move = (event: PointerEvent) => {
+      // WebKit repeats the last move when something slides under the pointer.
+      const spot = `${event.screenX},${event.screenY}`;
+      if (spot === lastSpot) return;
+      lastSpot = spot;
+      wake();
+    };
+    wake();
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerdown', wake);
+    window.addEventListener('focusin', wake);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerdown', wake);
+      window.removeEventListener('focusin', wake);
+    };
+  }, [isPlaying]);
+
+  // One world per song. It never changes on its own mid-song; only the
+  // singer swaps it, and that pick is remembered for this song.
+  const stageEffect = sceneOverride ?? autoScene;
   const changeScene = useCallback((step: 1 | -1) => {
+    if (!stageEffect) return;
     const next = nextKaraokeScene(stageEffect, step);
     // Landing back on the automatic pick forgets the override, so a better
     // analysis later can still choose for this song.
@@ -621,56 +443,33 @@ export function KaraokeExperience({
   }, [sceneNameVisible, stageEffect]);
 
   useEffect(() => {
-    if (phase !== 'ready') return;
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      const isScene = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+      const isEscape = event.key === 'Escape';
+      const isFullscreen = event.code === 'KeyF';
+      if (!isScene && !isEscape && !isFullscreen && event.code !== 'Space') return;
       if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
       const target = event.target as HTMLElement | null;
       // The timeline slider owns the arrows while it has focus.
-      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (isScene && target?.closest('input')) return;
+      if (target?.closest('input:not([type="range"]), textarea, select, [contenteditable="true"]')) return;
+      // The queue can be open over the show; Escape closes that first.
+      if (isEscape && document.querySelector('.queue-drawer')) return;
+      // Captured first: the app's own shortcuts would also seek the song, close
+      // the player underneath or start the original under the other version.
       event.preventDefault();
-      changeScene(event.key === 'ArrowRight' ? 1 : -1);
+      event.stopImmediatePropagation();
+      if (isScene) changeScene(event.key === 'ArrowRight' ? 1 : -1);
+      else if (event.repeat) return;
+      else if (isFullscreen) toggleFullscreen();
+      else if (!isEscape) handleToggle();
+      else if (fullscreen) toggleFullscreen();
+      else handleExit();
     };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [changeScene, phase]);
+    window.addEventListener('keydown', handleKey, true);
+    return () => window.removeEventListener('keydown', handleKey, true);
+  }, [changeScene, fullscreen, handleExit, handleToggle, toggleFullscreen]);
   const paletteStyle = paletteToCssVars(palette) as CSSProperties;
-  const timelineProgress = karaokeDuration > 0 ? clamp(position / karaokeDuration) : 0;
-  // A breath between two phrases is part of the song, not a loading screen: it
-  // gets no card and no count, only the next line warming up as it approaches.
-  const entryApproach = displayState.nextLine
-    ? clamp(1 - displayState.waitMs / ENTRY_APPROACH_MS)
-    : 0;
-  // Only a real silence earns its own scene — a long intro, an instrumental
-  // break, or an outro the band is still playing — and it hands the screen
-  // back two seconds before the voice returns.
-  const isBreakScene = displayState.moment === 'outro'
-    ? karaokeDuration - position >= TRUE_INTERLUDE_MIN_MS
-    : (displayState.moment === 'intro' || displayState.moment === 'interlude')
-      && displayState.gapMs >= TRUE_INTERLUDE_MIN_MS
-      && displayState.waitMs > INTERLUDE_HANDOFF_MS;
-  // The runway measures the break itself, not the whole silence: it completes
-  // at the handoff, the moment the scene starts giving the screen back to the
-  // lyric, so the cue is finished before the line begins to glow.
-  const interludeProgress = clamp(
-    1 - (displayState.waitMs - INTERLUDE_HANDOFF_MS)
-      / Math.max(1, displayState.gapMs - INTERLUDE_HANDOFF_MS),
-  );
-  // The field owns a WebGL context, so it only exists while a break is running
-  // plus the length of its own fade-out.
-  useEffect(() => {
-    if (isBreakScene) {
-      setInterludeFieldMounted(true);
-      return;
-    }
-    if (!interludeFieldMounted) return;
-    const timer = window.setTimeout(
-      () => setInterludeFieldMounted(false),
-      INTERLUDE_FIELD_FADE_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [interludeFieldMounted, isBreakScene]);
-
   const timingLabel = lyricsTimingOffsetMs === 0
     ? '0.00 s'
     : `${lyricsTimingOffsetMs > 0 ? '+' : '−'}${(Math.abs(lyricsTimingOffsetMs) / 1_000).toFixed(2)} s`;
@@ -686,243 +485,189 @@ export function KaraokeExperience({
       ref={rootRef}
       className={[
         'karaoke-experience',
-        `karaoke-genre-${genreResult.genre}`,
-        `karaoke-effect-${stageEffect}`,
-        `phase-${phase}`,
-      ].join(' ')}
-      data-karaoke-effect={stageEffect}
+        `karaoke-genre-${genre}`,
+        idle && isPlaying ? 'is-idle' : '',
+        leaving ? 'is-leaving' : '',
+      ].filter(Boolean).join(' ')}
       style={paletteStyle}
     >
       <div
-        className={`karaoke-background${isBreakScene ? ' is-interlude' : ''}`}
+        className="karaoke-background"
         aria-hidden="true"
+        onDoubleClick={toggleFullscreen}
       >
-        <div className="karaoke-background-color" />
-        {phase === 'ready' && mixerRef.current ? (
-          <KaraokeCanvasUiStage
-            effect={stageEffect}
-            palette={palette}
-            mixer={mixerRef.current}
-            isPlaying={isPlaying}
-            targetRef={rootRef}
-            readLift={readLift}
-          />
-        ) : null}
-        {phase === 'ready' && interludeFieldMounted && mixerRef.current ? (
-          <KaraokeInterludeField
-            mixer={mixerRef.current}
-            palette={palette}
-            isPlaying={isPlaying}
-            active={isBreakScene}
-          />
-        ) : null}
+        <KaraokeWorldStage
+          scene={stageEffect}
+          songId={track.id}
+          artwork={track.artwork}
+          palette={palette}
+          spectrum={spectrum}
+          isPlaying={isPlaying}
+          solo={show.solo !== null || (stanzas !== null && lyricLines.length === 0)}
+          shapeRef={songShapeRef}
+          readTime={readSongTime}
+          voiceRef={voiceRef}
+          boxRef={lyricBoxRef}
+        />
         <div className="karaoke-background-scrim" />
       </div>
 
-      <button className="karaoke-close" onClick={handleExit} aria-label="Cerrar Karaoke" title="Cerrar">
-        <CloseIcon size={21} />
-      </button>
-
-      {phase === 'gemini-setup' ? (
-        <section className="karaoke-setup-card">
-          <div className="karaoke-setup-mark"><MicrophoneIcon size={28} /></div>
-          <span className="karaoke-eyebrow">Una sola vez</span>
-          <h2>Conecta el selector de escenario</h2>
-          <p>
-            Gemini solo recibirá título, artista y álbum para elegir entre nuestros seis escenarios.
-            La canción nunca sale de tu Mac.
-          </p>
-          <label>
-            <span>Gemini API key</span>
-            <input
-              type="password"
-              autoComplete="off"
-              value={apiKey}
-              onChange={event => setApiKey(event.target.value)}
-              placeholder="AIza…"
-            />
-          </label>
-          {error ? <p className="karaoke-inline-error">{error}</p> : null}
-          <button className="karaoke-primary-action" onClick={handleSaveKey} disabled={!apiKey.trim() || savingKey}>
-            {savingKey ? <SpinnerIcon size={18} /> : <MicrophoneIcon size={18} />}
-            Guardar y preparar Karaoke
-          </button>
-          <button className="karaoke-secondary-action" onClick={() => void prepare()}>
-            Continuar con detección local
-          </button>
-        </section>
-      ) : null}
-
-      {phase === 'checking' || phase === 'preparing' ? (
-        <KaraokePreparingStage
-          track={track}
-          palette={palette}
-          preparation={preparation}
-          onCancel={handleExit}
-        />
-      ) : null}
-
-      {phase === 'error' ? (
-        <section className="karaoke-error-card">
-          <span className="karaoke-eyebrow">No se pudo abrir el escenario</span>
-          <h2>Algo interrumpió la preparación</h2>
-          <p>{error}</p>
-          <button className="karaoke-primary-action" onClick={() => void prepare()}>
-            Reintentar
-          </button>
-          <button className="karaoke-secondary-action" onClick={handleExit}>Cerrar</button>
-        </section>
-      ) : null}
-
-      {phase === 'ready' ? (
-        <>
-          <header className="karaoke-stage-header">
-            <div>
-              <span className="karaoke-live-dot" />
-              <span>Karaoke</span>
-              <div
-                className={`karaoke-scene-switch${sceneNameVisible ? ' is-announcing' : ''}`}
-                role="group"
-                aria-label="Escenario"
-              >
-                <button
-                  type="button"
-                  onClick={() => changeScene(-1)}
-                  aria-label="Escenario anterior"
-                  title="Escenario anterior (←)"
-                >
-                  <ChevronLeftIcon size={14} />
-                </button>
-                <span aria-live="polite">{KARAOKE_SCENE_LABELS[stageEffect]}</span>
-                <button
-                  type="button"
-                  onClick={() => changeScene(1)}
-                  aria-label="Escenario siguiente"
-                  title="Escenario siguiente (→)"
-                >
-                  <ChevronRightIcon size={14} />
-                </button>
-              </div>
-            </div>
-            <p>{track.title} · {track.artist}</p>
-          </header>
-
-          <main
-            className={`karaoke-lyrics-stage moment-${displayState.moment}`}
-            style={{ '--karaoke-entry': entryApproach.toFixed(3) } as CSSProperties}
+      <header className="karaoke-stage-header">
+        {stageEffect ? (
+          <div
+            className={`karaoke-scene-switch${sceneNameVisible ? ' is-announcing' : ''}`}
+            role="group"
+            aria-label="Escenario"
           >
-            {lyricLines.length > 0 ? (
-              <div className="karaoke-performance">
-                <div className="karaoke-stanza karaoke-line-stack">
-                  {displayState.visibleLines.map(({ line, variant }) => (
-                    <KaraokeLineView
-                      key={line.id}
-                      line={line}
-                      position={lyricsPosition}
-                      variant={variant}
-                    />
-                  ))}
-                </div>
+            <button
+              type="button"
+              onClick={() => changeScene(-1)}
+              aria-label="Escenario anterior"
+              title="Escenario anterior (←)"
+            >
+              <ChevronLeftIcon size={14} />
+            </button>
+            <span aria-live="polite">{KARAOKE_SCENE_LABELS[stageEffect]}</span>
+            <button
+              type="button"
+              onClick={() => changeScene(1)}
+              aria-label="Escenario siguiente"
+              title="Escenario siguiente (→)"
+            >
+              <ChevronRightIcon size={14} />
+            </button>
+          </div>
+        ) : null}
+        <p>{track.title} · {track.artist}</p>
+        <button
+          type="button"
+          className="karaoke-corner-button"
+          onClick={toggleFullscreen}
+          aria-label={fullscreen ? 'Salir de pantalla completa' : 'Pantalla completa'}
+          title={fullscreen ? 'Salir de pantalla completa (F)' : 'Pantalla completa (F)'}
+        >
+          <FullscreenIcon size={20} open={fullscreen} />
+        </button>
+        <button
+          type="button"
+          className="karaoke-corner-button"
+          onClick={handleExit}
+          aria-label="Cerrar karaoke"
+          title="Cerrar (Esc)"
+        >
+          <CloseIcon size={20} />
+        </button>
+      </header>
 
-                {interludeFieldMounted && displayState.nextLine ? (
-                  <div
-                    className={`karaoke-interlude-runway${isBreakScene ? '' : ' is-leaving'}`}
-                    aria-hidden="true"
-                    style={{ '--interlude-progress': interludeProgress.toFixed(4) } as CSSProperties}
-                  >
-                    <span className="karaoke-runway-track">
-                      <i className="karaoke-runway-fill" />
-                    </span>
-                    <i className="karaoke-runway-head" />
-                  </div>
-                ) : null}
+      <main className="karaoke-lyrics-stage">
+        {lyricLines.length > 0 ? (
+          <KaraokeLyricStage
+            lines={lyricLines}
+            roles={show.roles}
+            readPosition={readLyricTime}
+            voiceRef={voiceRef}
+            boxRef={lyricBoxRef}
+          />
+        ) : null}
+        <div
+          ref={runwayRef}
+          className={`karaoke-interlude-runway${show.solo === 'intro' || show.solo === 'break' ? ' is-running' : ''}`}
+          aria-hidden="true"
+        >
+          <span className="karaoke-runway-track">
+            <i className="karaoke-runway-fill" />
+          </span>
+          <i className="karaoke-runway-head" />
+        </div>
+        <div className={`karaoke-title-card${show.title ? ' is-shown' : ''}`} aria-hidden={!show.title}>
+          <strong>{track.title}</strong>
+          <span>{track.artist}</span>
+        </div>
+        {stanzas && lyricLines.length === 0 ? (
+          <p className="karaoke-no-lyrics">No encontré la letra de esta canción.</p>
+        ) : null}
+      </main>
 
-                {displayState.moment === 'outro' && displayState.visibleLines.length === 0 ? (
-                  <div className="karaoke-finish-state" aria-live="polite">
-                    <span>Final</span>
-                    <strong>{track.title}</strong>
-                  </div>
-                ) : null}
-              </div>
-            ) : (
-              <div className="karaoke-no-lyrics">
-                <MicrophoneIcon size={38} />
-                <p>La música está lista, pero no encontré letras sincronizadas para esta canción.</p>
-              </div>
-            )}
-          </main>
-
-          <footer className="karaoke-controls">
-            <div className="karaoke-transport">
-              <button
-                className="karaoke-seek-button"
-                onClick={() => handleSeek(position - 10_000)}
-                aria-label="Retroceder 10 segundos"
-              >
-                <SeekBackIcon size={23} />
-              </button>
-              <button className="karaoke-play" onClick={() => void handleToggle()} aria-label={isPlaying ? 'Pausar' : 'Reproducir'}>
-                <PlayPauseIcon playing={isPlaying} size={24} />
-              </button>
-              <button
-                className="karaoke-seek-button"
-                onClick={() => handleSeek(position + 10_000)}
-                aria-label="Adelantar 10 segundos"
-              >
-                <SeekForwardIcon size={23} />
-              </button>
-            </div>
-            <input
-              className="karaoke-timeline"
-              type="range"
-              min={0}
-              max={Math.max(1, karaokeDuration)}
-              value={Math.min(position, Math.max(1, karaokeDuration))}
-              onInput={event => handleSeek(event.currentTarget.valueAsNumber)}
-              style={{ '--val': `${timelineProgress * 100}%` } as CSSProperties}
-              aria-label="Posición de la canción"
-            />
-            <div className="karaoke-timing-control" aria-label="Calibrar sincronización de la letra">
-              <button
-                onClick={() => adjustLyricsTiming(-250)}
-                aria-label="Mostrar la letra 250 milisegundos después"
-                title="Letra más tarde"
-              >
-                −
-              </button>
-              <output title="Ajuste de sincronización de la letra">
-                <span>Letra</span>
-                {timingLabel}
-              </output>
-              <button
-                onClick={() => adjustLyricsTiming(250)}
-                aria-label="Mostrar la letra 250 milisegundos antes"
-                title="Letra más pronto"
-              >
-                +
-              </button>
-            </div>
-            <div className="karaoke-track-toggle" role="group" aria-label="Versión de la canción">
-              <button
-                type="button"
-                className={playbackMode === 'instrumental' ? 'active' : ''}
-                onClick={() => void handlePlaybackModeChange('instrumental')}
-                aria-pressed={playbackMode === 'instrumental'}
-              >
-                Sin voz
-              </button>
-              <button
-                type="button"
-                className={playbackMode === 'original' ? 'active' : ''}
-                onClick={() => void handlePlaybackModeChange('original')}
-                aria-pressed={playbackMode === 'original'}
-              >
-                Original
-              </button>
-            </div>
-          </footer>
-        </>
-      ) : null}
+      <footer className="karaoke-controls">
+        <div className="karaoke-transport">
+          <button
+            className="karaoke-seek-button"
+            onClick={() => handleSeek(readSongTime.current() - 10_000)}
+            aria-label="Retroceder 10 segundos"
+          >
+            <SeekBackIcon size={23} />
+          </button>
+          <button className="karaoke-play" onClick={handleToggle} aria-label={isPlaying ? 'Pausar' : 'Reproducir'}>
+            <PlayPauseIcon playing={isPlaying} size={24} />
+          </button>
+          <button
+            className="karaoke-seek-button"
+            onClick={() => handleSeek(readSongTime.current() + 10_000)}
+            aria-label="Adelantar 10 segundos"
+          >
+            <SeekForwardIcon size={23} />
+          </button>
+        </div>
+        <input
+          ref={timelineRef}
+          className="karaoke-timeline"
+          type="range"
+          min={0}
+          max={Math.max(1, karaokeDuration)}
+          defaultValue={0}
+          onInput={event => handleSeek(event.currentTarget.valueAsNumber)}
+          aria-label="Posición de la canción"
+        />
+        <div className="karaoke-timing-control" aria-label="Calibrar sincronización de la letra">
+          <button
+            onClick={() => adjustLyricsTiming(-250)}
+            aria-label="Mostrar la letra 250 milisegundos después"
+            title="Letra más tarde"
+          >
+            −
+          </button>
+          <output title="Ajuste de sincronización de la letra">
+            <span>Letra</span>
+            {timingLabel}
+          </output>
+          <button
+            onClick={() => adjustLyricsTiming(250)}
+            aria-label="Mostrar la letra 250 milisegundos antes"
+            title="Letra más pronto"
+          >
+            +
+          </button>
+        </div>
+        <div className="karaoke-track-toggle" role="group" aria-label="Versión de la canción">
+          <button
+            type="button"
+            className={playbackMode === 'original' ? 'active' : ''}
+            onClick={chooseOriginal}
+            aria-pressed={playbackMode === 'original'}
+          >
+            Original
+          </button>
+          {nativePath ? (
+            <button
+              type="button"
+              className={[
+                playbackMode === 'instrumental' ? 'active' : '',
+                removal.status === 'running' ? 'is-working' : '',
+              ].filter(Boolean).join(' ')}
+              onClick={chooseInstrumental}
+              aria-pressed={playbackMode === 'instrumental'}
+              title={switchError || undefined}
+              style={{
+                '--removal': removal.status === 'running' ? removal.progress : 0,
+              } as CSSProperties}
+            >
+              {removal.status === 'running'
+                ? `Quitando voz ${Math.round(removal.progress * 100)} %`
+                : switchError ? 'No se pudo · Reintentar' : 'Sin voz'}
+            </button>
+          ) : null}
+        </div>
+      </footer>
     </div>
   );
 }

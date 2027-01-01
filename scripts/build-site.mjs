@@ -29,7 +29,7 @@ function overlay(from, to) {
   }
 }
 
-run('npm', ['run', 'web:build']);
+run('bun', ['run', 'web:build']);
 if (!fs.existsSync(path.join(LANDING, 'node_modules/next'))) run('npm', ['ci', '--no-audit', '--no-fund'], LANDING);
 run('npx', ['next', 'build'], LANDING);
 

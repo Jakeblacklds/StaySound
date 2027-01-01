@@ -4,17 +4,18 @@ import { useLibraryStore, useNotificationStore, usePlayerStore } from '@/src/sto
 import { getNativeLibraryPlayback } from '@/src/services/nativeLibraryPlayback';
 import { resolveRemoteTrackForPlayback } from '@/src/services/remotePlaybackService';
 import { passTracksNearby } from '@/src/services/nearbyShareService';
+import { PICK_SCAN_FOLDER, pickScanFolder, scanFolderRelativeName } from '@/src/services/scanFolder';
 import { useTheme, usePerformanceProfile } from '@/src/theme';
 import { Album, Artist, Playlist, Track } from '@/src/types';
 import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
 import { router } from '@/src/navigation/navigation';
 import React, { useCallback, useDeferredValue, useEffect, useMemo } from 'react';
-import { Alert, Platform, StyleSheet, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
 import { androidTabPageBottom } from '../../components/player/playerLayout';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 type LibraryAction = {
-    action: 'songs' | 'albums' | 'artists' | 'artistsVisible' | 'scan' | 'queue'
+    action: 'songs' | 'shuffle' | 'albums' | 'artists' | 'artistsVisible' | 'scan' | 'queue'
         | 'playlist' | 'createPlaylist' | 'remove' | 'deleteFile' | 'nearbySend';
     id: string;
     value: string;
@@ -24,6 +25,7 @@ interface NativeProps extends ViewProps {
     appearance: Record<string, string>;
     labels: Record<string, string>;
     currentTrackId: string;
+    playing: boolean;
     scanning: boolean;
     requestedTab: string;
     topInset: number;
@@ -47,30 +49,30 @@ function values<T,>(source: Map<string, T> | unknown): T[] {
 
 const actionLabels = {
     es: {
-        closeSearch: 'Cerrar búsqueda', options: 'Opciones', queue: 'Agregar a cola', queueHint: 'Se reproducirá al final de la cola', queued: 'Agregada a la cola',
+        closeSearch: 'Cerrar búsqueda', options: 'Opciones', queue: 'Agregar a cola', queued: 'Agregada a la cola',
         playlist: 'Agregar a playlist', newPlaylist: 'Nueva playlist', playlistName: 'Nombre de la playlist',
-        remove: 'Quitar de la biblioteca', deleteFile: 'Borrar del dispositivo',
-        removeMessage: 'Se quitará “{title}” de tu biblioteca. El archivo permanecerá en tu dispositivo.',
-        deleteFileMessage: 'Se borrará “{title}” permanentemente del dispositivo. Esta acción no se puede deshacer.',
-        downloads: 'Descargas', music: 'Música', allFolders: 'Todas las carpetas',
-        loadError: 'No se pudo cargar la biblioteca', loadErrorDescription: 'Intenta cargarla de nuevo.',
+        remove: 'Quitar de la biblioteca', deleteFile: 'Borrar del dispositivo', take: 'Quitar', delete: 'Borrar',
+        removeMessage: '“{title}” sale de tu biblioteca. El archivo se queda en tu teléfono.',
+        deleteFileMessage: '“{title}” se borra de tu teléfono y no se puede recuperar.',
+        downloads: 'Descargas', music: 'Música', allFolders: 'Todas las carpetas', pickFolder: 'Elegir carpeta…',
+        loadError: 'No se pudo cargar la biblioteca', noResults: 'Sin resultados',
         retry: 'Reintentar', actionError: 'No se pudo completar la acción. Inténtalo de nuevo.',
         favorite: 'Favorita', nowPlaying: 'Reproduciéndose ahora',
         pass: 'Pasar', selectedOne: '1 canción', selectedMany: '{n} canciones', selectAll: 'Todas', selectNone: 'Ninguna',
-        cancelSelection: 'Dejar de elegir', picked: 'Elegida',
+        cancelSelection: 'Dejar de elegir', picked: 'Elegida', play: 'Reproducir', shuffle: 'Aleatorio',
     },
     en: {
-        closeSearch: 'Close search', options: 'Options', queue: 'Add to queue', queueHint: 'Plays at the end of the queue', queued: 'Added to queue',
+        closeSearch: 'Close search', options: 'Options', queue: 'Add to queue', queued: 'Added to queue',
         playlist: 'Add to playlist', newPlaylist: 'New playlist', playlistName: 'Playlist name',
-        remove: 'Remove from library', deleteFile: 'Delete from device',
-        removeMessage: '“{title}” will be removed from your library. The file will remain on your device.',
-        deleteFileMessage: '“{title}” will be permanently deleted from this device. This cannot be undone.',
-        downloads: 'Downloads', music: 'Music', allFolders: 'All folders',
-        loadError: 'Could not load the library', loadErrorDescription: 'Try loading it again.',
+        remove: 'Remove from library', deleteFile: 'Delete from device', take: 'Remove', delete: 'Delete',
+        removeMessage: '“{title}” leaves your library. The file stays on your phone.',
+        deleteFileMessage: '“{title}” is deleted from your phone and cannot be recovered.',
+        downloads: 'Downloads', music: 'Music', allFolders: 'All folders', pickFolder: 'Choose folder…',
+        loadError: 'Could not load the library', noResults: 'No results',
         retry: 'Retry', actionError: 'Could not complete this action. Please try again.',
         favorite: 'Favorite', nowPlaying: 'Now playing',
         pass: 'Pass on', selectedOne: '1 song', selectedMany: '{n} songs', selectAll: 'All', selectNone: 'None',
-        cancelSelection: 'Stop choosing', picked: 'Chosen',
+        cancelSelection: 'Stop choosing', picked: 'Chosen', play: 'Play', shuffle: 'Shuffle',
     },
 };
 
@@ -90,8 +92,10 @@ export default function NativeLibraryScreen() {
     const artists = useLibraryStore(s => s.artists);
     const playlists = useLibraryStore(s => s.playlists);
     const scanning = useLibraryStore(s => s.isScanning);
+    const scanFolder = useLibraryStore(s => s.scanFolder);
     const requestedTab = useLibraryTabRequest(s => s.value);
     const currentTrackId = usePlayerStore(s => s.currentTrack?.id ?? '');
+    const playing = usePlayerStore(s => s.isPlaying);
 
     // Native display/playback snapshots are prepared once per catalog revision. Scroll, search,
     // tab selection, row recycling and image loading are entirely owned by Kotlin.
@@ -125,19 +129,16 @@ export default function NativeLibraryScreen() {
             songs: t('library.tab.songs'), albums: t('library.tab.albums'), artists: t('library.tab.artists'),
             scan: t('library.scanAction'), scanning: t('settings.library.scanning'), scanWhere: t('scan.where'),
             cancel: t('common.cancel'), create: t('common.create'),
+            scanFolder, scanFolderName: scanFolderRelativeName(scanFolder),
         };
         for (const [tab, key] of [['songs', 'emptySongs'], ['albums', 'emptyAlbums'], ['artists', 'emptyArtists']] as const) {
-            for (const state of ['none', 'search'] as const) {
-                for (const field of ['title', 'description'] as const) {
-                    result[`${tab}.${state}.${field}`] = t(`library.${key}.${state}.${field}`);
-                }
-            }
+            result[`${tab}.none.title`] = t(`library.${key}.none.title`);
         }
         return result;
-    }, [language, locale, t, theme.colors.primary]);
+    }, [language, locale, t, theme.colors.primary, scanFolder]);
     useEffect(() => {
         const subscription = getNativeLibraryPlayback()?.addListener('onPlaybackFailed', () => {
-            Alert.alert(t('library.title'), actionLabels[language].actionError);
+            useNotificationStore.getState().showNotification(actionLabels[language].actionError, 'error');
         });
         return () => subscription?.remove();
     }, [language, t]);
@@ -167,9 +168,19 @@ export default function NativeLibraryScreen() {
                 case 'artistsVisible':
                     if (!library.isScanning) await library.refreshArtistPhotos();
                     return;
-                case 'scan':
-                    if (!library.isScanning) await library.scanLibrary(event.value);
+                case 'shuffle': {
+                    const songs = values<Track>(library.tracks).sort((a, b) => a.title.localeCompare(b.title, locale));
+                    if (!songs.length) return;
+                    if (!player.shuffleEnabled) player.toggleShuffle();
+                    await player.play(songs[Math.floor(Math.random() * songs.length)], songs);
                     return;
+                }
+                case 'scan': {
+                    if (library.isScanning) return;
+                    const folder = event.value === PICK_SCAN_FOLDER ? await pickScanFolder() : event.value;
+                    if (folder !== null) await library.scanLibrary(folder);
+                    return;
+                }
                 case 'nearbySend': {
                     // In the order they were chosen; a song deleted meanwhile just drops out.
                     const songs = event.value.split(',').map(id => library.tracks.get(id)).filter((item): item is Track => !!item);
@@ -202,14 +213,14 @@ export default function NativeLibraryScreen() {
         };
         void run().catch(error => {
             console.error('[NativeLibrary]', error);
-            Alert.alert(t('library.title'), actionLabels[language].actionError);
+            useNotificationStore.getState().showNotification(actionLabels[language].actionError, 'error');
         });
     }, [language, locale, t]);
 
     if (!NativeView) return null;
     // The navigation slot sizes only its direct child, so the Kotlin view must be that child.
     return <NativeView style={styles.screen} catalog={catalog} labels={labels} appearance={appearance}
-        currentTrackId={currentTrackId} scanning={scanning} requestedTab={requestedTab} topInset={insets.top} bottomInset={androidTabPageBottom(width, 120, insets.bottom)}
+        currentTrackId={currentTrackId} playing={playing} scanning={scanning} requestedTab={requestedTab} topInset={insets.top} bottomInset={androidTabPageBottom(width, 120, insets.bottom)}
         onAction={onAction} playbackOptions={playbackOptions} />;
 }
 const styles = StyleSheet.create({ screen: { flex: 1 } });

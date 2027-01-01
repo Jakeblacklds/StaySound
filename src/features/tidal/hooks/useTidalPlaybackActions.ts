@@ -13,10 +13,10 @@ import {
     searchTidal,
     TIDAL_MIRROR_NAMES,
 } from '@/src/services/tidalService';
+import { offerMp3 } from '@/src/services/offerMp3';
 import { useLibraryStore, useNotificationStore, usePlayerStore, useSettingsStore } from '@/src/stores';
 import type { TidalTrack } from '@/src/types/audio';
 import { useCallback, useMemo, type MutableRefObject } from 'react';
-import { Alert } from 'react-native';
 
 const SOULSEEK_FLOW_LOG = '[SoulseekFlow]';
 
@@ -76,19 +76,7 @@ export function useTidalPlaybackActions({
             showNotification(`Descarga lista: ${track.title}`, 'success');
         } catch (downloadError) {
             if (downloadError instanceof SoulseekCompressedFallbackError) {
-                Alert.alert(
-                    'No hay FLAC disponible',
-                    'Descargar en calidad comprimida.',
-                    [
-                        { text: 'Cancelar', style: 'cancel' },
-                        {
-                            text: 'Descargar',
-                            onPress: () => {
-                                void handleSoulseekMatchDownload(result, true);
-                            },
-                        },
-                    ],
-                );
+                offerMp3(() => handleSoulseekMatchDownload(result, true));
                 return;
             }
 
@@ -175,7 +163,7 @@ export function useTidalPlaybackActions({
                     throw streamError;
                 }
 
-                Alert.alert('Preparando reproduccion', 'Este track requiere descarga local para reproducirse.');
+                showNotification('Hay que descargarla antes de reproducirla', 'info');
                 await download(track);
 
                 const localTrack = useLibraryStore.getState().tracks.get(`tidal_${track.id}`);
@@ -302,19 +290,7 @@ export function useTidalPlaybackActions({
                     await downloadFromSoulseek(downloadTargetTrack);
                 } catch (soulseekError) {
                     if (soulseekError instanceof SoulseekCompressedFallbackError) {
-                        Alert.alert(
-                            'No hay FLAC',
-                            'Soulseek encontro MP3 para esta cancion.',
-                            [
-                                { text: 'Cancelar', style: 'cancel' },
-                                {
-                                    text: 'Descargar MP3',
-                                    onPress: () => {
-                                        void downloadFromSoulseek(downloadTargetTrack, { allowCompressedFallback: true });
-                                    },
-                                },
-                            ],
-                        );
+                        offerMp3(() => downloadFromSoulseek(downloadTargetTrack, { allowCompressedFallback: true }));
                         return;
                     }
                     throw soulseekError;
@@ -373,19 +349,7 @@ export function useTidalPlaybackActions({
                 await downloadFromSoulseek(soulseekTrack);
             } catch (soulseekError) {
                 if (soulseekError instanceof SoulseekCompressedFallbackError) {
-                    Alert.alert(
-                        'No hay FLAC',
-                        'Soulseek encontro MP3 para esta cancion.',
-                        [
-                            { text: 'Cancelar', style: 'cancel' },
-                            {
-                                text: 'Descargar MP3',
-                                onPress: () => {
-                                    void downloadFromSoulseek(soulseekTrack, { allowCompressedFallback: true });
-                                },
-                            },
-                        ],
-                    );
+                    offerMp3(() => downloadFromSoulseek(soulseekTrack, { allowCompressedFallback: true }));
                     return;
                 }
                 throw soulseekError;

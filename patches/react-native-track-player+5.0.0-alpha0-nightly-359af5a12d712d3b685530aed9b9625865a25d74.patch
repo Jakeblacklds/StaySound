@@ -736,7 +736,7 @@ index fb92033..6adb88d 100644
  }
 \ No newline at end of file
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
-index b495b5a..41da3be 100644
+index b495b5a..6a38c64 100644
 --- a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/service/MusicService.kt
 @@ -3,11 +3,14 @@ package com.doublesymmetry.trackplayer.service
@@ -768,15 +768,16 @@ index b495b5a..41da3be 100644
  import com.doublesymmetry.trackplayer.HeadlessJsMediaService
  import com.doublesymmetry.trackplayer.extensions.NumberExt.Companion.toMilliseconds
  import com.doublesymmetry.trackplayer.extensions.NumberExt.Companion.toSeconds
-@@ -44,6 +52,7 @@ import com.doublesymmetry.trackplayer.module.MusicEvents.Companion.METADATA_PAYL
+@@ -44,6 +52,8 @@ import com.doublesymmetry.trackplayer.module.MusicEvents.Companion.METADATA_PAYL
  import com.doublesymmetry.trackplayer.utils.BundleUtils
  import com.doublesymmetry.trackplayer.utils.BundleUtils.setRating
  import com.doublesymmetry.trackplayer.utils.CoilBitmapLoader
++import com.doublesymmetry.trackplayer.utils.SessionUpdateCoalescer
 +import com.doublesymmetry.trackplayer.utils.StaySoundArtworkProvider
  import com.facebook.react.bridge.Arguments
  import com.facebook.react.jstasks.HeadlessJsTaskConfig
  import com.google.common.collect.ImmutableList
-@@ -51,7 +60,9 @@ import com.google.common.util.concurrent.Futures
+@@ -51,7 +61,9 @@ import com.google.common.util.concurrent.Futures
  import com.google.common.util.concurrent.ListenableFuture
  import kotlinx.coroutines.*
  import kotlinx.coroutines.flow.flow
@@ -786,7 +787,7 @@ index b495b5a..41da3be 100644
  import java.util.concurrent.TimeUnit
  import kotlin.system.exitProcess
  
-@@ -70,6 +81,49 @@ class MusicService : HeadlessJsMediaService() {
+@@ -70,6 +82,49 @@ class MusicService : HeadlessJsMediaService() {
      private var lastWake: Long = 0
      var onStartCommandIntentValid: Boolean = true
  
@@ -836,15 +837,16 @@ index b495b5a..41da3be 100644
      fun acquireWakeLock() {
          acquireWakeLockNow(this)
      }
-@@ -118,6 +172,7 @@ class MusicService : HeadlessJsMediaService() {
+@@ -118,6 +173,8 @@ class MusicService : HeadlessJsMediaService() {
                  )
              )
              .build()
++        SessionUpdateCoalescer.install(mediaSession)
 +        getCatalogPreferences().registerOnSharedPreferenceChangeListener(autoPreferencesListener)
          super.onCreate()
      }
  
-@@ -139,6 +194,34 @@ class MusicService : HeadlessJsMediaService() {
+@@ -139,6 +196,34 @@ class MusicService : HeadlessJsMediaService() {
              return (player.currentItem as TrackAudioItem?)?.track
          }
  
@@ -879,7 +881,7 @@ index b495b5a..41da3be 100644
      val state
          get() = player.playerState
  
-@@ -209,8 +292,47 @@ class MusicService : HeadlessJsMediaService() {
+@@ -209,8 +294,47 @@ class MusicService : HeadlessJsMediaService() {
              wakeMode = playerOptions?.getInt(WAKE_MODE, 0) ?: 0
          )
          player = QueuedAudioPlayer(this@MusicService, options)
@@ -927,7 +929,7 @@ index b495b5a..41da3be 100644
          observeEvents()
      }
  
-@@ -238,7 +360,9 @@ class MusicService : HeadlessJsMediaService() {
+@@ -238,7 +362,9 @@ class MusicService : HeadlessJsMediaService() {
  
          player.alwaysPauseOnInterruption =
              androidOptions?.getBoolean(PAUSE_ON_INTERRUPTION_KEY) ?: false
@@ -938,7 +940,7 @@ index b495b5a..41da3be 100644
  
          // setup progress update events if configured
          progressUpdateJob?.cancel()
-@@ -302,6 +426,7 @@ class MusicService : HeadlessJsMediaService() {
+@@ -302,6 +428,7 @@ class MusicService : HeadlessJsMediaService() {
              v.sessionCommand?.let { sessionCommandsBuilder.add(it) }
          }
  
@@ -946,7 +948,7 @@ index b495b5a..41da3be 100644
          sessionCommands = sessionCommandsBuilder.build()
          playerCommands = playerCommandsBuilder.build()
  
-@@ -317,6 +442,7 @@ class MusicService : HeadlessJsMediaService() {
+@@ -317,6 +444,7 @@ class MusicService : HeadlessJsMediaService() {
                  playerCommands!!
              )
          }
@@ -954,7 +956,7 @@ index b495b5a..41da3be 100644
      }
  
      @MainThread
-@@ -343,6 +469,80 @@ class MusicService : HeadlessJsMediaService() {
+@@ -343,6 +471,80 @@ class MusicService : HeadlessJsMediaService() {
          }
      }
  
@@ -1035,7 +1037,7 @@ index b495b5a..41da3be 100644
      @MainThread
      fun add(track: Track) {
          add(listOf(track))
-@@ -350,18 +550,21 @@ class MusicService : HeadlessJsMediaService() {
+@@ -350,18 +552,21 @@ class MusicService : HeadlessJsMediaService() {
  
      @MainThread
      fun add(tracks: List<Track>) {
@@ -1057,7 +1059,7 @@ index b495b5a..41da3be 100644
          player.load(track.toAudioItem())
      }
  
-@@ -488,11 +691,22 @@ class MusicService : HeadlessJsMediaService() {
+@@ -488,11 +693,22 @@ class MusicService : HeadlessJsMediaService() {
  
      @MainThread
      fun updateMetadataForTrack(index: Int, bundle: Bundle) {
@@ -1084,7 +1086,7 @@ index b495b5a..41da3be 100644
      }
  
      @MainThread
-@@ -792,6 +1006,10 @@ class MusicService : HeadlessJsMediaService() {
+@@ -792,6 +1008,10 @@ class MusicService : HeadlessJsMediaService() {
  
      @MainThread
      override fun onDestroy() {
@@ -1095,7 +1097,7 @@ index b495b5a..41da3be 100644
          if (::player.isInitialized) {
              Timber.d("Releasing media session and destroying player")
              mediaSession.release()
-@@ -857,6 +1075,561 @@ class MusicService : HeadlessJsMediaService() {
+@@ -857,6 +1077,561 @@ class MusicService : HeadlessJsMediaService() {
          return null
      }
  
@@ -1657,7 +1659,7 @@ index b495b5a..41da3be 100644
      @MainThread
      inner class MusicBinder : Binder() {
          val service = this@MusicService
-@@ -900,9 +1673,14 @@ class MusicService : HeadlessJsMediaService() {
+@@ -900,9 +1675,14 @@ class MusicService : HeadlessJsMediaService() {
                      "com.google.android.projection.gearhead"
                  )
              ) {
@@ -1675,7 +1677,7 @@ index b495b5a..41da3be 100644
                  }
              }
              return if (
-@@ -911,10 +1689,9 @@ class MusicService : HeadlessJsMediaService() {
+@@ -911,10 +1691,9 @@ class MusicService : HeadlessJsMediaService() {
                  isAutoCompanionController
              ) {
                  MediaSession.ConnectionResult.AcceptedResultBuilder(session)
@@ -1688,7 +1690,7 @@ index b495b5a..41da3be 100644
                      )
                      .setAvailablePlayerCommands(
                          playerCommands ?: MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
-@@ -931,6 +1708,32 @@ class MusicService : HeadlessJsMediaService() {
+@@ -931,6 +1710,32 @@ class MusicService : HeadlessJsMediaService() {
              command: SessionCommand,
              args: Bundle
          ): ListenableFuture<SessionResult> {
@@ -1721,7 +1723,7 @@ index b495b5a..41da3be 100644
              player.forwardingPlayer.let {
                  when (command.customAction) {
                      CustomCommandButton.JUMP_BACKWARD.customAction -> { it.seekBack() }
-@@ -962,7 +1765,78 @@ class MusicService : HeadlessJsMediaService() {
+@@ -962,7 +1767,78 @@ class MusicService : HeadlessJsMediaService() {
              emit(MusicEvents.PLAYBACK_RESUME, Bundle().apply {
                  putString("package", controller.packageName)
              })
@@ -1801,7 +1803,7 @@ index b495b5a..41da3be 100644
          }
  
          override fun onSetRating(
-@@ -970,12 +1844,118 @@ class MusicService : HeadlessJsMediaService() {
+@@ -970,12 +1846,118 @@ class MusicService : HeadlessJsMediaService() {
              controller: MediaSession.ControllerInfo,
              rating: Rating
          ): ListenableFuture<SessionResult> {
@@ -1920,7 +1922,7 @@ index b495b5a..41da3be 100644
      }
  
      private fun getPendingIntentFlags(): Int {
-@@ -1029,5 +2009,28 @@ class MusicService : HeadlessJsMediaService() {
+@@ -1029,5 +2011,28 @@ class MusicService : HeadlessJsMediaService() {
  
          const val DEFAULT_JUMP_INTERVAL = 15.0
          const val DEFAULT_STOP_FOREGROUND_GRACE_PERIOD = 5
@@ -2025,12 +2027,178 @@ index d85e2c7..15246d8 100644
 +        }
 +    }
  }
+diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/SessionUpdateCoalescer.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/SessionUpdateCoalescer.kt
+new file mode 100644
+index 0000000..636c35a
+--- /dev/null
++++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/SessionUpdateCoalescer.kt
+@@ -0,0 +1,160 @@
++package com.doublesymmetry.trackplayer.utils
++
++import android.graphics.Bitmap
++import android.os.Handler
++import android.os.Looper
++import android.util.Log
++import androidx.media3.common.util.UnstableApi
++import androidx.media3.session.MediaSession
++import androidx.media3.session.legacy.MediaMetadataCompat
++import androidx.media3.session.legacy.MediaSessionCompat
++import androidx.media3.session.legacy.PlaybackStateCompat
++import java.lang.reflect.InvocationTargetException
++import java.lang.reflect.Proxy
++import kotlin.math.abs
++
++/**
++ * Media3 republishes the playback state for every internal event, so one skip sends
++ * 8-9 copies of it, plus the whole queue 2-3 times. Some phones (moto g15) crash their
++ * Bluetooth process while reading that burst. This sits at the single point where Media3
++ * hands updates to Android: it groups what arrives together and drops what says nothing new.
++ *
++ * Media3 has no hook for this, hence the reflection. If its internals change, the
++ * session keeps working exactly as before, only without the grouping.
++ */
++@UnstableApi
++internal object SessionUpdateCoalescer {
++    private const val TAG = "SessionUpdates"
++    private const val WINDOW_MS = 40L
++    private const val POSITION_TOLERANCE_MS = 1000L
++
++    fun install(session: MediaSession) {
++        try {
++            val sessionImpl = read(session, "impl")
++            val stub = read(sessionImpl, "sessionLegacyStub")
++            val compat = read(stub, "sessionCompat")
++            val field = field(compat.javaClass, "impl")
++            val target = field.get(compat)!!
++            field.set(compat, wrap(target, field.type))
++        } catch (error: Exception) {
++            Log.w(TAG, "Could not group session updates", error)
++        }
++    }
++
++    private fun field(type: Class<*>, name: String): java.lang.reflect.Field {
++        var current: Class<*>? = type
++        while (current != null) {
++            try {
++                return current.getDeclaredField(name).apply { isAccessible = true }
++            } catch (_: NoSuchFieldException) {
++                current = current.superclass
++            }
++        }
++        throw NoSuchFieldException("${type.name}.$name")
++    }
++
++    private fun read(owner: Any, name: String): Any = field(owner.javaClass, name).get(owner)!!
++
++    private fun wrap(target: Any, type: Class<*>): Any {
++        val handler = Handler(Looper.getMainLooper())
++        val lock = Any()
++        // Latest call of each kind, sent in this order so the state never precedes its song.
++        val order = listOf("setMetadata", "setQueue", "setPlaybackState")
++        val pending = HashMap<String, () -> Unit>()
++        val latest = HashMap<String, Any?>()
++        val sent = HashMap<String, Any?>()
++        var scheduled = false
++
++        val flush = Runnable {
++            synchronized(lock) {
++                scheduled = false
++                for (name in order) {
++                    val send = pending.remove(name) ?: continue
++                    val value = latest[name]
++                    if (name in sent && sameUpdate(sent[name], value)) continue
++                    send()
++                    sent[name] = value
++                }
++            }
++        }
++
++        return Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { _, method, args ->
++            method.isAccessible = true
++            fun call(): Any? = try {
++                if (args == null) method.invoke(target) else method.invoke(target, *args)
++            } catch (error: InvocationTargetException) {
++                throw error.targetException
++            }
++            when (method.name) {
++                in order -> synchronized(lock) {
++                    pending[method.name] = { call() }
++                    latest[method.name] = args!![0]
++                    if (!scheduled) {
++                        scheduled = true
++                        handler.postDelayed(flush, WINDOW_MS)
++                    }
++                    null
++                }
++                // Media3 reads this back to answer media buttons: it must see the newest one.
++                "getPlaybackState" -> synchronized(lock) {
++                    if ("setPlaybackState" in pending) latest["setPlaybackState"] else call()
++                }
++                "release" -> synchronized(lock) {
++                    handler.removeCallbacks(flush)
++                    pending.clear()
++                    call()
++                }
++                else -> call()
++            }
++        }
++    }
++
++    private fun sameUpdate(old: Any?, new: Any?): Boolean = when {
++        old === new -> true
++        old == null || new == null -> false
++        old is PlaybackStateCompat && new is PlaybackStateCompat -> sameState(old, new)
++        old is MediaMetadataCompat && new is MediaMetadataCompat -> sameMetadata(old, new)
++        old is List<*> && new is List<*> -> sameQueue(old, new)
++        else -> false
++    }
++
++    /** The position counts as new only when it is not where playback would have got to by itself. */
++    private fun sameState(old: PlaybackStateCompat, new: PlaybackStateCompat): Boolean {
++        val elapsed = (new.lastPositionUpdateTime - old.lastPositionUpdateTime) * old.playbackSpeed
++        fun actions(state: PlaybackStateCompat) =
++            state.customActions.orEmpty().map { Triple(it.action, it.name?.toString(), it.icon) }
++        return old.state == new.state &&
++            old.playbackSpeed == new.playbackSpeed &&
++            old.actions == new.actions &&
++            old.activeQueueItemId == new.activeQueueItemId &&
++            old.errorCode == new.errorCode &&
++            old.errorMessage?.toString() == new.errorMessage?.toString() &&
++            abs(old.position + elapsed - new.position) < POSITION_TOLERANCE_MS &&
++            actions(old) == actions(new)
++    }
++
++    @Suppress("DEPRECATION")
++    private fun sameMetadata(old: MediaMetadataCompat, new: MediaMetadataCompat): Boolean {
++        val a = old.bundle
++        val b = new.bundle
++        return a.keySet() == b.keySet() && a.keySet().all { key ->
++            val x = a.get(key)
++            val y = b.get(key)
++            when {
++                x is Bitmap && y is Bitmap -> x === y || (!x.isRecycled && !y.isRecycled && x.sameAs(y))
++                x is CharSequence && y is CharSequence -> x.toString() == y.toString()
++                else -> x == y
++            }
++        }
++    }
++
++    /** Covers are ignored: learning one must not resend a hundred songs. */
++    private fun sameQueue(old: List<*>, new: List<*>): Boolean =
++        old.size == new.size && old.indices.all { index ->
++            val a = old[index] as? MediaSessionCompat.QueueItem ?: return@all false
++            val b = new[index] as? MediaSessionCompat.QueueItem ?: return@all false
++            a.queueId == b.queueId &&
++                a.description.mediaId == b.description.mediaId &&
++                a.description.title?.toString() == b.description.title?.toString()
++        }
++}
 diff --git a/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/StaySoundArtworkProvider.kt b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/StaySoundArtworkProvider.kt
 new file mode 100644
-index 0000000..3c4f634
+index 0000000..b5954c9
 --- /dev/null
 +++ b/node_modules/react-native-track-player/android/src/main/java/com/doublesymmetry/trackplayer/utils/StaySoundArtworkProvider.kt
-@@ -0,0 +1,279 @@
+@@ -0,0 +1,297 @@
 +package com.doublesymmetry.trackplayer.utils
 +
 +import android.content.ContentProvider
@@ -2077,6 +2245,9 @@ index 0000000..3c4f634
 +
 +    override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
 +        if (mode != "r") throw FileNotFoundException("Artwork is read-only: $uri")
++        if (jpegDecoderBreaksBluetooth && callingPackage in BLUETOOTH_PACKAGES) {
++            throw FileNotFoundException("Artwork not served to Bluetooth on this device")
++        }
 +        val file = resolveFile(uri) ?: throw FileNotFoundException("Unknown artwork: $uri")
 +        return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
 +    }
@@ -2116,6 +2287,16 @@ index 0000000..3c4f634
 +
 +    override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
 +
++    /**
++     * MediaTek's JPEG decoder (seen on the moto g15) overwrites register x18, where the
++     * Bluetooth process keeps its return addresses. Once Bluetooth decodes one cover, two of
++     * its threads share that memory and it crashes on a later song change, dropping the
++     * headphones. It still gets the cover of the current song as an already decoded bitmap.
++     */
++    private val jpegDecoderBreaksBluetooth by lazy {
++        MEDIATEK_JPEG_DECODERS.any { File(it).exists() }
++    }
++
 +    private fun resolveFile(uri: Uri): File? {
 +        val segments = uri.pathSegments
 +        if (segments.size != 2 || segments[0] != PATH_PREFIX) return null
@@ -2152,6 +2333,11 @@ index 0000000..3c4f634
 +        private const val MAX_SERVED_PX = 320
 +        private const val JPEG_QUALITY = 85
 +        private const val MAX_REGISTERED_SOURCES = 4096
++        private val BLUETOOTH_PACKAGES = setOf("com.android.bluetooth", "com.google.android.bluetooth")
++        private val MEDIATEK_JPEG_DECODERS = listOf(
++            "/system_ext/lib64/libjpeg-alpha.so",
++            "/system/lib64/libjpeg-alpha.so"
++        )
 +
 +        private sealed interface Source {
 +            data class LocalFile(val file: File) : Source

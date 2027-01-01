@@ -73,3 +73,89 @@
 .fp-lyrics-settings-options.two-up {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+
+/* Keep the halftone near the record. The right column carries the lyrics. */
+.full-player-overlay.circ .origin-kit-dot-matrix.player {
+  --field-mask: radial-gradient(ellipse 39% 68% at 24% 41%, #000 29%, rgba(0,0,0,.78) 49%, rgba(0,0,0,.09) 80%, transparent);
+  -webkit-mask-image: var(--field-mask);
+  mask-image: var(--field-mask);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .fp-bg > .player-fx-stage,
+  .fp-bg > .origin-kit-dot-matrix,
+  .player-fx-disc.is-ring {
+    animation: player-light-in 480ms cubic-bezier(.22,.61,.36,1) both;
+  }
+  @keyframes player-light-in {
+    from { opacity: 0; }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .full-player-overlay.circ .fp-bg .fp-bg-edge-glow {
+    opacity: .08;
+  }
+}
+
+/* Keep the record's shadow from absorbing the backlight. */
+.full-player-overlay.circ.fx-escenario .fp-artwork {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .34),
+              0 0 14px color-mix(in srgb, var(--fp-accent) 46%, transparent);
+}
+
+.full-player-overlay.circ.fx-escenario .fp-bg-scrim {
+  -webkit-mask-image: radial-gradient(ellipse 34% 51% at 26% 40%, transparent 26%, black 96%);
+  mask-image: radial-gradient(ellipse 34% 51% at 26% 40%, transparent 26%, black 96%);
+}
+
+/* Escenario grades the light in the shader. Keep the desktop background
+   opacity and the generic halo from flattening its highlights and shadows. */
+.full-player-overlay.circ.fx-escenario .fp-bg {
+  opacity: .94;
+  background: #040408;
+}
+
+.full-player-overlay.circ.fx-escenario .fp-bg-halo {
+  display: none;
+}
+
+/* The moving reflection stays clipped to the sleeve, including live covers. */
+.stage-sheen {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  border-radius: 50%;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 480ms ease-out;
+}
+
+.stage-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: var(--reflection) scaleX(1.95);
+  background: radial-gradient(ellipse 19% 11% at center, rgb(255 255 255 / .38), transparent),
+    linear-gradient(180deg, transparent 43%, rgb(255 255 255 / .06) 48%,
+    color-mix(in srgb, var(--fp-accent) 12%, rgb(255 255 255 / .17)) 50%, rgb(255 255 255 / .06) 52%, transparent 57%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-sheen { display: none; }
+}
+
+/* Let the refracted beam reach the window edges. The shader shades the lyric lane. */
+.full-player-overlay.circ.fx-refraccion .fp-bg {
+  opacity: .88;
+  background: #040408;
+}
+
+.full-player-overlay.circ.fx-refraccion .fp-bg-halo {
+  display: none;
+}
+
+.full-player-overlay.circ.fx-refraccion .fp-artwork {
+  box-shadow: 0 0 0 1px rgb(255 255 255 / .2);
+}
